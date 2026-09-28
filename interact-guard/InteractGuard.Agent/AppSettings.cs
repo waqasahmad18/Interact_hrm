@@ -7,7 +7,7 @@ namespace InteractGuard;
 public sealed class AppSettings
 {
     public const string ProductName = "Interact Guard";
-    public const string Version = "1.0.6";
+    public const string Version = "1.0.7";
     public const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\InteractGuard";
 
     public string HrmBaseUrl { get; set; } = "https://192.168.10.6:8443";
@@ -29,6 +29,9 @@ public sealed class AppSettings
     /// Admin master switch. Install registers the PC; monitoring starts only when true.
     /// </summary>
     public bool AdminEnabled { get; set; } = false;
+
+    /// <summary>Global Presence monitoring master switch from HRM Presence/Idle page.</summary>
+    public bool PresenceMonitoringEnabled { get; set; } = true;
 
     public bool CameraVerificationEnabled { get; set; } = true;
 

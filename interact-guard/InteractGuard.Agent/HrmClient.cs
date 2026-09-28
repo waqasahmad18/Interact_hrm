@@ -19,7 +19,7 @@ public sealed class HeartbeatResult
     [JsonPropertyName("pseudonym")]
     public string? Pseudonym { get; set; }
 
-    /// <summary>Admin remote: pause | resume | restart | exit</summary>
+    /// <summary>Admin remote: pause | resume | restart | exit | on</summary>
     [JsonPropertyName("command")]
     public string? Command { get; set; }
 
@@ -34,6 +34,14 @@ public sealed class HeartbeatResult
 
     [JsonPropertyName("exit_password")]
     public string? ExitPassword { get; set; }
+
+    /// <summary>Global Presence/Idle master switch from admin settings.</summary>
+    [JsonPropertyName("presence_enabled")]
+    public bool? PresenceEnabled { get; set; }
+
+    /// <summary>Global camera face verification toggle — when false, no face checks.</summary>
+    [JsonPropertyName("camera_verification_enabled")]
+    public bool? CameraVerificationEnabled { get; set; }
 }
 
 public sealed class HrmClient

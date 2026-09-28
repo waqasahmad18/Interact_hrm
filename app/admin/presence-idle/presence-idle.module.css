@@ -385,6 +385,18 @@
   color: #991b1b;
 }
 
+.chipSuccess {
+  border-color: #bbf7d0;
+  color: #15803d;
+  background: #f0fdf4;
+}
+
+.chipSuccess:hover:not(:disabled) {
+  border-color: #86efac;
+  background: #dcfce7;
+  color: #166534;
+}
+
 .agentsTitle {
   margin: 0;
   font-size: 16px;

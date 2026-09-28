@@ -92,6 +92,10 @@ public sealed class GuardController : IDisposable
             _settings.Pseudonym = hb.Pseudonym.Trim();
         if (hb.AdminEnabled.HasValue)
             _settings.AdminEnabled = hb.AdminEnabled.Value;
+        if (hb.PresenceEnabled.HasValue)
+            _settings.PresenceMonitoringEnabled = hb.PresenceEnabled.Value;
+        if (hb.CameraVerificationEnabled.HasValue)
+            _settings.CameraVerificationEnabled = hb.CameraVerificationEnabled.Value;
         if (hb.IdleSeconds is > 0)
             _settings.IdleSecondsBeforeCheck = hb.IdleSeconds.Value;
         if (hb.RecheckWhileIdleSeconds is > 0)
@@ -106,9 +110,9 @@ public sealed class GuardController : IDisposable
         {
             _settings.AdminEnabled = false;
             _settings.Save();
-            SetStatus("Paused by Admin");
+            SetStatus("Paused by Admin (Stop)");
         }
-        else if (cmd is "resume" or "on")
+        else if (cmd is "resume" or "on" or "start")
         {
             _settings.AdminEnabled = true;
             _settings.Save();
@@ -118,14 +122,24 @@ public sealed class GuardController : IDisposable
         {
             RestartSelf();
         }
+        // "exit" ignored for Guard — watchdog would restart; use Stop (pause) instead
 
-        if (!_settings.AdminEnabled)
-            SetStatus("Installed — waiting for Admin ON");
+        if (!_settings.PresenceMonitoringEnabled)
+            SetStatus("Presence monitoring OFF (admin settings)");
+        else if (!_settings.CameraVerificationEnabled)
+            SetStatus("Camera verification OFF — no face checks");
+        else if (!_settings.AdminEnabled)
+            SetStatus("Installed — waiting for Admin Start");
     }
+
+    private bool MonitoringArmed =>
+        _settings.AdminEnabled &&
+        _settings.PresenceMonitoringEnabled &&
+        _settings.CameraVerificationEnabled;
 
     private async Task OnPollAsync()
     {
-        if (!_settings.AdminEnabled || _faceInProgress) return;
+        if (!MonitoringArmed || _faceInProgress) return;
         if (string.IsNullOrWhiteSpace(_settings.EmployeeId))
         {
             SetStatus("Waiting for HRM employee assignment");

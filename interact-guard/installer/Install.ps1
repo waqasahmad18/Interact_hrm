@@ -11,7 +11,7 @@ param(
 $ErrorActionPreference = "Stop"
 $Product = "Interact Guard"
 $Publisher = "Interact Global"
-$Version = "1.0.6"
+$Version = "1.0.7"
 $UninstallKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\InteractGuard"
 
 $Payload = Split-Path -Parent $MyInvocation.MyCommand.Path

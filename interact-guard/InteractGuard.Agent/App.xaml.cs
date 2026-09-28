@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using Application = System.Windows.Application;
 
@@ -34,10 +35,32 @@ public partial class App : Application
         _tray = new TrayHost(settings, _controller);
         _tray.Show();
 
+        // One-time tray/toast: app is installed on this PC
+        TryShowInstalledNotice();
+
         // Start watchdog sibling if missing
         WatchdogLauncher.EnsureRunning();
 
         _ = _controller.StartAsync();
+    }
+
+    private static void TryShowInstalledNotice()
+    {
+        try
+        {
+            var marker = Path.Combine(AppSettings.DataDir, "installed-notice.shown");
+            if (File.Exists(marker)) return;
+            Directory.CreateDirectory(AppSettings.DataDir);
+            ResultToast.Show(
+                "Interact Guard installed",
+                "App is installed on this system and running in the tray. Admin must click Start before idle face checks begin.",
+                success: true);
+            File.WriteAllText(marker, DateTime.UtcNow.ToString("o"));
+        }
+        catch
+        {
+            /* ignore */
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)

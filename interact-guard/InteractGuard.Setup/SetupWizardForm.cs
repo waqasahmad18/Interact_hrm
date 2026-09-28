@@ -8,7 +8,7 @@ namespace InteractGuard.Setup;
 public sealed class SetupWizardForm : Form
 {
     public const string AppProductName = "Interact Guard";
-    public const string Version = "1.0.6";
+    public const string Version = "1.0.7";
     public const string Publisher = "Interact Global";
     public static readonly string InstallDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
@@ -207,6 +207,17 @@ public sealed class SetupWizardForm : Form
             _next.Text = "Finish";
             _next.Enabled = true;
             _cancel.Visible = false;
+
+            if (!_uninstallMode)
+            {
+                MessageBox.Show(
+                    "Interact Guard is installed on this system.\n\n" +
+                    "The agent is running in the system tray.\n" +
+                    "Admin must click Start on Presence / Idle before idle face checks begin.",
+                    "Interact Guard — Installed",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+            }
         }
         catch (Exception ex)
         {
