@@ -125,6 +125,13 @@ export async function GET(req: NextRequest) {
       clauses.push("ticket_type = ?");
       params.push(ticketType);
     }
+    // Exclude Guard flood from the SQL window — filtering after LIMIT hid older leave tickets.
+    const POLICY_TYPES = new Set(["guard_policy_alert", "guard_keyword_alert"]);
+    if (!ticketType && !includePolicy && !ticketId) {
+      clauses.push(
+        "ticket_type NOT IN ('guard_policy_alert', 'guard_keyword_alert')"
+      );
+    }
 
     if (clauses.length) {
       sql += ` WHERE ${clauses.join(" AND ")}`;
@@ -134,13 +141,41 @@ export async function GET(req: NextRequest) {
     sql += ` ORDER BY id DESC LIMIT ${limit}`;
 
     const [rows]: unknown[] = await query(sql, params);
-    const POLICY_TYPES = new Set(["guard_policy_alert", "guard_keyword_alert"]);
-    let tickets = sortTicketsNewestFirst(
-      (Array.isArray(rows) ? rows : []).map((r) =>
-        rowToTicket(r as Record<string, unknown>)
-      )
-    );
-    // Keep Guard Policy alerts out of the normal Ticket Inbox unless asked for.
+    const byId = new Map<number, EmployeeTicketRow>();
+    for (const r of Array.isArray(rows) ? rows : []) {
+      const t = rowToTicket(r as Record<string, unknown>);
+      byId.set(Number(t.id), t);
+    }
+
+    // Always pull leave tickets into inbox candidates (dept heads / All tickets).
+    // Guard alerts used to fill LIMIT and push leave rows out of the window.
+    if (!employeeId && !ticketId && !ticketType && inbox !== "own") {
+      try {
+        const leaveClauses: string[] = ["ticket_type = ?"];
+        const leaveParams: (string | number)[] = ["leave"];
+        if (status === "open") {
+          leaveClauses.push("status IN ('pending', 'in_progress')");
+        } else if (status) {
+          leaveClauses.push("status = ?");
+          leaveParams.push(status);
+        }
+        const [leaveRows]: unknown[] = await query(
+          `SELECT * FROM ${EMPLOYEE_TICKETS_TABLE}
+           WHERE ${leaveClauses.join(" AND ")}
+           ORDER BY id DESC
+           LIMIT 400`,
+          leaveParams
+        );
+        for (const r of Array.isArray(leaveRows) ? leaveRows : []) {
+          const t = rowToTicket(r as Record<string, unknown>);
+          byId.set(Number(t.id), t);
+        }
+      } catch {
+        /* non-fatal */
+      }
+    }
+
+    let tickets = sortTicketsNewestFirst([...byId.values()]);
     if (!ticketType && !includePolicy && !ticketId) {
       tickets = tickets.filter((t) => !POLICY_TYPES.has(String(t.ticket_type || "")));
     }

@@ -23,7 +23,8 @@ export const DEPT_HEAD_NAME_HINT: Record<string, string> = {
 /** Chips owned by each head hint. */
 export const HEAD_OWNED_CHIPS: Record<string, string[]> = {
   max: ["HIT", "HR", "Medical Billing", "Finance"],
-  mubeen: ["IT", "CEst."],
+  // Marketing folds to IT via orgDeptChipLabel; keep Marketing listed for clarity.
+  mubeen: ["IT", "Marketing", "CEst."],
   joe: ["DM"],
 };
 

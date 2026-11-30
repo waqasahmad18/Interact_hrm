@@ -19,9 +19,36 @@ function ticketForm(ticket: EmployeeTicketRow): Record<string, unknown> {
 }
 
 function ymd(v: unknown): string {
+  // mysql2 DATE columns come back as Date objects — String(date) is locale text, not YYYY-MM-DD.
+  if (v instanceof Date && !Number.isNaN(v.getTime())) {
+    const y = v.getUTCFullYear();
+    const mo = String(v.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(v.getUTCDate()).padStart(2, "0");
+    // Prefer local calendar day when time is midnight local (typical DATE).
+    if (
+      v.getHours() === 0 &&
+      v.getMinutes() === 0 &&
+      v.getSeconds() === 0
+    ) {
+      const ly = v.getFullYear();
+      const lm = String(v.getMonth() + 1).padStart(2, "0");
+      const ld = String(v.getDate()).padStart(2, "0");
+      return `${ly}-${lm}-${ld}`;
+    }
+    return `${y}-${mo}-${d}`;
+  }
   const s = String(v || "").trim();
-  const m = /^(\d{4}-\d{2}-\d{2})/.exec(s);
-  return m ? m[1] : "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  const parsed = Date.parse(s.includes("T") || s.includes("-") ? s : s.replace(" ", "T"));
+  if (Number.isFinite(parsed)) {
+    const dt = new Date(parsed);
+    const ly = dt.getFullYear();
+    const lm = String(dt.getMonth() + 1).padStart(2, "0");
+    const ld = String(dt.getDate()).padStart(2, "0");
+    return `${ly}-${lm}-${ld}`;
+  }
+  return "";
 }
 
 function leaveStatusFromTicket(status: string): "pending" | "approved" | "rejected" {
@@ -356,6 +383,8 @@ export async function createLeaveTicketFromLeaveApplication(opts: {
   reason?: string | null;
   halfDayPart?: "first" | "second" | null;
   leaveRowId?: number | null;
+  /** Mirror leave row status onto the new ticket (default pending). */
+  leaveStatus?: string | null;
 }): Promise<number | null> {
   const employeeId = String(opts.employeeId || "").trim();
   const startDate = ymd(opts.startDate);
@@ -383,6 +412,13 @@ export async function createLeaveTicketFromLeaveApplication(opts: {
     String(opts.leaveCategory || "annual").trim() || "annual";
   const employeeName = String(opts.employeeName || "").trim() || "Employee";
   const subject = `Leave — ${employeeName}`;
+  const leaveStatus = String(opts.leaveStatus || "pending").trim().toLowerCase();
+  const ticketStatus =
+    leaveStatus === "approved"
+      ? "resolved"
+      : leaveStatus === "rejected"
+        ? "rejected"
+        : "pending";
   const formData = {
     leave_category: leaveCategory,
     leave_duration: leaveDuration,
@@ -401,8 +437,8 @@ export async function createLeaveTicketFromLeaveApplication(opts: {
       `INSERT INTO ${EMPLOYEE_TICKETS_TABLE}
        (ticket_number, employee_id, employee_name, category, ticket_type, is_custom,
         subject, description, form_data, priority, status, requested_at, updated_at)
-       VALUES ('PENDING', ?, ?, 'HR', 'leave', 0, ?, ?, ?, 'normal', 'pending', NOW(), NOW())`,
-      [employeeId, employeeName, subject, reasonBody || null, formJson]
+       VALUES ('PENDING', ?, ?, 'HR', 'leave', 0, ?, ?, ?, 'normal', ?, NOW(), NOW())`,
+      [employeeId, employeeName, subject, reasonBody || null, formJson, ticketStatus]
     );
     const insertId = Number(result?.insertId);
     if (!insertId) return null;
@@ -446,14 +482,26 @@ export async function backfillTicketsFromOrphanLeaves(
   if (!opts?.force && now - lastOrphanTicketBackfillAt < 20_000) return 0;
   lastOrphanTicketBackfillAt = now;
   try {
-    const [rows] = await query(
-      `SELECT id, employee_id, employee_name, leave_category, start_date, end_date,
-              total_days, reason, half_day_part, status
-       FROM employee_leaves
-       WHERE status = 'pending'
-       ORDER BY id DESC
-       LIMIT 80`
-    );
+    let rows: unknown = [];
+    try {
+      const [r] = await query(
+        `SELECT id, employee_id, employee_name, leave_category, start_date, end_date,
+                total_days, reason, half_day_part, status
+         FROM employee_leaves
+         ORDER BY id DESC
+         LIMIT 200`
+      );
+      rows = r;
+    } catch {
+      const [r] = await query(
+        `SELECT id, employee_id, employee_name, leave_category, start_date, end_date,
+                total_days, reason, status
+         FROM employee_leaves
+         ORDER BY id DESC
+         LIMIT 200`
+      );
+      rows = r;
+    }
     const list = Array.isArray(rows) ? rows : [];
     let n = 0;
     for (const raw of list as {
@@ -461,13 +509,23 @@ export async function backfillTicketsFromOrphanLeaves(
       employee_id: string | number;
       employee_name?: string | null;
       leave_category?: string | null;
-      start_date?: string | null;
-      end_date?: string | null;
+      start_date?: string | Date | null;
+      end_date?: string | Date | null;
       total_days?: number | null;
       reason?: string | null;
       half_day_part?: string | null;
+      status?: string | null;
     }[]) {
       if (ticketIdFromLeaveReason(raw.reason)) continue;
+      const startDate = ymd(raw.start_date);
+      if (!startDate) {
+        console.warn(
+          "[leave-ticket-sync] orphan leave skipped — bad start_date",
+          raw.id,
+          raw.start_date
+        );
+        continue;
+      }
       const halfRaw = String(raw.half_day_part || "")
         .trim()
         .toLowerCase();
@@ -477,12 +535,13 @@ export async function backfillTicketsFromOrphanLeaves(
         employeeId: raw.employee_id,
         employeeName: raw.employee_name,
         leaveCategory: String(raw.leave_category || "annual"),
-        startDate: ymd(raw.start_date),
-        endDate: ymd(raw.end_date) || ymd(raw.start_date),
+        startDate,
+        endDate: ymd(raw.end_date) || startDate,
         totalDays: Number(raw.total_days) || 1,
         reason: raw.reason,
         halfDayPart: half,
         leaveRowId: Number(raw.id) || null,
+        leaveStatus: raw.status,
       });
       if (ticketId) n += 1;
     }
