@@ -3,6 +3,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { BackToDashboard } from "../components/BackToDashboard";
 import {
+  employeeDisplayNameFromRecord,
+  sanitizeEmployeeDisplayName,
+} from "@/lib/employee-login-lookup";
+import {
   BEREAVEMENT_ALLOWANCE,
   computeEncashment,
   ENCASH_MAX_DAYS,
@@ -34,10 +38,6 @@ function initials(name: string) {
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase() || "")
     .join("");
-}
-
-function firstName(name: string) {
-  return name.replace(/\(.*\)/, "").trim().split(/\s+/)[0] || "there";
 }
 
 function fmtDays(n: number) {
@@ -74,6 +74,7 @@ export default function LeaveLedgerPage() {
   const [error, setError] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [employeeName, setEmployeeName] = useState("");
+  const [pseudonym, setPseudonym] = useState("");
   const [department, setDepartment] = useState("");
   const [employmentStatus, setEmploymentStatus] = useState("Permanent");
   const [joinedDate, setJoinedDate] = useState<string | null>(null);
@@ -87,8 +88,15 @@ export default function LeaveLedgerPage() {
   const load = useCallback(async () => {
     setError("");
     let empId = localStorage.getItem("employeeId") || "";
-    let empName = localStorage.getItem("employeeName") || "";
-    let dept = localStorage.getItem("department") || localStorage.getItem("employeeDepartment") || "";
+    let empName = sanitizeEmployeeDisplayName(
+      localStorage.getItem("employeeName"),
+      ""
+    );
+    let pseudo = String(localStorage.getItem("pseudonym") || "").trim();
+    let dept =
+      localStorage.getItem("department") ||
+      localStorage.getItem("employeeDepartment") ||
+      "";
 
     if (!empId) {
       const loginId = localStorage.getItem("loginId");
@@ -97,11 +105,13 @@ export default function LeaveLedgerPage() {
           const res = await fetch(`/api/hrm_employees?employeeId=${loginId}`);
           const data = await res.json();
           if (data.success && data.employee) {
-            empId = String(data.employee.id || data.employee.employee_id || loginId);
-            empName =
-              String(data.employee.full_name || data.employee.name || empName || "").trim() ||
-              empName;
-            dept = String(data.employee.department || dept || "").trim() || dept;
+            const e = data.employee as Record<string, unknown>;
+            empId = String(e.id || e.employee_id || loginId);
+            empName = employeeDisplayNameFromRecord(e, empName || "Employee");
+            pseudo = String(e.pseudonym || pseudo || "").trim();
+            dept = String(
+              e.department_name || e.department || dept || ""
+            ).trim();
           }
         } catch {
           /* soft */
@@ -117,6 +127,7 @@ export default function LeaveLedgerPage() {
 
     setEmployeeId(empId);
     setEmployeeName(empName || `Employee ${empId}`);
+    setPseudonym(pseudo);
     setDepartment(dept);
 
     try {
@@ -137,11 +148,12 @@ export default function LeaveLedgerPage() {
       const empData = await empRes.json().catch(() => null);
 
       if (empData?.success && empData.employee) {
-        const e = empData.employee;
-        if (e.full_name || e.name) {
-          setEmployeeName(String(e.full_name || e.name));
-        }
-        if (e.department) setDepartment(String(e.department));
+        const e = empData.employee as Record<string, unknown>;
+        setEmployeeName(employeeDisplayNameFromRecord(e, empName || "Employee"));
+        const p = String(e.pseudonym || "").trim();
+        if (p) setPseudonym(p);
+        const d = String(e.department_name || e.department || "").trim();
+        if (d) setDepartment(d);
       }
 
       if (!bal.success) {
@@ -290,7 +302,10 @@ export default function LeaveLedgerPage() {
                 {initials(employeeName) || "E"}
               </div>
               <div className={styles.heroText}>
-                <p className={styles.welcome}>Welcome, {firstName(employeeName)}</p>
+                <p className={styles.welcome}>Welcome, {employeeName}</p>
+                {pseudonym ? (
+                  <p className={styles.pseudo}>{pseudonym}</p>
+                ) : null}
                 <p className={styles.meta}>
                   ID {employeeId}
                   {department ? ` · ${department}` : ""}
