@@ -10,7 +10,6 @@ import {
   BEREAVEMENT_ALLOWANCE,
   computeEncashment,
   ENCASH_MAX_DAYS,
-  ENCASH_MIN_USED,
   formatLeaveLedgerDate,
   getLeaveCycleEndYmd,
   getLeaveCycleStartYmd,
@@ -205,11 +204,10 @@ export default function LeaveLedgerPage() {
     () =>
       computeEncashment({
         employmentStatus,
-        daysUsed: annualUsed + bereavementUsed,
         daysLeft: annualBalance,
         leaveCycleEndYmd: cycleEnd,
       }),
-    [employmentStatus, annualUsed, bereavementUsed, annualBalance, cycleEnd]
+    [employmentStatus, annualBalance, cycleEnd]
   );
 
   const recent = useMemo(() => {
@@ -240,10 +238,8 @@ export default function LeaveLedgerPage() {
   const statusBadge =
     encash.status === "eligible" ? (
       <span className={`${styles.badge} ${styles.badgeOk}`}>Eligible</span>
-    ) : encash.status === "not_permanent" ? (
-      <span className={`${styles.badge} ${styles.badgeMuted}`}>Not permanent</span>
     ) : (
-      <span className={`${styles.badge} ${styles.badgeWarn}`}>Not yet eligible</span>
+      <span className={`${styles.badge} ${styles.badgeMuted}`}>Not permanent</span>
     );
 
   const empStatusLabel =
@@ -366,8 +362,8 @@ export default function LeaveLedgerPage() {
                     {statusBadge}
                   </div>
                   <div className={styles.row}>
-                    <span>Days used (min {ENCASH_MIN_USED} needed)</span>
-                    <b className={styles.mono}>{fmtDays(encash.daysUsed)}</b>
+                    <span>Remaining days</span>
+                    <b className={styles.mono}>{fmtDays(encash.daysLeft)}</b>
                   </div>
                   <div className={styles.row}>
                     <span>Encashable days (max {ENCASH_MAX_DAYS})</span>

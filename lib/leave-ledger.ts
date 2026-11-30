@@ -6,14 +6,14 @@ import { getLeaveCycleStartYmd } from "@/lib/leave-cycle";
 import { getDateStringInTimeZone, SERVER_TIMEZONE } from "@/lib/timezone";
 import { BEREAVEMENT_ALLOWANCE } from "@/lib/leave-categories";
 
-export const ENCASH_MIN_USED = 9;
+/** Year-close: up to this many remaining annual days may be encashed; rest forfeited. */
 export const ENCASH_MAX_DAYS = 11;
 
-export type EncashmentStatus = "eligible" | "not_yet_eligible" | "not_permanent";
+export type EncashmentStatus = "eligible" | "not_permanent";
 
 export type EncashmentSnapshot = {
   status: EncashmentStatus;
-  daysUsed: number;
+  daysLeft: number;
   encashableDays: number;
   forfeitedAtYearEnd: number;
   daysUntilClose: number;
@@ -80,10 +80,13 @@ export function formatLeaveLedgerDate(ymd: string | null | undefined): string {
   return `${Number(m[3])} ${months[Number(m[2]) - 1]} ${m[1]}`;
 }
 
+/**
+ * Confirmed employees: remaining annual days at year close →
+ * encash up to ENCASH_MAX_DAYS (11), anything above that is forfeited.
+ * No minimum-usage gate.
+ */
 export function computeEncashment(input: {
   employmentStatus: string;
-  /** Annual (+ pool) days already used this leave year. */
-  daysUsed: number;
   /** Annual days still left. */
   daysLeft: number;
   leaveCycleEndYmd: string | null;
@@ -93,10 +96,8 @@ export function computeEncashment(input: {
   const today = getDateStringInTimeZone(now, SERVER_TIMEZONE);
   const permanent =
     String(input.employmentStatus || "").trim() !== "Probation";
-  const used = Math.max(0, Number(input.daysUsed) || 0);
   const left = Math.max(0, Number(input.daysLeft) || 0);
-  const elig = permanent && used >= ENCASH_MIN_USED;
-  const encashableDays = elig ? Math.min(left, ENCASH_MAX_DAYS) : 0;
+  const encashableDays = permanent ? Math.min(left, ENCASH_MAX_DAYS) : 0;
   const forfeitedAtYearEnd = permanent
     ? Math.max(0, left - ENCASH_MAX_DAYS)
     : 0;
@@ -105,12 +106,8 @@ export function computeEncashment(input: {
     daysUntilClose = Math.max(0, daysBetweenYmd(today, input.leaveCycleEndYmd));
   }
   return {
-    status: !permanent
-      ? "not_permanent"
-      : elig
-        ? "eligible"
-        : "not_yet_eligible",
-    daysUsed: used,
+    status: permanent ? "eligible" : "not_permanent",
+    daysLeft: left,
     encashableDays,
     forfeitedAtYearEnd,
     daysUntilClose,
