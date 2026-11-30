@@ -688,7 +688,7 @@ export default function LeaveLedgerPage() {
                     <option value="bereavement">Bereavement</option>
                   </select>
                 </div>
-                <div className={`${styles.field} ${styles.fieldFull}`}>
+                <div className={styles.field}>
                   <span className={styles.fieldLabel} id="ll-duration-label">
                     Duration
                   </span>
