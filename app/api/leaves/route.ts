@@ -22,6 +22,8 @@ import {
 } from "@/lib/org-role";
 import {
   backfillLeavesFromTickets,
+  backfillTicketsFromOrphanLeaves,
+  createLeaveTicketFromLeaveApplication,
   syncTicketFromLeaveDecision,
 } from "@/lib/leave-ticket-sync";
 import {
@@ -137,8 +139,9 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    let leaveRowId: number | null = null;
     try {
-      await query(
+      const [result]: any = await pool.query(
         `INSERT INTO employee_leaves
           (employee_id, employee_name, leave_category, start_date, end_date, total_days, reason, status,
            step1_status, step2_status, document_paths, half_day_part, requested_at, updated_at)
@@ -155,9 +158,10 @@ export async function POST(req: NextRequest) {
           halfPart,
         ],
       );
+      leaveRowId = Number(result?.insertId) || null;
     } catch {
       // Fallback if migration columns not applied yet
-      await query(
+      const [result]: any = await pool.query(
         `INSERT INTO employee_leaves
           (employee_id, employee_name, leave_category, start_date, end_date, total_days, reason, status,
            document_paths, requested_at, updated_at)
@@ -173,9 +177,33 @@ export async function POST(req: NextRequest) {
           JSON.stringify(document_paths || []),
         ],
       );
+      leaveRowId = Number(result?.insertId) || null;
     }
+
+    // Manager Ticket Inbox reads employee_tickets — mirror leave into a leave ticket.
+    let ticketId: number | null = null;
+    try {
+      ticketId = await createLeaveTicketFromLeaveApplication({
+        employeeId: employee_id,
+        employeeName: employee_name,
+        leaveCategory: leave_category,
+        startDate: start_date,
+        endDate: end_date,
+        totalDays: Number(total_days) || 1,
+        reason: reason || "",
+        halfDayPart: halfPart,
+        leaveRowId,
+      });
+    } catch (err) {
+      console.warn("[leaves] create leave ticket failed", err);
+    }
+
     broadcastWsEvent({ type: "leave_update" });
-    return NextResponse.json({ success: true });
+    return NextResponse.json({
+      success: true,
+      leave_id: leaveRowId,
+      ticket_id: ticketId,
+    });
   } catch (error) {
     return NextResponse.json({
       success: false,
@@ -200,9 +228,14 @@ export async function GET(req: NextRequest) {
         "",
     ).trim();
 
-    // Sync leave tickets → employee_leaves (fixes approved tickets missing Leave status).
+    // Sync leave tickets ↔ employee_leaves (attendance + manager Ticket Inbox).
     try {
       await backfillLeavesFromTickets();
+    } catch {
+      /* non-fatal */
+    }
+    try {
+      await backfillTicketsFromOrphanLeaves();
     } catch {
       /* non-fatal */
     }

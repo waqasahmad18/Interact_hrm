@@ -89,13 +89,16 @@ export function LeaveDateInput({ id, value, onChange, disabled, min }: Props) {
       const popH = popRef.current?.offsetHeight || 320;
       const popW = popRef.current?.offsetWidth || 280;
       const gap = 6;
-      const spaceBelow = window.innerHeight - rect.bottom - gap;
-      const openUp = spaceBelow < popH && rect.top > spaceBelow;
-      let top = openUp ? rect.top - popH - gap : rect.bottom + gap;
+      // Always anchor just under the field — flipping upward was jumping to the top of the page.
+      let top = rect.bottom + gap;
       let left = rect.left;
       left = Math.min(left, window.innerWidth - popW - 8);
       left = Math.max(8, left);
-      top = Math.max(8, Math.min(top, window.innerHeight - popH - 8));
+      if (top + popH > window.innerHeight - 8) {
+        top = Math.max(8, window.innerHeight - popH - 8);
+        // If clamping would detach from the field, keep glued under the input instead.
+        if (top < rect.bottom) top = rect.bottom + gap;
+      }
       setPos({ top, left });
     };
     place();

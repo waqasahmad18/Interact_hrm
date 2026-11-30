@@ -6,6 +6,8 @@
 import { pool, query } from "@/lib/db";
 import {
   EMPLOYEE_TICKETS_TABLE,
+  buildTicketNumber,
+  ensureEmployeeTicketsTable,
   rowToTicket,
   type EmployeeTicketRow,
 } from "@/lib/employee-tickets-table";
@@ -339,6 +341,157 @@ export async function syncTicketFromLeaveDecision(opts: {
 }
 
 let lastBackfillAt = 0;
+
+/**
+ * Leave Ledger / Leaves API create employee_leaves only — managers watch Ticket Inbox.
+ * Mirror a leave row into employee_tickets so dept heads (e.g. Mubeen) see it.
+ */
+export async function createLeaveTicketFromLeaveApplication(opts: {
+  employeeId: string | number;
+  employeeName?: string | null;
+  leaveCategory: string;
+  startDate: string;
+  endDate: string;
+  totalDays: number;
+  reason?: string | null;
+  halfDayPart?: "first" | "second" | null;
+  leaveRowId?: number | null;
+}): Promise<number | null> {
+  const employeeId = String(opts.employeeId || "").trim();
+  const startDate = ymd(opts.startDate);
+  const endDate = ymd(opts.endDate) || startDate;
+  if (!employeeId || !startDate) return null;
+
+  const reasonBody = String(opts.reason || "")
+    .replace(/\s*\[ticket:\s*\d+\]\s*/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (ticketIdFromLeaveReason(opts.reason)) {
+    return ticketIdFromLeaveReason(opts.reason);
+  }
+
+  const half =
+    opts.halfDayPart === "first" || opts.halfDayPart === "second"
+      ? opts.halfDayPart
+      : null;
+  const leaveDuration =
+    half === "first" ? "first_half" : half === "second" ? "second_half" : "full";
+  const effectiveEnd = half ? startDate : endDate;
+  const totalDays =
+    half != null ? 0.5 : Math.max(0.5, Number(opts.totalDays) || 1);
+  const leaveCategory =
+    String(opts.leaveCategory || "annual").trim() || "annual";
+  const employeeName = String(opts.employeeName || "").trim() || "Employee";
+  const subject = `Leave — ${employeeName}`;
+  const formData = {
+    leave_category: leaveCategory,
+    leave_duration: leaveDuration,
+    start_date: startDate,
+    end_date: effectiveEnd,
+    total_days: totalDays,
+    half_day_part: half,
+    reason: reasonBody,
+    document_paths: [] as string[],
+  };
+
+  try {
+    await ensureEmployeeTicketsTable();
+    const formJson = JSON.stringify(formData);
+    const [result]: any = await pool.query(
+      `INSERT INTO ${EMPLOYEE_TICKETS_TABLE}
+       (ticket_number, employee_id, employee_name, category, ticket_type, is_custom,
+        subject, description, form_data, priority, status, requested_at, updated_at)
+       VALUES ('PENDING', ?, ?, 'HR', 'leave', 0, ?, ?, ?, 'normal', 'pending', NOW(), NOW())`,
+      [employeeId, employeeName, subject, reasonBody || null, formJson]
+    );
+    const insertId = Number(result?.insertId);
+    if (!insertId) return null;
+    const ticketNumber = buildTicketNumber(insertId);
+    await query(
+      `UPDATE ${EMPLOYEE_TICKETS_TABLE} SET ticket_number = ? WHERE id = ?`,
+      [ticketNumber, insertId]
+    );
+
+    const marker = `[ticket:${insertId}]`;
+    const linkedReason = `${reasonBody}${reasonBody ? " " : ""}${marker}`.trim();
+    if (opts.leaveRowId && Number(opts.leaveRowId) > 0) {
+      try {
+        await query(`UPDATE employee_leaves SET reason = ? WHERE id = ?`, [
+          linkedReason,
+          Number(opts.leaveRowId),
+        ]);
+      } catch {
+        /* non-fatal */
+      }
+    }
+
+    broadcastWsEvent({ type: "ticket_created" });
+    broadcastWsEvent({ type: "ticket_update" });
+    return insertId;
+  } catch (err) {
+    console.warn("[leave-ticket-sync] create ticket from leave failed", err);
+    return null;
+  }
+}
+
+let lastOrphanTicketBackfillAt = 0;
+
+/**
+ * Pending Leave Ledger rows without a linked ticket → create tickets for manager inbox.
+ */
+export async function backfillTicketsFromOrphanLeaves(
+  opts?: { force?: boolean }
+): Promise<number> {
+  const now = Date.now();
+  if (!opts?.force && now - lastOrphanTicketBackfillAt < 20_000) return 0;
+  lastOrphanTicketBackfillAt = now;
+  try {
+    const [rows] = await query(
+      `SELECT id, employee_id, employee_name, leave_category, start_date, end_date,
+              total_days, reason, half_day_part, status
+       FROM employee_leaves
+       WHERE status = 'pending'
+       ORDER BY id DESC
+       LIMIT 80`
+    );
+    const list = Array.isArray(rows) ? rows : [];
+    let n = 0;
+    for (const raw of list as {
+      id: number;
+      employee_id: string | number;
+      employee_name?: string | null;
+      leave_category?: string | null;
+      start_date?: string | null;
+      end_date?: string | null;
+      total_days?: number | null;
+      reason?: string | null;
+      half_day_part?: string | null;
+    }[]) {
+      if (ticketIdFromLeaveReason(raw.reason)) continue;
+      const halfRaw = String(raw.half_day_part || "")
+        .trim()
+        .toLowerCase();
+      const half =
+        halfRaw === "first" || halfRaw === "second" ? halfRaw : null;
+      const ticketId = await createLeaveTicketFromLeaveApplication({
+        employeeId: raw.employee_id,
+        employeeName: raw.employee_name,
+        leaveCategory: String(raw.leave_category || "annual"),
+        startDate: ymd(raw.start_date),
+        endDate: ymd(raw.end_date) || ymd(raw.start_date),
+        totalDays: Number(raw.total_days) || 1,
+        reason: raw.reason,
+        halfDayPart: half,
+        leaveRowId: Number(raw.id) || null,
+      });
+      if (ticketId) n += 1;
+    }
+    return n;
+  } catch (err) {
+    console.warn("[leave-ticket-sync] orphan leave→ticket backfill failed", err);
+    return 0;
+  }
+}
 
 /**
  * Backfill: any resolved/rejected leave tickets missing from employee_leaves.

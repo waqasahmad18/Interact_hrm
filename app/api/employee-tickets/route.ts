@@ -36,7 +36,10 @@ import {
   isHrDepartmentSubmitter,
   loadHrTicketViewer,
 } from "@/lib/hr-department-tickets";
-import { syncLeaveRecordFromTicket } from "@/lib/leave-ticket-sync";
+import {
+  backfillTicketsFromOrphanLeaves,
+  syncLeaveRecordFromTicket,
+} from "@/lib/leave-ticket-sync";
 import {
   assertLeaveBalanceAllowsRequest,
   getEmployeeLeaveBalance,
@@ -77,6 +80,12 @@ async function ticketForBroadcast(ticket: EmployeeTicketRow) {
 export async function GET(req: NextRequest) {
   try {
     await ensureEmployeeTicketsTable();
+    // Leave Ledger rows without tickets → create so managers see them in Ticket Inbox.
+    try {
+      await backfillTicketsFromOrphanLeaves();
+    } catch {
+      /* non-fatal */
+    }
     const { searchParams } = new URL(req.url);
     const employeeId = searchParams.get("employeeId");
     const ticketId = searchParams.get("id");
