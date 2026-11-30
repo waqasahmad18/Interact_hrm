@@ -8,6 +8,11 @@ import {
 } from "@/lib/employee-login-lookup";
 import { toastError, toastSuccess } from "@/lib/app-toast";
 import {
+  halfDayPartFromDuration,
+  LEAVE_DURATION_OPTIONS,
+  type LeaveDuration,
+} from "@/lib/leave-duration";
+import {
   BEREAVEMENT_ALLOWANCE,
   computeEncashment,
   countWorkingDaysYmd,
@@ -87,11 +92,13 @@ export default function LeaveLedgerPage() {
   const [leaves, setLeaves] = useState<LeaveRow[]>([]);
 
   const [leaveType, setLeaveType] = useState<"annual" | "bereavement">("annual");
-  const [halfDay, setHalfDay] = useState(false);
+  const [duration, setDuration] = useState<LeaveDuration>("full");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const isHalfDuration =
+    duration === "first_half" || duration === "second_half";
 
   const load = useCallback(async () => {
     setError("");
@@ -270,7 +277,7 @@ export default function LeaveLedgerPage() {
         err: true as const,
       };
     }
-    if (halfDay && fromDate !== toDate) {
+    if (isHalfDuration && fromDate !== toDate) {
       return {
         ok: false as const,
         message: "Half day applies to a single date only.",
@@ -278,9 +285,8 @@ export default function LeaveLedgerPage() {
         err: true as const,
       };
     }
-    let days = countWorkingDaysYmd(fromDate, toDate);
-    if (halfDay && days) days = 0.5;
-    if (!days) {
+    const workDays = countWorkingDaysYmd(fromDate, toDate);
+    if (!workDays) {
       return {
         ok: false as const,
         message: "That range only covers weekends — nothing to apply for.",
@@ -288,6 +294,7 @@ export default function LeaveLedgerPage() {
         err: true as const,
       };
     }
+    const days = isHalfDuration ? 0.5 : workDays;
 
     const pendingSame = leaves
       .filter((l) => {
@@ -328,7 +335,7 @@ export default function LeaveLedgerPage() {
       return {
         ok: true as const,
         days,
-        message: `${fmtDays(days)} working day${days === 1 ? "" : "s"} · after this you'll have ${fmtDays(avail - days)} of ${BEREAVEMENT_ALLOWANCE} bereavement days.`,
+        message: `${fmtDays(days)} day${days === 1 ? "" : "s"} · after this you'll have ${fmtDays(avail - days)} of ${BEREAVEMENT_ALLOWANCE} bereavement days.`,
       };
     }
 
@@ -344,12 +351,12 @@ export default function LeaveLedgerPage() {
     return {
       ok: true as const,
       days,
-      message: `${fmtDays(days)} working day${days === 1 ? "" : "s"} · after this you'll have ${fmtDays(avail - days)} of ${fmtDays(annualAllowance)} annual days.`,
+      message: `${fmtDays(days)} day${days === 1 ? "" : "s"} · after this you'll have ${fmtDays(avail - days)} of ${fmtDays(annualAllowance)} annual days.`,
     };
   }, [
     fromDate,
     toDate,
-    halfDay,
+    isHalfDuration,
     leaveType,
     leaves,
     bereavementBalance,
@@ -373,6 +380,7 @@ export default function LeaveLedgerPage() {
           end_date: toDate,
           total_days: applyPreview.days,
           reason: reason.trim(),
+          half_day_part: halfDayPartFromDuration(duration),
         }),
       });
       const data = await res.json();
@@ -381,7 +389,7 @@ export default function LeaveLedgerPage() {
         return;
       }
       toastSuccess("Request submitted — pending approval");
-      setHalfDay(false);
+      setDuration("full");
       setFromDate("");
       setToDate("");
       setReason("");
@@ -581,11 +589,32 @@ export default function LeaveLedgerPage() {
           <>
             <h1 className={styles.applyTitle}>Apply for leave</h1>
             <p className={styles.applySub}>
-              Annual allowance is {fmtDays(annualAllowance)} days this leave year
-              (bereavement max {BEREAVEMENT_ALLOWANCE}). Weekends aren&apos;t
-              counted. At year close, up to {ENCASH_MAX_DAYS} remaining annual
-              days may be encashed; the rest are forfeited.
+              Weekends aren&apos;t counted. At year close, up to {ENCASH_MAX_DAYS}{" "}
+              remaining annual days may be encashed; the rest are forfeited.
             </p>
+            <div className={styles.balanceRow}>
+              <div className={styles.balanceCard}>
+                <div className={styles.lbl}>Annual leave</div>
+                <div className={styles.balanceValue}>
+                  {fmtDays(Math.max(0, annualBalance - pendingPoolDays))}
+                  <small> / {fmtDays(annualAllowance)} left</small>
+                </div>
+                <div className={styles.cap}>
+                  Used <b>{fmtDays(annualUsed)}</b> · Pending{" "}
+                  <b>{fmtDays(pendingPoolDays)}</b>
+                </div>
+              </div>
+              <div className={styles.balanceCard}>
+                <div className={styles.lbl}>Bereavement</div>
+                <div className={styles.balanceValue}>
+                  {fmtDays(bereavementBalance)}
+                  <small> / {BEREAVEMENT_ALLOWANCE} left</small>
+                </div>
+                <div className={styles.cap}>
+                  Used <b>{fmtDays(bereavementUsed)}</b>
+                </div>
+              </div>
+            </div>
             <div className={styles.card}>
               <div className={styles.formGrid}>
                 <div className={styles.field}>
@@ -608,17 +637,31 @@ export default function LeaveLedgerPage() {
                     <option value="bereavement">Bereavement</option>
                   </select>
                 </div>
-                <div className={styles.halfRow}>
-                  <input
-                    id="ll-half"
-                    type="checkbox"
-                    checked={halfDay}
+                <div className={styles.field}>
+                  <label className={styles.fieldLabel} htmlFor="ll-duration">
+                    Duration
+                  </label>
+                  <select
+                    id="ll-duration"
+                    className={styles.select}
+                    value={duration}
                     onChange={(e) => {
-                      setHalfDay(e.target.checked);
-                      if (e.target.checked && fromDate) setToDate(fromDate);
+                      const v = e.target.value as LeaveDuration;
+                      setDuration(v);
+                      if (
+                        (v === "first_half" || v === "second_half") &&
+                        fromDate
+                      ) {
+                        setToDate(fromDate);
+                      }
                     }}
-                  />
-                  <label htmlFor="ll-half">Half day (single date only)</label>
+                  >
+                    {LEAVE_DURATION_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div className={styles.field}>
                   <label className={styles.fieldLabel} htmlFor="ll-from">
@@ -632,7 +675,7 @@ export default function LeaveLedgerPage() {
                     onChange={(e) => {
                       const v = e.target.value;
                       setFromDate(v);
-                      if (halfDay) setToDate(v);
+                      if (isHalfDuration) setToDate(v);
                     }}
                   />
                 </div>
@@ -645,7 +688,7 @@ export default function LeaveLedgerPage() {
                     className={styles.input}
                     type="date"
                     value={toDate}
-                    disabled={halfDay}
+                    disabled={isHalfDuration}
                     onChange={(e) => setToDate(e.target.value)}
                   />
                 </div>

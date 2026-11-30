@@ -298,6 +298,41 @@
   font-size: 14px;
 }
 
+.balanceRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.balanceCard {
+  background: #fff;
+  border: 1px solid #e8edf3;
+  border-radius: 16px;
+  box-shadow: 0 4px 18px rgba(20, 184, 166, 0.06);
+  padding: 16px 18px;
+  border-top: 4px solid #0f766e;
+}
+
+.balanceCard:last-child {
+  border-top-color: #ad7a2e;
+}
+
+.balanceValue {
+  margin: 6px 0 4px;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.balanceValue small {
+  font-size: 13px;
+  font-weight: 500;
+  color: #94a3b8;
+  margin-left: 4px;
+}
+
 .applyTitle {
   margin: 0 0 4px;
   font-size: 21px;
@@ -411,7 +446,8 @@
 }
 
 @media (max-width: 820px) {
-  .formGrid {
+  .formGrid,
+  .balanceRow {
     grid-template-columns: 1fr;
   }
 

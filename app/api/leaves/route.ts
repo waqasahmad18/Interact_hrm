@@ -107,10 +107,17 @@ export async function POST(req: NextRequest) {
       total_days,
       reason,
       document_paths,
+      half_day_part,
     } = body;
     if (!employee_id || !leave_category || !start_date || !end_date || !total_days) {
       return NextResponse.json({ success: false, error: "Missing required fields" });
     }
+
+    const halfPartRaw = String(half_day_part || "")
+      .trim()
+      .toLowerCase();
+    const halfPart =
+      halfPartRaw === "first" || halfPartRaw === "second" ? halfPartRaw : null;
 
     const bal = await getEmployeeLeaveBalance(employee_id);
     if (bal.success) {
@@ -134,8 +141,8 @@ export async function POST(req: NextRequest) {
       await query(
         `INSERT INTO employee_leaves
           (employee_id, employee_name, leave_category, start_date, end_date, total_days, reason, status,
-           step1_status, step2_status, document_paths, requested_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 'pending', 'pending', ?, NOW(), NOW())`,
+           step1_status, step2_status, document_paths, half_day_part, requested_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 'pending', 'pending', ?, ?, NOW(), NOW())`,
         [
           employee_id,
           employee_name || "",
@@ -145,6 +152,7 @@ export async function POST(req: NextRequest) {
           total_days,
           reason || "",
           JSON.stringify(document_paths || []),
+          halfPart,
         ],
       );
     } catch {
