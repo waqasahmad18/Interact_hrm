@@ -67,6 +67,34 @@ function formatAppliedOn(raw?: string | null) {
   return formatLeaveLedgerDate(ymd);
 }
 
+const TAB_STORAGE_KEY = "leave-ledger-tab";
+
+function isTabId(v: string | null | undefined): v is TabId {
+  return v === "overview" || v === "apply" || v === "requests";
+}
+
+function readStoredTab(): TabId {
+  if (typeof window === "undefined") return "overview";
+  const hash = window.location.hash.replace(/^#/, "").trim();
+  if (isTabId(hash)) return hash;
+  try {
+    const stored = sessionStorage.getItem(TAB_STORAGE_KEY);
+    if (isTabId(stored)) return stored;
+  } catch {
+    /* ignore */
+  }
+  return "overview";
+}
+
+/** Hide synced ticket markers like [ticket:317] from the employee note. */
+function displayNote(reason?: string | null) {
+  const cleaned = String(reason || "")
+    .replace(/\s*\[ticket:\s*\d+\]\s*/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || "—";
+}
+
 function titleCat(raw?: string) {
   const s = String(raw || "annual").toLowerCase();
   if (s === "bereavement") return "Bereavement";
@@ -84,6 +112,21 @@ function statusClass(status?: string) {
 
 export default function LeaveLedgerPage() {
   const [tab, setTab] = useState<TabId>("overview");
+  const selectTab = useCallback((next: TabId) => {
+    setTab(next);
+    try {
+      sessionStorage.setItem(TAB_STORAGE_KEY, next);
+    } catch {
+      /* ignore */
+    }
+    if (typeof window !== "undefined") {
+      const url = `${window.location.pathname}${window.location.search}#${next}`;
+      window.history.replaceState(null, "", url);
+    }
+  }, []);
+  useEffect(() => {
+    selectTab(readStoredTab());
+  }, [selectTab]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [employeeId, setEmployeeId] = useState("");
@@ -403,7 +446,7 @@ export default function LeaveLedgerPage() {
       setReason("");
       setLeaveType("annual");
       await load();
-      setTab("requests");
+      selectTab("requests");
     } catch {
       toastError("Network error submitting leave");
     } finally {
@@ -429,7 +472,7 @@ export default function LeaveLedgerPage() {
           role="tab"
           className={`${styles.tab}${tab === "overview" ? ` ${styles.tabOn}` : ""}`}
           aria-selected={tab === "overview"}
-          onClick={() => setTab("overview")}
+          onClick={() => selectTab("overview")}
         >
           Overview
         </button>
@@ -438,7 +481,7 @@ export default function LeaveLedgerPage() {
           role="tab"
           className={`${styles.tab}${tab === "apply" ? ` ${styles.tabOn}` : ""}`}
           aria-selected={tab === "apply"}
-          onClick={() => setTab("apply")}
+          onClick={() => selectTab("apply")}
         >
           Apply for leave
         </button>
@@ -447,7 +490,7 @@ export default function LeaveLedgerPage() {
           role="tab"
           className={`${styles.tab}${tab === "requests" ? ` ${styles.tabOn}` : ""}`}
           aria-selected={tab === "requests"}
-          onClick={() => setTab("requests")}
+          onClick={() => selectTab("requests")}
         >
           My requests
           <span className={styles.tabCount}>{requestCount}</span>
@@ -838,7 +881,7 @@ export default function LeaveLedgerPage() {
                                 maxWidth: 260,
                               }}
                             >
-                              {String(r.reason || "").trim() || "—"}
+                              {displayNote(r.reason)}
                             </td>
                           </tr>
                         ))}
