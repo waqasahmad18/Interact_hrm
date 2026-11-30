@@ -59,6 +59,14 @@ function formatRange(from?: string, to?: string) {
   return `${a} – ${b}`;
 }
 
+/** Submitted / applied-on timestamp → same day label as leave dates. */
+function formatAppliedOn(raw?: string | null) {
+  const s = String(raw || "").trim();
+  if (!s) return "—";
+  const ymd = s.includes("T") ? s.slice(0, 10) : s.replace(" ", "T").slice(0, 10);
+  return formatLeaveLedgerDate(ymd);
+}
+
 function titleCat(raw?: string) {
   const s = String(raw || "annual").toLowerCase();
   if (s === "bereavement") return "Bereavement";
@@ -730,7 +738,8 @@ export default function LeaveLedgerPage() {
           <>
             <h1 className={styles.applyTitle}>My requests</h1>
             <p className={styles.applySub}>
-              Track status of your leave applications this leave year.
+              Leave dates = days you took off. Applied on = when you submitted the
+              request.
             </p>
             <div className={styles.card} style={{ padding: 0 }}>
               {leaves.length === 0 ? (
@@ -740,7 +749,14 @@ export default function LeaveLedgerPage() {
                   <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 560 }}>
                     <thead>
                       <tr>
-                        {["Type", "Dates", "Days", "Status", "Note"].map((h) => (
+                        {[
+                          "Type",
+                          "Leave dates",
+                          "Days",
+                          "Applied on",
+                          "Status",
+                          "Note",
+                        ].map((h) => (
                           <th
                             key={h}
                             style={{
@@ -762,8 +778,8 @@ export default function LeaveLedgerPage() {
                     <tbody>
                       {[...leaves]
                         .sort((a, b) =>
-                          String(b.start_date || "").localeCompare(
-                            String(a.start_date || "")
+                          String(b.requested_at || b.start_date || "").localeCompare(
+                            String(a.requested_at || a.start_date || "")
                           )
                         )
                         .map((r) => (
@@ -793,6 +809,18 @@ export default function LeaveLedgerPage() {
                               }}
                             >
                               {fmtDays(Number(r.total_days) || 0)}
+                            </td>
+                            <td
+                              className={styles.mono}
+                              style={{
+                                padding: "12px 14px",
+                                borderBottom: "1px solid #e8edf3",
+                                fontSize: 12,
+                                fontWeight: 500,
+                                color: "#475569",
+                              }}
+                            >
+                              {formatAppliedOn(r.requested_at)}
                             </td>
                             <td style={{ padding: "12px 14px", borderBottom: "1px solid #e8edf3" }}>
                               <span className={`${styles.badge} ${statusClass(r.status)}`}>
