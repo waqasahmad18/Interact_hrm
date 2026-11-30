@@ -21,6 +21,7 @@ import {
   getLeaveCycleEndYmd,
   getLeaveCycleStartYmd,
 } from "@/lib/leave-ledger";
+import { LeaveDateInput } from "./LeaveDateInput";
 import styles from "./leave-ledger.module.css";
 
 type TabId = "overview" | "apply" | "requests";
@@ -742,13 +743,10 @@ export default function LeaveLedgerPage() {
                   <label className={styles.fieldLabel} htmlFor="ll-from">
                     From
                   </label>
-                  <input
+                  <LeaveDateInput
                     id="ll-from"
-                    className={styles.input}
-                    type="date"
                     value={fromDate}
-                    onChange={(e) => {
-                      const v = e.target.value;
+                    onChange={(v) => {
                       setFromDate(v);
                       if (isHalfDuration) setToDate(v);
                     }}
@@ -758,13 +756,12 @@ export default function LeaveLedgerPage() {
                   <label className={styles.fieldLabel} htmlFor="ll-to">
                     To
                   </label>
-                  <input
+                  <LeaveDateInput
                     id="ll-to"
-                    className={styles.input}
-                    type="date"
                     value={toDate}
                     disabled={isHalfDuration}
-                    onChange={(e) => setToDate(e.target.value)}
+                    min={fromDate || undefined}
+                    onChange={setToDate}
                   />
                 </div>
                 <div className={`${styles.field} ${styles.fieldFull}`}>
