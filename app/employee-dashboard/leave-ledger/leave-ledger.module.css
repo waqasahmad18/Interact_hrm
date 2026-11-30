@@ -415,6 +415,66 @@
   cursor: pointer;
 }
 
+.durationRadios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.durationOption {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 14px;
+  border: 1px solid #d3d7e0;
+  border-radius: 10px;
+  background: #fff;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.durationOption input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.durationDot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid #94a3b8;
+  background: #fff;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 0 #0f766e;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.durationOptionOn {
+  border-color: #0f766e;
+  background: rgba(15, 118, 110, 0.06);
+  color: #0f172a;
+}
+
+.durationOptionOn .durationDot {
+  border-color: #0f766e;
+  box-shadow: inset 0 0 0 4px #0f766e;
+}
+
+.durationOption:hover {
+  border-color: #94a3b8;
+}
+
+.durationOptionOn:hover {
+  border-color: #0f766e;
+}
+
 .preview {
   grid-column: 1 / -1;
   background: #eaedf6;

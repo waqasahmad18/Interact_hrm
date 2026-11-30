@@ -688,31 +688,55 @@ export default function LeaveLedgerPage() {
                     <option value="bereavement">Bereavement</option>
                   </select>
                 </div>
-                <div className={styles.field}>
-                  <label className={styles.fieldLabel} htmlFor="ll-duration">
+                <div className={`${styles.field} ${styles.fieldFull}`}>
+                  <span className={styles.fieldLabel} id="ll-duration-label">
                     Duration
-                  </label>
-                  <select
-                    id="ll-duration"
-                    className={styles.select}
-                    value={duration}
-                    onChange={(e) => {
-                      const v = e.target.value as LeaveDuration;
-                      setDuration(v);
-                      if (
-                        (v === "first_half" || v === "second_half") &&
-                        fromDate
-                      ) {
-                        setToDate(fromDate);
-                      }
-                    }}
+                  </span>
+                  <div
+                    className={styles.durationRadios}
+                    role="radiogroup"
+                    aria-labelledby="ll-duration-label"
                   >
-                    {LEAVE_DURATION_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
+                    {LEAVE_DURATION_OPTIONS.map((o) => {
+                      const id = `ll-duration-${o.value}`;
+                      const checked = duration === o.value;
+                      const label =
+                        o.value === "full"
+                          ? "Full day"
+                          : o.value === "first_half"
+                            ? "First half"
+                            : "Second half";
+                      return (
+                        <label
+                          key={o.value}
+                          htmlFor={id}
+                          className={`${styles.durationOption}${
+                            checked ? ` ${styles.durationOptionOn}` : ""
+                          }`}
+                        >
+                          <input
+                            id={id}
+                            type="radio"
+                            name="ll-duration"
+                            value={o.value}
+                            checked={checked}
+                            onChange={() => {
+                              setDuration(o.value);
+                              if (
+                                (o.value === "first_half" ||
+                                  o.value === "second_half") &&
+                                fromDate
+                              ) {
+                                setToDate(fromDate);
+                              }
+                            }}
+                          />
+                          <span className={styles.durationDot} aria-hidden />
+                          <span>{label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
                 <div className={styles.field}>
                   <label className={styles.fieldLabel} htmlFor="ll-from">
