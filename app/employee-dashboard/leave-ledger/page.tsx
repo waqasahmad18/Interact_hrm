@@ -6,9 +6,11 @@ import {
   employeeDisplayNameFromRecord,
   sanitizeEmployeeDisplayName,
 } from "@/lib/employee-login-lookup";
+import { toastError, toastSuccess } from "@/lib/app-toast";
 import {
   BEREAVEMENT_ALLOWANCE,
   computeEncashment,
+  countWorkingDaysYmd,
   ENCASH_MAX_DAYS,
   formatLeaveLedgerDate,
   getLeaveCycleEndYmd,
@@ -83,6 +85,13 @@ export default function LeaveLedgerPage() {
   const [bereavementUsed, setBereavementUsed] = useState(0);
   const [bereavementBalance, setBereavementBalance] = useState(3);
   const [leaves, setLeaves] = useState<LeaveRow[]>([]);
+
+  const [leaveType, setLeaveType] = useState<"annual" | "bereavement">("annual");
+  const [halfDay, setHalfDay] = useState(false);
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   const load = useCallback(async () => {
     setError("");
@@ -244,6 +253,147 @@ export default function LeaveLedgerPage() {
 
   const empStatusLabel =
     employmentStatus === "Probation" ? "Probation" : "Confirmed";
+
+  const applyPreview = useMemo(() => {
+    if (!fromDate || !toDate) {
+      return {
+        ok: false as const,
+        message: "Pick your dates to see the impact on your balance.",
+        days: 0,
+      };
+    }
+    if (toDate < fromDate) {
+      return {
+        ok: false as const,
+        message: "The end date is before the start date.",
+        days: 0,
+        err: true as const,
+      };
+    }
+    if (halfDay && fromDate !== toDate) {
+      return {
+        ok: false as const,
+        message: "Half day applies to a single date only.",
+        days: 0,
+        err: true as const,
+      };
+    }
+    let days = countWorkingDaysYmd(fromDate, toDate);
+    if (halfDay && days) days = 0.5;
+    if (!days) {
+      return {
+        ok: false as const,
+        message: "That range only covers weekends — nothing to apply for.",
+        days: 0,
+        err: true as const,
+      };
+    }
+
+    const pendingSame = leaves
+      .filter((l) => {
+        const st = String(l.status || "").toLowerCase();
+        if (!(st === "pending" || st === "approved")) return false;
+        const a = String(l.start_date || "").slice(0, 10);
+        const b = String(l.end_date || "").slice(0, 10);
+        if (!a || !b) return false;
+        return a <= toDate && b >= fromDate;
+      })
+      .slice(0, 1)[0];
+    if (pendingSame) {
+      return {
+        ok: false as const,
+        message: `You already have a ${String(pendingSame.status).toLowerCase()} ${titleCat(pendingSame.leave_category)} request on ${formatRange(pendingSame.start_date, pendingSame.end_date)}.`,
+        days,
+        err: true as const,
+      };
+    }
+
+    if (leaveType === "bereavement") {
+      const pendingBer = leaves
+        .filter(
+          (l) =>
+            String(l.status || "").toLowerCase() === "pending" &&
+            String(l.leave_category || "").toLowerCase() === "bereavement"
+        )
+        .reduce((s, l) => s + (Number(l.total_days) || 0), 0);
+      const avail = Math.max(0, bereavementBalance - pendingBer);
+      if (days > avail) {
+        return {
+          ok: false as const,
+          message: `Only ${fmtDays(avail)} bereavement day(s) left (cap ${BEREAVEMENT_ALLOWANCE}).`,
+          days,
+          err: true as const,
+        };
+      }
+      return {
+        ok: true as const,
+        days,
+        message: `${fmtDays(days)} working day${days === 1 ? "" : "s"} · after this you'll have ${fmtDays(avail - days)} of ${BEREAVEMENT_ALLOWANCE} bereavement days.`,
+      };
+    }
+
+    const avail = Math.max(0, annualBalance - pendingPoolDays);
+    if (days > avail) {
+      return {
+        ok: false as const,
+        message: `Only ${fmtDays(avail)} annual day(s) left (including pending).`,
+        days,
+        err: true as const,
+      };
+    }
+    return {
+      ok: true as const,
+      days,
+      message: `${fmtDays(days)} working day${days === 1 ? "" : "s"} · after this you'll have ${fmtDays(avail - days)} of ${fmtDays(annualAllowance)} annual days.`,
+    };
+  }, [
+    fromDate,
+    toDate,
+    halfDay,
+    leaveType,
+    leaves,
+    bereavementBalance,
+    annualBalance,
+    annualAllowance,
+    pendingPoolDays,
+  ]);
+
+  async function submitLeave() {
+    if (!applyPreview.ok || !employeeId || submitting) return;
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/leaves", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          employee_id: employeeId,
+          employee_name: employeeName,
+          leave_category: leaveType,
+          start_date: fromDate,
+          end_date: toDate,
+          total_days: applyPreview.days,
+          reason: reason.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        toastError(data.error || "Could not submit leave request");
+        return;
+      }
+      toastSuccess("Request submitted — pending approval");
+      setHalfDay(false);
+      setFromDate("");
+      setToDate("");
+      setReason("");
+      setLeaveType("annual");
+      await load();
+      setTab("requests");
+    } catch {
+      toastError("Network error submitting leave");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   if (loading) {
     return (
@@ -428,16 +578,205 @@ export default function LeaveLedgerPage() {
         ) : null}
 
         {tab === "apply" ? (
-          <div className={`${styles.card} ${styles.placeholder}`}>
-            Apply for leave — next. Overview is live; this tab will use the same
-            Annual + Bereavement rules.
-          </div>
+          <>
+            <h1 className={styles.applyTitle}>Apply for leave</h1>
+            <p className={styles.applySub}>
+              Annual allowance is {fmtDays(annualAllowance)} days this leave year
+              (bereavement max {BEREAVEMENT_ALLOWANCE}). Weekends aren&apos;t
+              counted. At year close, up to {ENCASH_MAX_DAYS} remaining annual
+              days may be encashed; the rest are forfeited.
+            </p>
+            <div className={styles.card}>
+              <div className={styles.formGrid}>
+                <div className={styles.field}>
+                  <label className={styles.fieldLabel} htmlFor="ll-cat">
+                    Leave type
+                  </label>
+                  <select
+                    id="ll-cat"
+                    className={styles.select}
+                    value={leaveType}
+                    onChange={(e) =>
+                      setLeaveType(
+                        e.target.value === "bereavement"
+                          ? "bereavement"
+                          : "annual"
+                      )
+                    }
+                  >
+                    <option value="annual">Annual</option>
+                    <option value="bereavement">Bereavement</option>
+                  </select>
+                </div>
+                <div className={styles.halfRow}>
+                  <input
+                    id="ll-half"
+                    type="checkbox"
+                    checked={halfDay}
+                    onChange={(e) => {
+                      setHalfDay(e.target.checked);
+                      if (e.target.checked && fromDate) setToDate(fromDate);
+                    }}
+                  />
+                  <label htmlFor="ll-half">Half day (single date only)</label>
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.fieldLabel} htmlFor="ll-from">
+                    From
+                  </label>
+                  <input
+                    id="ll-from"
+                    className={styles.input}
+                    type="date"
+                    value={fromDate}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setFromDate(v);
+                      if (halfDay) setToDate(v);
+                    }}
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.fieldLabel} htmlFor="ll-to">
+                    To
+                  </label>
+                  <input
+                    id="ll-to"
+                    className={styles.input}
+                    type="date"
+                    value={toDate}
+                    disabled={halfDay}
+                    onChange={(e) => setToDate(e.target.value)}
+                  />
+                </div>
+                <div className={`${styles.field} ${styles.fieldFull}`}>
+                  <label className={styles.fieldLabel} htmlFor="ll-why">
+                    Reason
+                  </label>
+                  <textarea
+                    id="ll-why"
+                    className={styles.textarea}
+                    placeholder="Short note for your manager"
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                </div>
+                <div
+                  className={`${styles.preview}${
+                    applyPreview.err ? ` ${styles.previewErr}` : ""
+                  }`}
+                >
+                  {applyPreview.message}
+                </div>
+                <div className={styles.fieldFull}>
+                  <button
+                    type="button"
+                    className={styles.submitBtn}
+                    disabled={!applyPreview.ok || submitting}
+                    onClick={() => void submitLeave()}
+                  >
+                    {submitting ? "Submitting…" : "Submit request"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </>
         ) : null}
 
         {tab === "requests" ? (
-          <div className={`${styles.card} ${styles.placeholder}`}>
-            My requests list — next. Recent items already show on Overview.
-          </div>
+          <>
+            <h1 className={styles.applyTitle}>My requests</h1>
+            <p className={styles.applySub}>
+              Track status of your leave applications this leave year.
+            </p>
+            <div className={styles.card} style={{ padding: 0 }}>
+              {leaves.length === 0 ? (
+                <div className={styles.empty}>No requests yet.</div>
+              ) : (
+                <div style={{ overflowX: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 560 }}>
+                    <thead>
+                      <tr>
+                        {["Type", "Dates", "Days", "Status", "Note"].map((h) => (
+                          <th
+                            key={h}
+                            style={{
+                              textAlign: "left",
+                              fontSize: 10.5,
+                              textTransform: "uppercase",
+                              letterSpacing: "0.05em",
+                              color: "#94a3b8",
+                              padding: "11px 14px",
+                              background: "#fafbfc",
+                              borderBottom: "1px solid #e8edf3",
+                            }}
+                          >
+                            {h}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...leaves]
+                        .sort((a, b) =>
+                          String(b.start_date || "").localeCompare(
+                            String(a.start_date || "")
+                          )
+                        )
+                        .map((r) => (
+                          <tr key={r.id}>
+                            <td style={{ padding: "12px 14px", borderBottom: "1px solid #e8edf3", fontSize: 13 }}>
+                              <span className={`${styles.badge} ${styles.badgeMuted}`}>
+                                {titleCat(r.leave_category)}
+                              </span>
+                            </td>
+                            <td
+                              className={styles.mono}
+                              style={{
+                                padding: "12px 14px",
+                                borderBottom: "1px solid #e8edf3",
+                                fontSize: 12,
+                                fontWeight: 500,
+                              }}
+                            >
+                              {formatRange(r.start_date, r.end_date)}
+                            </td>
+                            <td
+                              className={styles.mono}
+                              style={{
+                                padding: "12px 14px",
+                                borderBottom: "1px solid #e8edf3",
+                                fontSize: 13,
+                              }}
+                            >
+                              {fmtDays(Number(r.total_days) || 0)}
+                            </td>
+                            <td style={{ padding: "12px 14px", borderBottom: "1px solid #e8edf3" }}>
+                              <span className={`${styles.badge} ${statusClass(r.status)}`}>
+                                {String(r.status || "pending").replace(/^./, (c) =>
+                                  c.toUpperCase()
+                                )}
+                              </span>
+                            </td>
+                            <td
+                              style={{
+                                padding: "12px 14px",
+                                borderBottom: "1px solid #e8edf3",
+                                fontSize: 12,
+                                color: "#64748b",
+                                maxWidth: 260,
+                              }}
+                            >
+                              {String(r.reason || "").trim() || "—"}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </>
         ) : null}
       </div>
     </div>

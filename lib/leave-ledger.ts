@@ -114,4 +114,21 @@ export function computeEncashment(input: {
   };
 }
 
+/** Count Mon–Fri days inclusive (UTC date parts from YYYY-MM-DD). */
+export function countWorkingDaysYmd(fromYmd: string, toYmd: string): number {
+  const a = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(fromYmd || "").trim());
+  const b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(toYmd || "").trim());
+  if (!a || !b) return 0;
+  let cur = Date.UTC(Number(a[1]), Number(a[2]) - 1, Number(a[3]));
+  const end = Date.UTC(Number(b[1]), Number(b[2]) - 1, Number(b[3]));
+  if (end < cur) return 0;
+  let n = 0;
+  while (cur <= end) {
+    const w = new Date(cur).getUTCDay();
+    if (w !== 0 && w !== 6) n += 1;
+    cur += 864e5;
+  }
+  return n;
+}
+
 export { BEREAVEMENT_ALLOWANCE, getLeaveCycleStartYmd };
