@@ -329,7 +329,7 @@ function MyTicketsPageInner() {
               <option value="closed">Closed</option>
             </select>
             <Link
-              href="/employee-dashboard/generate-ticket"
+              href="/employee-dashboard/leave-ledger"
               className={styles.submitBtn}
               style={{
                 display: "inline-flex",
@@ -358,7 +358,7 @@ function MyTicketsPageInner() {
           ) : visible.length === 0 ? (
             <div className={styles.empty}>
               No tickets yet.{" "}
-              <Link href="/employee-dashboard/generate-ticket">Generate a ticket</Link>
+              <Link href="/employee-dashboard/leave-ledger">Open Leave Ledger</Link>
             </div>
           ) : (
             <div className={styles.historyList}>

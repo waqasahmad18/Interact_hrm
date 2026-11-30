@@ -504,12 +504,12 @@ export default function DashboardHomeView(props: DashboardHomeViewProps) {
                 <button
                   type="button"
                   className={styles.shortcut}
-                  onClick={() => onNavigate("/employee-dashboard/generate-ticket")}
+                  onClick={() => onNavigate("/employee-dashboard/leave-ledger")}
                 >
                   <span className={`${styles.shortcutIcon} ${styles.iconInk}`}>
                     <FaFileAlt />
                   </span>
-                  Generate ticket
+                  Leave ledger
                 </button>
                 {isHrTicketInbox ? (
                   <>

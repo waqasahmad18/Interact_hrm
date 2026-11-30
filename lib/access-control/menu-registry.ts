@@ -308,8 +308,8 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
   {
     permission: "portal.tickets.create",
     featureGate: "tickets",
-    name: "Generate Ticket",
-    path: "/employee-dashboard/generate-ticket",
+    name: "Leave Ledger",
+    path: "/employee-dashboard/leave-ledger",
     group: "core",
   },
   {
@@ -415,6 +415,7 @@ export function allowedPathsFromPermissions(permissions: string[]): Set<string> 
   paths.add("/employee-dashboard");
   paths.add("/employee-dashboard/my-info");
   paths.add("/employee-dashboard/my-team");
+  paths.add("/employee-dashboard/leave-ledger");
   paths.add("/employee-dashboard/generate-ticket");
   paths.add("/employee-dashboard/my-tickets");
   return paths;

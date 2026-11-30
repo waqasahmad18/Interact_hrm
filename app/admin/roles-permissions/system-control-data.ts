@@ -522,7 +522,7 @@ for (const roleId of ["hr_manager", "hr_coordinator", "team_lead_hr"]) {
 
 /**
  * “Reset role to Default” = Officer / employee dashboard only.
- * Sidebar base tabs (Employee Dashboard, My Info, Generate Ticket) need no
+ * Sidebar base tabs (Employee Dashboard, My Info, Leave Ledger) need no
  * System Control checkmarks — so the template is an empty permission set.
  * Tier-heavy DEFAULT_PERMISSIONS are NOT used here.
  */

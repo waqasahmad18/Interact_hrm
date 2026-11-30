@@ -847,7 +847,7 @@ export default function RolesPermissionsPanel({
                 onResetRole(activeRoleId);
               }}
               disabled={!canEditPerms || !activeRoleId || locked}
-              title="Officer dashboard only: Employee Dashboard, My Info, Generate Ticket — unchecks all extra permissions and saves"
+              title="Officer dashboard only: Employee Dashboard, My Info, Leave Ledger — unchecks all extra permissions and saves"
             >
               Reset role to Default
             </button>

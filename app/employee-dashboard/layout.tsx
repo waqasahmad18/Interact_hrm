@@ -160,13 +160,13 @@ function navTabIsActive(
 }
 
 /** Bump when menu paths change so stale localStorage links (e.g. ?view=) refresh. */
-const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v4";
+const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v5";
 
 const BASE_EMPLOYEE_TABS: NavTab[] = [
   { name: "Employee Dashboard", path: "/employee-dashboard", icon: <FaTachometerAlt /> },
   { name: "My Info", path: "/employee-dashboard/my-info", icon: <FaUser /> },
   { name: "My Team", path: "/employee-dashboard/my-team", icon: <FaUsers /> },
-  { name: "Generate Ticket", path: "/employee-dashboard/generate-ticket", icon: <FaTicketAlt /> },
+  { name: "Leave Ledger", path: "/employee-dashboard/leave-ledger", icon: <FaFileAlt /> },
   { name: "My Ticket Inbox", path: "/employee-dashboard/my-tickets", icon: <FaInbox /> },
 ];
 
@@ -237,6 +237,7 @@ function iconForPath(path: string, name: string): React.ReactNode {
     return <FaCalendarAlt />;
   }
   if (path.includes("break") || path.includes("prayer")) return <FaCoffee />;
+  if (path.includes("leave-ledger") || name.includes("Leave Ledger")) return <FaFileAlt />;
   if (path.includes("ticket") || name.includes("Ticket")) return <FaTicketAlt />;
   if (path.includes("commission")) return <FaChartLine />;
   if (path.includes("advance")) return <FaCreditCard />;
@@ -261,6 +262,7 @@ const PREFETCH_PATHS = [
   "/employee-dashboard",
   "/employee-dashboard/my-team",
   "/employee-dashboard/my-info",
+  "/employee-dashboard/leave-ledger",
   "/employee-dashboard/generate-ticket",
   "/employee-dashboard/my-tickets",
   "/employee-dashboard/time",
@@ -538,7 +540,7 @@ export default function EmployeeDashboardLayout({ children }: { children: React.
     );
     const [home, myInfo, myTeam, generateTicket, myTicketInbox, ...tail] =
       BASE_EMPLOYEE_TABS;
-    // Home → My Info → My Team → Generate Ticket → My Ticket Inbox → Ticket Inbox (HR) → …
+    // Home → My Info → My Team → Leave Ledger → My Ticket Inbox → Ticket Inbox (HR) → …
     return [
       home,
       myInfo,

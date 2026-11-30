@@ -458,7 +458,7 @@ export default function EmployeeDashboardPage() {
         }
       }
       // Always open My tickets page (full list + replies) — do not auto-open a modal
-      router.push("/employee-dashboard/generate-ticket");
+      router.push("/employee-dashboard/leave-ledger");
     },
     [employeeId, router]
   );
