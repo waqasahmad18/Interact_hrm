@@ -503,7 +503,8 @@ export async function backfillTicketsFromOrphanLeaves(
   opts?: { force?: boolean }
 ): Promise<number> {
   const now = Date.now();
-  if (!opts?.force && now - lastOrphanTicketBackfillAt < 20_000) return 0;
+  // Allow forced repair after deploy; otherwise throttle create+repair bursts.
+  if (!opts?.force && now - lastOrphanTicketBackfillAt < 8_000) return 0;
   lastOrphanTicketBackfillAt = now;
   try {
     let rows: unknown = [];
@@ -613,12 +614,16 @@ async function repairLeaveTicketRequestedAt(
   }
   if (!sqlTs) return;
   // Only rewrite applied-on time (leave is source of truth). Keep updated_at as-is.
-  await query(
-    `UPDATE ${EMPLOYEE_TICKETS_TABLE}
-     SET requested_at = ?
-     WHERE id = ? AND ticket_type = 'leave'`,
-    [sqlTs, ticketId]
-  );
+  try {
+    await query(
+      `UPDATE ${EMPLOYEE_TICKETS_TABLE}
+       SET requested_at = ?
+       WHERE id = ?`,
+      [sqlTs, ticketId]
+    );
+  } catch (err) {
+    console.warn("[leave-ticket-sync] repair requested_at failed", ticketId, err);
+  }
 }
 
 /**

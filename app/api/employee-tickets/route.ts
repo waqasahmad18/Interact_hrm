@@ -80,12 +80,6 @@ async function ticketForBroadcast(ticket: EmployeeTicketRow) {
 export async function GET(req: NextRequest) {
   try {
     await ensureEmployeeTicketsTable();
-    // Leave Ledger rows without tickets → create so managers see them in Ticket Inbox.
-    try {
-      await backfillTicketsFromOrphanLeaves();
-    } catch {
-      /* non-fatal */
-    }
     const { searchParams } = new URL(req.url);
     const employeeId = searchParams.get("employeeId");
     const ticketId = searchParams.get("id");
@@ -98,6 +92,15 @@ export async function GET(req: NextRequest) {
       inboxRaw === "hr" ? "hr" : inboxRaw === "own" ? "own" : "admin";
     const viewerId = viewerIdFromReq(req, searchParams);
     const limit = Math.min(parseInt(searchParams.get("limit") || "500", 10), 1000);
+
+    // Leave Ledger ↔ tickets: create missing leave tickets + repair applied-on dates.
+    if (!employeeId && !ticketId && inbox !== "own") {
+      try {
+        await backfillTicketsFromOrphanLeaves({ force: true });
+      } catch {
+        /* non-fatal */
+      }
+    }
 
     let sql = `SELECT * FROM ${EMPLOYEE_TICKETS_TABLE}`;
     const params: (string | number)[] = [];
