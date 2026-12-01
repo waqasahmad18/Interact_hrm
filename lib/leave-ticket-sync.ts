@@ -555,6 +555,20 @@ export async function backfillTicketsFromOrphanLeaves(
         }
         continue;
       }
+      // Only mint tickets for open leaves (or very recent decisions). Creating
+      // tickets for years of old rejected rows flooded Mubeen's All tickets.
+      const st = String(raw.status || "").trim().toLowerCase();
+      const reqMs = (() => {
+        if (raw.requested_at instanceof Date) return raw.requested_at.getTime();
+        const s = String(raw.requested_at || "").trim();
+        if (!s) return 0;
+        const ms = Date.parse(s.includes("T") ? s : s.replace(" ", "T"));
+        return Number.isFinite(ms) ? ms : 0;
+      })();
+      const recentEnough =
+        reqMs > 0 && Date.now() - reqMs < 45 * 24 * 60 * 60 * 1000;
+      if (st !== "pending" && !recentEnough) continue;
+
       const startDate = ymd(raw.start_date);
       if (!startDate) {
         console.warn(
