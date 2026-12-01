@@ -250,6 +250,18 @@ export async function GET(req: NextRequest) {
         "@/lib/employee-hierarchy-table"
       );
       directReportIds = new Set(await listDirectReportIds(viewer.employeeId));
+      // Hierarchy table is often sparse — for Joe/Max/Mubeen also treat owned-dept
+      // employees as in-scope reports so Ticket Inbox matches org hierarchy.
+      const owned = new Set(
+        (viewer.deptHead?.ownedChips || []).map((c) => c.toLowerCase())
+      );
+      if (owned.size > 0 && empChips) {
+        for (const [empId, chip] of empChips) {
+          if (chip && owned.has(String(chip).toLowerCase())) {
+            directReportIds.add(String(empId));
+          }
+        }
+      }
     }
     const filtered = filterTicketsForInbox(tickets, {
       inbox,

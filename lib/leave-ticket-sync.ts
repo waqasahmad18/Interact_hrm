@@ -385,6 +385,8 @@ export async function createLeaveTicketFromLeaveApplication(opts: {
   leaveRowId?: number | null;
   /** Mirror leave row status onto the new ticket (default pending). */
   leaveStatus?: string | null;
+  /** Prefer leave.requested_at so inbox sorts by when the employee applied. */
+  requestedAt?: string | Date | null;
 }): Promise<number | null> {
   const employeeId = String(opts.employeeId || "").trim();
   const startDate = ymd(opts.startDate);
@@ -419,6 +421,19 @@ export async function createLeaveTicketFromLeaveApplication(opts: {
       : leaveStatus === "rejected"
         ? "rejected"
         : "pending";
+  const requestedAtSql = (() => {
+    if (opts.requestedAt instanceof Date && !Number.isNaN(opts.requestedAt.getTime())) {
+      return opts.requestedAt.toISOString().slice(0, 19).replace("T", " ");
+    }
+    const raw = String(opts.requestedAt || "").trim();
+    if (!raw) return null;
+    if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
+      return raw.length >= 19 ? raw.slice(0, 19).replace("T", " ") : `${raw.slice(0, 10)} 00:00:00`;
+    }
+    const ms = Date.parse(raw.includes("T") ? raw : raw.replace(" ", "T"));
+    if (!Number.isFinite(ms)) return null;
+    return new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+  })();
   const formData = {
     leave_category: leaveCategory,
     leave_duration: leaveDuration,
@@ -437,8 +452,17 @@ export async function createLeaveTicketFromLeaveApplication(opts: {
       `INSERT INTO ${EMPLOYEE_TICKETS_TABLE}
        (ticket_number, employee_id, employee_name, category, ticket_type, is_custom,
         subject, description, form_data, priority, status, requested_at, updated_at)
-       VALUES ('PENDING', ?, ?, 'HR', 'leave', 0, ?, ?, ?, 'normal', ?, NOW(), NOW())`,
-      [employeeId, employeeName, subject, reasonBody || null, formJson, ticketStatus]
+       VALUES ('PENDING', ?, ?, 'HR', 'leave', 0, ?, ?, ?, 'normal', ?, ?, ?)`,
+      [
+        employeeId,
+        employeeName,
+        subject,
+        reasonBody || null,
+        formJson,
+        ticketStatus,
+        requestedAtSql || new Date().toISOString().slice(0, 19).replace("T", " "),
+        requestedAtSql || new Date().toISOString().slice(0, 19).replace("T", " "),
+      ]
     );
     const insertId = Number(result?.insertId);
     if (!insertId) return null;
@@ -486,7 +510,7 @@ export async function backfillTicketsFromOrphanLeaves(
     try {
       const [r] = await query(
         `SELECT id, employee_id, employee_name, leave_category, start_date, end_date,
-                total_days, reason, half_day_part, status
+                total_days, reason, half_day_part, status, requested_at
          FROM employee_leaves
          ORDER BY id DESC
          LIMIT 200`
@@ -495,7 +519,7 @@ export async function backfillTicketsFromOrphanLeaves(
     } catch {
       const [r] = await query(
         `SELECT id, employee_id, employee_name, leave_category, start_date, end_date,
-                total_days, reason, status
+                total_days, reason, status, requested_at
          FROM employee_leaves
          ORDER BY id DESC
          LIMIT 200`
@@ -515,8 +539,21 @@ export async function backfillTicketsFromOrphanLeaves(
       reason?: string | null;
       half_day_part?: string | null;
       status?: string | null;
+      requested_at?: string | Date | null;
     }[]) {
-      if (ticketIdFromLeaveReason(raw.reason)) continue;
+      const existingTicketId = ticketIdFromLeaveReason(raw.reason);
+      if (existingTicketId) {
+        // Repair backfilled tickets that were stamped with NOW() instead of leave time.
+        try {
+          await repairLeaveTicketRequestedAt(
+            existingTicketId,
+            raw.requested_at
+          );
+        } catch {
+          /* non-fatal */
+        }
+        continue;
+      }
       const startDate = ymd(raw.start_date);
       if (!startDate) {
         console.warn(
@@ -542,6 +579,7 @@ export async function backfillTicketsFromOrphanLeaves(
         halfDayPart: half,
         leaveRowId: Number(raw.id) || null,
         leaveStatus: raw.status,
+        requestedAt: raw.requested_at,
       });
       if (ticketId) n += 1;
     }
@@ -550,6 +588,37 @@ export async function backfillTicketsFromOrphanLeaves(
     console.warn("[leave-ticket-sync] orphan leave→ticket backfill failed", err);
     return 0;
   }
+}
+
+async function repairLeaveTicketRequestedAt(
+  ticketId: number,
+  requestedAt: string | Date | null | undefined
+): Promise<void> {
+  let sqlTs: string | null = null;
+  if (requestedAt instanceof Date && !Number.isNaN(requestedAt.getTime())) {
+    sqlTs = requestedAt.toISOString().slice(0, 19).replace("T", " ");
+  } else {
+    const raw = String(requestedAt || "").trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
+      sqlTs =
+        raw.length >= 19
+          ? raw.slice(0, 19).replace("T", " ")
+          : `${raw.slice(0, 10)} 00:00:00`;
+    } else if (raw) {
+      const ms = Date.parse(raw.includes("T") ? raw : raw.replace(" ", "T"));
+      if (Number.isFinite(ms)) {
+        sqlTs = new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+      }
+    }
+  }
+  if (!sqlTs) return;
+  // Only rewrite applied-on time (leave is source of truth). Keep updated_at as-is.
+  await query(
+    `UPDATE ${EMPLOYEE_TICKETS_TABLE}
+     SET requested_at = ?
+     WHERE id = ? AND ticket_type = 'leave'`,
+    [sqlTs, ticketId]
+  );
 }
 
 /**

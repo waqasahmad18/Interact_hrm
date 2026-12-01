@@ -193,6 +193,8 @@ export async function POST(req: NextRequest) {
         reason: reason || "",
         halfDayPart: halfPart,
         leaveRowId,
+        leaveStatus: "pending",
+        requestedAt: new Date(),
       });
     } catch (err) {
       console.warn("[leaves] create leave ticket failed", err);
