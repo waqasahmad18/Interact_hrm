@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import styles from "./manage-leaves.module.css";
 import leaveStyles from "../../leave/leave.module.css";
 import { EmployeeTableNameCell } from "../../components/EmployeeTableNameCell";
 import { useEmployeeDetailPopup } from "../../components/use-employee-detail-popup";
@@ -247,88 +246,55 @@ export default function LeaveEncashmentPanel() {
   }, [filtered]);
 
   return (
-    <div className={styles.encashPage}>
+    <>
       {popup}
-      <h2 className={styles.encashTitle}>Leave encashment</h2>
-      <p className={styles.encashSub}>
-        Year-end encashment of unused annual leave, calculated per employee on
-        their own working year (DOJ to the day before the next DOJ anniversary).
-        Eligible staff are shown through their year-end last day.
+      <p className={leaveStyles.subtitle} style={{ marginTop: 0 }}>
+        Year-end encashment preview (max {ENCASH_MAX_DAYS} days). Working year
+        runs DOJ anniversary to the day before the next.
       </p>
 
-      <div className={styles.encashPolicy}>
-        <div className={styles.encashPolicyGrid}>
-          <div className={styles.encashPolicyCol}>
-            <div className={styles.encashPolicyLbl}>Eligibility</div>
-            <p>
-              Permanent employees are eligible at working-year close. Probation
-              staff are not encashed.
-            </p>
-          </div>
-          <div className={styles.encashPolicyCol}>
-            <div className={styles.encashPolicyLbl}>Encashment</div>
-            <p>
-              Remaining unused annual leave is encashed up to a maximum of{" "}
-              <b>{ENCASH_MAX_DAYS}</b> days.
-            </p>
-          </div>
-          <div className={styles.encashPolicyCol}>
-            <div className={styles.encashPolicyLbl}>Forfeiture</div>
-            <p>
-              Unused leave above <b>{ENCASH_MAX_DAYS}</b> days is forfeited —
-              neither encashed nor carried forward.
-            </p>
-          </div>
+      <div className={leaveStyles.statRow}>
+        <div className={`${leaveStyles.statCard} ${leaveStyles.statCardGreen}`}>
+          <p className={leaveStyles.statLabel}>Eligible</p>
+          <p className={leaveStyles.statValue}>{stats.eligibleCount}</p>
+          <p className={leaveStyles.statSub}>
+            {stats.yearEndToday} at year end today · {stats.yearEndSoon} within
+            30 days
+          </p>
         </div>
-        <div className={styles.encashPolicyFoot}>
-          Policy: max {ENCASH_MAX_DAYS} days encash at year end · Owner: Human
-          Resources
+        <div className={`${leaveStyles.statCard} ${leaveStyles.statCardPurple}`}>
+          <p className={leaveStyles.statLabel}>Days to encash</p>
+          <p className={leaveStyles.statValue}>{fmtDays(stats.daysToEncash)}</p>
+          <p className={leaveStyles.statSub}>
+            Cap {ENCASH_MAX_DAYS} days per employee
+          </p>
         </div>
-      </div>
-
-      <div className={styles.encashCards}>
-        <div className={styles.encashCard}>
-          <div className={styles.encashCardVal}>{stats.eligibleCount}</div>
-          <div className={styles.encashCardLbl}>Eligible employees</div>
-          <div className={styles.encashCardHint}>
-            Permanent · {stats.yearEndToday} at year end today ·{" "}
-            {stats.yearEndSoon} within 30 days
-          </div>
-        </div>
-        <div className={styles.encashCard}>
-          <div className={styles.encashCardVal}>
-            {fmtDays(stats.daysToEncash)}
-          </div>
-          <div className={styles.encashCardLbl}>Days to encash</div>
-          <div className={styles.encashCardHint}>
-            Capped at {ENCASH_MAX_DAYS} per employee
-          </div>
-        </div>
-        <div className={styles.encashCard}>
-          <div className={`${styles.encashCardVal} ${styles.encashCardValWarn}`}>
-            {fmtDays(stats.daysForfeited)}
-          </div>
-          <div className={styles.encashCardLbl}>Days forfeited</div>
-          <div className={styles.encashCardHint}>
+        <div className={`${leaveStyles.statCard} ${leaveStyles.statCardGold}`}>
+          <p className={leaveStyles.statLabel}>Days forfeited</p>
+          <p className={leaveStyles.statValue}>{fmtDays(stats.daysForfeited)}</p>
+          <p className={leaveStyles.statSub}>
             Unused above the {ENCASH_MAX_DAYS}-day cap
-          </div>
+          </p>
         </div>
-        <div className={styles.encashCard}>
-          <div className={styles.encashCardVal}>{stats.notEligibleCount}</div>
-          <div className={styles.encashCardLbl}>Not eligible</div>
-          <div className={styles.encashCardHint}>On probation</div>
+        <div className={`${leaveStyles.statCard} ${leaveStyles.statCardRed}`}>
+          <p className={leaveStyles.statLabel}>Not eligible</p>
+          <p className={leaveStyles.statValue}>{stats.notEligibleCount}</p>
+          <p className={leaveStyles.statSub}>On probation</p>
         </div>
       </div>
 
-      <div className={styles.encashToolbar}>
-        <label className={styles.encashAsOf}>
-          <span>Calculate as of</span>
+      <div className={leaveStyles.toolbar}>
+        <div className={leaveStyles.filterField}>
+          <label htmlFor="encash-as-of">Calculate as of</label>
           <input
+            id="encash-as-of"
             type="date"
+            className={leaveStyles.toolbarSelect}
             value={asOf}
             onChange={(e) => setAsOf(e.target.value || todayYmd())}
+            aria-label="Calculate as of"
           />
-        </label>
+        </div>
         <div className={leaveStyles.searchWrap}>
           <svg
             width="14"
@@ -351,194 +317,192 @@ export default function LeaveEncashmentPanel() {
             autoComplete="off"
           />
         </div>
+        <div className={leaveStyles.filterField}>
+          <label htmlFor="encash-filter-dept">Department</label>
+          <select
+            id="encash-filter-dept"
+            className={leaveStyles.toolbarSelect}
+            value={department}
+            onChange={(e) => setDepartment(e.target.value)}
+            aria-label="Filter by department"
+          >
+            <option value="">All departments</option>
+            {departments.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </select>
+        </div>
         <select
-          className={styles.encashSelect}
-          value={department}
-          onChange={(e) => setDepartment(e.target.value)}
-          aria-label="Department"
-        >
-          <option value="">All departments</option>
-          {departments.map((d) => (
-            <option key={d} value={d}>
-              {d}
-            </option>
-          ))}
-        </select>
-        <select
-          className={styles.encashSelect}
+          className={leaveStyles.toolbarSelect}
           value={eligibility}
           onChange={(e) =>
             setEligibility(e.target.value as EligibilityFilter)
           }
-          aria-label="Eligibility"
+          aria-label="Filter by eligibility"
         >
           <option value="all">All eligibility</option>
           <option value="eligible">Eligible</option>
-          <option value="year_end_soon">Year ending (≤30 days)</option>
+          <option value="year_end_soon">Year ending (30 days or less)</option>
           <option value="not_permanent">Not permanent</option>
         </select>
       </div>
 
-      {error ? <div className={styles.encashError}>{error}</div> : null}
-
-      <div className={styles.encashTableWrap}>
-        <table className={styles.encashTable}>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Employee</th>
-              <th>Department</th>
-              <th>Working year</th>
-              <th>Days used</th>
-              <th>Balance</th>
-              <th>Eligibility</th>
-              <th>Encashable</th>
-              <th>Forfeited</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
+      <div className={`${leaveStyles.reqTableShell} ${leaveStyles.sumTableShell}`}>
+        <div className={leaveStyles.reqTableScroll}>
+          <table className={`${leaveStyles.reqTable} ${leaveStyles.balTable}`}>
+            <thead>
               <tr>
-                <td colSpan={9} className={styles.encashEmpty}>
-                  Loading encashment…
-                </td>
+                <th>ID</th>
+                <th>Employee</th>
+                <th>Department</th>
+                <th>Working year</th>
+                <th>Days used</th>
+                <th>Balance</th>
+                <th>Eligibility</th>
+                <th>Encashable</th>
+                <th>Forfeited</th>
               </tr>
-            ) : filtered.length === 0 ? (
-              <tr>
-                <td colSpan={9} className={styles.encashEmpty}>
-                  No employees match these filters.
-                </td>
-              </tr>
-            ) : (
-              filtered.map((r) => {
-                const usedPct =
-                  r.allowance > 0
-                    ? Math.min(
-                        100,
-                        Math.round((r.daysUsed / r.allowance) * 100),
-                      )
-                    : 0;
-                const yearEndSoon =
-                  r.status === "eligible" && r.daysUntilClose <= 30;
-                const yearEndToday =
-                  r.status === "eligible" && r.daysUntilClose === 0;
-                return (
-                  <tr
-                    key={r.id}
-                    className={
-                      yearEndToday
-                        ? styles.encashRowToday
-                        : yearEndSoon
-                          ? styles.encashRowSoon
-                          : undefined
-                    }
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={9} className={leaveStyles.reqEmpty}>
+                    Loading…
+                  </td>
+                </tr>
+              ) : error ? (
+                <tr>
+                  <td
+                    colSpan={9}
+                    className={leaveStyles.reqEmpty}
+                    style={{ color: "#bc3a3a" }}
                   >
-                    <td className={styles.encashMono}>{r.id}</td>
-                    <td>
-                      <EmployeeTableNameCell
-                        name={r.name}
-                        employeeId={r.id}
-                        photo={getPhoto(r.id)}
-                        onOpen={() =>
-                          openFromRow({
-                            employee_id: r.id,
-                            employee_name: r.name,
-                            first_name: r.name.split(" ")[0] || r.name,
-                            last_name: r.name.split(" ").slice(1).join(" "),
-                            pseudonym: r.pseudonym === "—" ? "" : r.pseudonym,
-                            department_name: r.department,
-                          })
+                    {error}
+                  </td>
+                </tr>
+              ) : filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className={leaveStyles.reqEmpty}>
+                    No employees match these filters.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((r) => {
+                  const yearEndSoon =
+                    r.status === "eligible" && r.daysUntilClose <= 30;
+                  const yearEndToday =
+                    r.status === "eligible" && r.daysUntilClose === 0;
+                  return (
+                    <tr key={r.id}>
+                      <td className={leaveStyles.reqId}>{r.id}</td>
+                      <td>
+                        <div className={leaveStyles.personCell}>
+                          <EmployeeTableNameCell
+                            name={r.name}
+                            employeeId={r.id}
+                            photo={getPhoto(r.id)}
+                            onOpen={() =>
+                              openFromRow({
+                                employee_id: r.id,
+                                employee_name: r.name,
+                                first_name: r.name.split(" ")[0] || r.name,
+                                last_name: r.name.split(" ").slice(1).join(" "),
+                                pseudonym:
+                                  r.pseudonym === "—" ? "" : r.pseudonym,
+                                department_name: r.department,
+                              })
+                            }
+                          />
+                          {r.pseudonym && r.pseudonym !== "—" ? (
+                            <div className={leaveStyles.pseudoLine}>
+                              {r.pseudonym}
+                            </div>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td
+                        className={leaveStyles.sumDeptCell}
+                        title={r.department}
+                      >
+                        {r.department}
+                      </td>
+                      <td>
+                        <div style={{ lineHeight: 1.35, fontSize: 12.5 }}>
+                          <div style={{ color: "#64748b" }}>
+                            DOJ {r.dojYmd || "—"}
+                          </div>
+                          <div>
+                            {formatLeaveLedgerDate(r.cycleStart)} –{" "}
+                            {formatLeaveLedgerDate(r.cycleEnd)}
+                          </div>
+                          <div
+                            style={{
+                              marginTop: 2,
+                              color: yearEndToday
+                                ? "#bc3a3a"
+                                : yearEndSoon
+                                  ? "#ad7a2e"
+                                  : "#64748b",
+                              fontWeight: yearEndToday || yearEndSoon ? 600 : 400,
+                            }}
+                          >
+                            {r.cycleEnd
+                              ? yearEndToday
+                                ? "Year end today"
+                                : `${r.daysUntilClose} day${
+                                    r.daysUntilClose === 1 ? "" : "s"
+                                  } to year end`
+                              : "—"}
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        {fmtDays(r.daysUsed)} / {fmtDays(r.allowance)}
+                      </td>
+                      <td className={leaveStyles.sumTotal}>
+                        {fmtDays(r.balance)}
+                      </td>
+                      <td>
+                        {r.status === "eligible" ? (
+                          <span
+                            className={`${leaveStyles.badge} ${leaveStyles.badgeApproved}`}
+                          >
+                            Eligible
+                          </span>
+                        ) : (
+                          <span
+                            className={`${leaveStyles.badge} ${leaveStyles.badgeRejected}`}
+                          >
+                            Not permanent
+                          </span>
+                        )}
+                      </td>
+                      <td className={leaveStyles.sumOk}>
+                        {r.status === "eligible"
+                          ? fmtDays(r.encashable)
+                          : "—"}
+                      </td>
+                      <td
+                        className={
+                          r.status === "eligible" && r.forfeited > 0
+                            ? leaveStyles.sumBad
+                            : leaveStyles.sumWarn
                         }
-                      />
-                      {r.pseudonym && r.pseudonym !== "—" ? (
-                        <div className={leaveStyles.pseudoLine}>{r.pseudonym}</div>
-                      ) : null}
-                    </td>
-                    <td>{r.department}</td>
-                    <td>
-                      <div className={styles.encashYear}>
-                        <div className={styles.encashDoj}>
-                          DOJ {r.dojYmd || "—"}
-                        </div>
-                        <div className={styles.encashCycle}>
-                          {formatLeaveLedgerDate(r.cycleStart)} –{" "}
-                          {formatLeaveLedgerDate(r.cycleEnd)}
-                        </div>
-                        <div
-                          className={`${styles.encashCountdown}${
-                            yearEndToday
-                              ? ` ${styles.encashCountdownToday}`
-                              : yearEndSoon
-                                ? ` ${styles.encashCountdownHot}`
-                                : ""
-                          }`}
-                        >
-                          {r.cycleEnd
-                            ? yearEndToday
-                              ? "Year end today — eligible"
-                              : `${r.daysUntilClose} day${
-                                  r.daysUntilClose === 1 ? "" : "s"
-                                } to year end`
-                            : "—"}
-                        </div>
-                      </div>
-                    </td>
-                    <td>
-                      <div className={styles.encashUsed}>
-                        <div className={styles.encashUsedBar}>
-                          <span style={{ width: `${usedPct}%` }} />
-                        </div>
-                        <div className={styles.encashUsedLbl}>
-                          {fmtDays(r.daysUsed)} used / {fmtDays(r.allowance)}{" "}
-                          allowance
-                        </div>
-                      </div>
-                    </td>
-                    <td className={styles.encashMono}>
-                      <b>{fmtDays(r.balance)}d</b>
-                    </td>
-                    <td>
-                      {r.status === "eligible" ? (
-                        <span
-                          className={`${styles.encashBadge} ${styles.encashBadgeOk}`}
-                        >
-                          Eligible
-                        </span>
-                      ) : (
-                        <span
-                          className={`${styles.encashBadge} ${styles.encashBadgeNo}`}
-                        >
-                          Not permanent
-                        </span>
-                      )}
-                    </td>
-                    <td className={styles.encashMono}>
-                      {r.status === "eligible" ? (
-                        <span className={styles.encashGreen}>
-                          {fmtDays(r.encashable)}d
-                        </span>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className={styles.encashMono}>
-                      {r.status === "eligible" && r.forfeited > 0 ? (
-                        <span className={styles.encashRed}>
-                          {fmtDays(r.forfeited)}d
-                        </span>
-                      ) : r.status === "eligible" ? (
-                        <span className={styles.encashMuted}>0d</span>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+                      >
+                        {r.status === "eligible"
+                          ? fmtDays(r.forfeited)
+                          : "—"}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

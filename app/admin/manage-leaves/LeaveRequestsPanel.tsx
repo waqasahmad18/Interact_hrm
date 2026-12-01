@@ -74,6 +74,64 @@ function readViewerEmployeeId(): string {
   return "";
 }
 
+/** Inclusive calendar months in leave cycle so far (min 1) for avg leaves/month. */
+function monthsElapsedInCycle(cycleStartYmd: string | null | undefined): number {
+  const start = String(cycleStartYmd || "").trim().slice(0, 10);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(start);
+  if (!m) return 1;
+  const y1 = Number(m[1]);
+  const mo1 = Number(m[2]);
+  const now = new Date();
+  const y2 = now.getFullYear();
+  const mo2 = now.getMonth() + 1;
+  const months = (y2 - y1) * 12 + (mo2 - mo1) + 1;
+  return Math.max(1, months);
+}
+
+function fmtLeaveDays(n: number): string {
+  if (!Number.isFinite(n)) return "0";
+  const x = Math.round(n * 10) / 10;
+  return Number.isInteger(x) ? String(x) : x.toFixed(1);
+}
+
+/** Remaining + used for the leave category shown on the request. */
+function balanceForLeaveCategory(info: any, categoryRaw: string | undefined) {
+  const cat = String(categoryRaw || "annual").trim().toLowerCase();
+  if (cat === "bereavement") {
+    return {
+      label: "Bereavement leave balance",
+      remaining: Number(info?.bereavementBalance) || 0,
+      allowance: 3,
+      used: Number(info?.bereavementUsedDays ?? info?.usedLeave?.bereavement) || 0,
+    };
+  }
+  if (cat === "maternity") {
+    return {
+      label: "Maternity leave balance",
+      remaining: Number(info?.maternityBalance) || 0,
+      allowance: Number(info?.maternityAllowance) || 0,
+      used: Number(info?.usedLeave?.maternity) || 0,
+    };
+  }
+  if (cat === "paternity") {
+    return {
+      label: "Paternity leave balance",
+      remaining: Number(info?.paternityBalance) || 0,
+      allowance: Number(info?.paternityAllowance) || 0,
+      used: Number(info?.usedLeave?.paternity) || 0,
+    };
+  }
+  return {
+    label:
+      info?.employment_status === "Probation"
+        ? "Leave balance"
+        : "Annual leave balance",
+    remaining: Number(info?.annualBalance) || 0,
+    allowance: Number(info?.annualAllowance) || 0,
+    used: Number(info?.annualUsedDays) || 0,
+  };
+}
+
 type LeaveRequestsPanelProps = {
   initialCategory?: string;
   onCategoryConsumed?: () => void;
@@ -128,6 +186,13 @@ export default function LeaveRequestsPanel({
   const [modalOpen, setModalOpen] = useState(false);
   const [rejectRemark, setRejectRemark] = useState("");
   const [balanceInfo, setBalanceInfo] = useState<any | null>(null);
+  /** employee_id -> annual remaining + used + cycle start (for Category column) */
+  const [annualByEmp, setAnnualByEmp] = useState<
+    Record<
+      string,
+      { remaining: number; used: number; cycleStart: string | null }
+    >
+  >({});
   const [searchText, setSearchText] = useState("");
   /** "" = all; pending | approved | rejected — cards + toolbar select */
   const [statusFilter, setStatusFilter] = useState<"" | "pending" | "approved" | "rejected">("");
@@ -137,6 +202,49 @@ export default function LeaveRequestsPanel({
   const [toDate, setToDate] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("");
   const { openFromRow, popup, getPhoto } = useEmployeeDetailPopup();
+
+  const loadAnnualBalances = async () => {
+    try {
+      const viewerQs = viewerEmployeeId
+        ? `&viewerId=${encodeURIComponent(viewerEmployeeId)}`
+        : "";
+      const headers: HeadersInit = viewerEmployeeId
+        ? {
+            "x-employee-id": viewerEmployeeId,
+            "x-hrm-employee-id": viewerEmployeeId,
+          }
+        : {};
+      const res = await fetch(
+        `/api/employee-leave-allowances?ts=${Date.now()}${viewerQs}`,
+        { cache: "no-store", headers },
+      );
+      const data = await res.json();
+      if (!data?.success || !Array.isArray(data.employees)) {
+        setAnnualByEmp({});
+        return;
+      }
+      const next: Record<
+        string,
+        { remaining: number; used: number; cycleStart: string | null }
+      > = {};
+      for (const emp of data.employees) {
+        const snap = {
+          remaining: Math.max(0, Number(emp.annual_current_balance) || 0),
+          used: Math.max(0, Number(emp.annual_used) || 0),
+          cycleStart: emp.leave_cycle_start
+            ? String(emp.leave_cycle_start).slice(0, 10)
+            : null,
+        };
+        const id = String(emp?.id ?? "").trim();
+        if (id) next[id] = snap;
+        const code = String(emp?.employee_code ?? "").trim();
+        if (code) next[code] = snap;
+      }
+      setAnnualByEmp(next);
+    } catch {
+      setAnnualByEmp({});
+    }
+  };
 
   useEffect(() => {
     const cat = String(initialCategory || "").trim().toLowerCase();
@@ -221,6 +329,7 @@ export default function LeaveRequestsPanel({
             rowAllowedByScope(scope, l.employee_id, l.department_name),
           );
         setLeaves(enrichedLeaves);
+        void loadAnnualBalances();
       } else {
         setError(data.error || "Failed to fetch leaves");
       }
@@ -751,6 +860,37 @@ export default function LeaveRequestsPanel({
                               <span className={`${styles.badge} ${styles.badgeType}`}>
                                 {category.charAt(0).toUpperCase() + category.slice(1)}
                               </span>
+                              {(() => {
+                                const snap =
+                                  annualByEmp[String(l.employee_id ?? "").trim()];
+                                if (!snap) return null;
+                                const months = monthsElapsedInCycle(snap.cycleStart);
+                                const avg = snap.used / months;
+                                return (
+                                  <div
+                                    style={{
+                                      marginTop: 4,
+                                      fontSize: 11.5,
+                                      lineHeight: 1.35,
+                                      color: "#475569",
+                                    }}
+                                  >
+                                    <div>
+                                      Rem{" "}
+                                      <b style={{ color: "#0f172a" }}>
+                                        {fmtLeaveDays(snap.remaining)}
+                                      </b>
+                                    </div>
+                                    <div>
+                                      Avg{" "}
+                                      <b style={{ color: "#0f172a" }}>
+                                        {fmtLeaveDays(avg)}
+                                      </b>
+                                      /mo
+                                    </div>
+                                  </div>
+                                );
+                              })()}
                             </td>
                             <td className={styles.monoCell}>
                               {formatDateRange(l.start_date, l.end_date)}
@@ -861,6 +1001,39 @@ export default function LeaveRequestsPanel({
                 <div className={styles.modalRow}>
                   <b>Category:</b> {selectedLeave.leave_category}
                 </div>
+                {balanceInfo
+                  ? (() => {
+                      const bal = balanceForLeaveCategory(
+                        balanceInfo,
+                        selectedLeave.leave_category,
+                      );
+                      const months = monthsElapsedInCycle(
+                        balanceInfo.leaveCycleStart,
+                      );
+                      const avg = bal.used / months;
+                      return (
+                        <>
+                          <div className={styles.modalRow}>
+                            <b>Current leave balance:</b>{" "}
+                            {fmtLeaveDays(bal.remaining)}
+                            {bal.allowance > 0
+                              ? ` / ${fmtLeaveDays(bal.allowance)}`
+                              : ""}{" "}
+                            <span style={{ color: "#64748b", fontWeight: 400 }}>
+                              ({bal.label})
+                            </span>
+                          </div>
+                          <div className={styles.modalRow}>
+                            <b>Avg leaves / month:</b> {fmtLeaveDays(avg)}{" "}
+                            <span style={{ color: "#64748b", fontWeight: 400 }}>
+                              ({fmtLeaveDays(bal.used)} used ÷ {months} mo in
+                              leave year)
+                            </span>
+                          </div>
+                        </>
+                      );
+                    })()
+                  : null}
                 <div className={styles.modalRow}>
                   <b>Dates:</b> {formatDate(selectedLeave.start_date)} –{" "}
                   {formatDate(selectedLeave.end_date)} ({selectedLeave.total_days} days)
