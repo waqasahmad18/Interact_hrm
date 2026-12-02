@@ -12,6 +12,7 @@ import {
   getLeaveCycleStartYmd,
 } from "@/lib/leave-ledger";
 import { getDateStringInTimeZone, SERVER_TIMEZONE } from "@/lib/timezone";
+import { leaveEmployeeDisplayNames } from "@/lib/display-pseudonym";
 
 type RawEmp = {
   id: number;
@@ -400,15 +401,15 @@ export default function LeaveEncashmentPanel() {
                       <td>
                         <div className={leaveStyles.personCell}>
                           {(() => {
-                            const full = String(r.name || "").trim();
-                            const pseudo = String(r.pseudonym || "").trim();
-                            const hasPseudo =
-                              !!pseudo && pseudo !== "-" && pseudo !== "—";
+                            const d = leaveEmployeeDisplayNames(
+                              r.name,
+                              r.pseudonym,
+                            );
                             return (
                               <EmployeeTableNameCell
-                                name={hasPseudo ? pseudo : full}
-                                secondary={hasPseudo ? full : null}
-                                avatarName={full || pseudo}
+                                name={d.primary}
+                                secondary={d.secondary}
+                                avatarName={d.avatarName}
                                 employeeId={r.id}
                                 photo={getPhoto(r.id)}
                                 onOpen={() =>
@@ -420,7 +421,7 @@ export default function LeaveEncashmentPanel() {
                                       .split(" ")
                                       .slice(1)
                                       .join(" "),
-                                    pseudonym: hasPseudo ? pseudo : "",
+                                    pseudonym: d.secondary ? d.primary : "",
                                     department_name: r.department,
                                   })
                                 }

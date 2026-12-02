@@ -5,6 +5,7 @@ import leaveStyles from "../../leave/leave.module.css";
 import { EmployeeTableNameCell } from "../../components/EmployeeTableNameCell";
 import { useEmployeeDetailPopup } from "../../components/use-employee-detail-popup";
 import { overallLeaveStatus } from "@/lib/leave-approval";
+import { leaveEmployeeDisplayNames } from "@/lib/display-pseudonym";
 
 type SummaryRow = {
   id: number | string;
@@ -390,15 +391,15 @@ export default function LeaveSummaryPanel({
                     <td>
                       <div className={leaveStyles.personCell}>
                         {(() => {
-                          const full = String(row.employeeName || "").trim();
-                          const pseudo = String(row.pseudonym || "").trim();
-                          const hasPseudo =
-                            !!pseudo && pseudo !== "-" && pseudo !== "—";
+                          const d = leaveEmployeeDisplayNames(
+                            row.employeeName,
+                            row.pseudonym,
+                          );
                           return (
                             <EmployeeTableNameCell
-                              name={hasPseudo ? pseudo : full}
-                              secondary={hasPseudo ? full : null}
-                              avatarName={full || pseudo}
+                              name={d.primary}
+                              secondary={d.secondary}
+                              avatarName={d.avatarName}
                               employeeId={row.id}
                               photo={getPhoto(row.id)}
                               onOpen={() =>

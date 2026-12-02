@@ -20,6 +20,7 @@ import {
   isTeamLeadOrgRole,
 } from "@/lib/org-role";
 import { isAdminBrowserSession } from "@/lib/access-control/employee-shell";
+import { leaveEmployeeDisplayNames } from "@/lib/display-pseudonym";
 
 function formatDate(dateString: string) {
   if (!dateString) return "";
@@ -845,15 +846,15 @@ export default function LeaveRequestsPanel({
                             <td>
                               <div className={styles.personCell}>
                                 {(() => {
-                                  const full = String(l.employee_name || "").trim();
-                                  const pseudo = String(l.pseudonym || "").trim();
-                                  const hasPseudo =
-                                    !!pseudo && pseudo !== "-" && pseudo !== "—";
+                                  const d = leaveEmployeeDisplayNames(
+                                    l.employee_name,
+                                    l.pseudonym,
+                                  );
                                   return (
                                     <EmployeeTableNameCell
-                                      name={hasPseudo ? pseudo : full}
-                                      secondary={hasPseudo ? full : null}
-                                      avatarName={full || pseudo}
+                                      name={d.primary}
+                                      secondary={d.secondary}
+                                      avatarName={d.avatarName}
                                       employeeId={l.employee_id}
                                       photo={getPhoto(l.employee_id)}
                                       onOpen={() => openFromRow(l)}

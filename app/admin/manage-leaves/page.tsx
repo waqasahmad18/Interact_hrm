@@ -20,6 +20,7 @@ import {
 } from "@/lib/access-control/me-client-cache";
 import { permissionSetHas } from "@/lib/access-control/permission-scope";
 import { isAdminBrowserSession } from "@/lib/access-control/employee-shell";
+import { leaveEmployeeDisplayNames } from "@/lib/display-pseudonym";
 
 type LeaveDashTab = "balances" | "requests" | "summary" | "encashment";
 
@@ -766,17 +767,15 @@ function ManageLeavesPageInner() {
                                 <td>
                                   <div className={leaveStyles.personCell}>
                                     {(() => {
-                                      const full = getFullName(emp);
-                                      const pseudo = String(emp.pseudonym || "").trim();
-                                      const hasPseudo =
-                                        !!pseudo &&
-                                        pseudo !== "-" &&
-                                        pseudo !== "—";
+                                      const d = leaveEmployeeDisplayNames(
+                                        getFullName(emp),
+                                        emp.pseudonym,
+                                      );
                                       return (
                                         <EmployeeTableNameCell
-                                          name={hasPseudo ? pseudo : full}
-                                          secondary={hasPseudo ? full : null}
-                                          avatarName={full || pseudo}
+                                          name={d.primary}
+                                          secondary={d.secondary}
+                                          avatarName={d.avatarName}
                                           employeeId={emp.id}
                                           photo={getPhoto(emp.id)}
                                           onOpen={() =>
