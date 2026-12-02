@@ -550,16 +550,12 @@ export default function LeaveLedgerPage() {
                 <i className={styles.segPending} style={{ width: `${barPend}%` }} />
               </div>
               <div className={styles.cap}>
-                Annual <b>{fmtDays(annualUsed)}</b>
+                Used <b>{fmtDays(annualUsed)}</b>
                 {" · "}
                 Bereavement{" "}
                 <b>
-                  {fmtDays(bereavementUsed)}/{BEREAVEMENT_ALLOWANCE}
+                  {fmtDays(bereavementBalance)}/{BEREAVEMENT_ALLOWANCE}
                 </b>
-                {" · "}
-                Pending <b>{fmtDays(pendingPoolDays)}</b>
-                {" · "}
-                Bereavement left <b>{fmtDays(bereavementBalance)}</b>
               </div>
             </div>
 
