@@ -187,11 +187,16 @@ export default function LeaveRequestsPanel({
   const [modalOpen, setModalOpen] = useState(false);
   const [rejectRemark, setRejectRemark] = useState("");
   const [balanceInfo, setBalanceInfo] = useState<any | null>(null);
-  /** employee_id -> annual remaining + used + cycle start (for Category column) */
+  /** employee_id -> annual remaining/allowance + used + cycle start (Category col) */
   const [annualByEmp, setAnnualByEmp] = useState<
     Record<
       string,
-      { remaining: number; used: number; cycleStart: string | null }
+      {
+        remaining: number;
+        allowance: number;
+        used: number;
+        cycleStart: string | null;
+      }
     >
   >({});
   const [searchText, setSearchText] = useState("");
@@ -226,11 +231,17 @@ export default function LeaveRequestsPanel({
       }
       const next: Record<
         string,
-        { remaining: number; used: number; cycleStart: string | null }
+        {
+          remaining: number;
+          allowance: number;
+          used: number;
+          cycleStart: string | null;
+        }
       > = {};
       for (const emp of data.employees) {
         const snap = {
           remaining: Math.max(0, Number(emp.annual_current_balance) || 0),
+          allowance: Math.max(0, Number(emp.annual_allowance) || 0),
           used: Math.max(0, Number(emp.annual_used) || 0),
           cycleStart: emp.leave_cycle_start
             ? String(emp.leave_cycle_start).slice(0, 10)
@@ -884,9 +895,11 @@ export default function LeaveRequestsPanel({
                                     }}
                                   >
                                     <div>
-                                      Rem{" "}
                                       <b style={{ color: "#0f172a" }}>
                                         {fmtLeaveDays(snap.remaining)}
+                                        {snap.allowance > 0
+                                          ? `/${fmtLeaveDays(snap.allowance)}`
+                                          : ""}
                                       </b>
                                     </div>
                                     <div>
