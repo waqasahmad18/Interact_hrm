@@ -249,10 +249,6 @@ export default function LeaveEncashmentPanel() {
   return (
     <>
       {popup}
-      <p className={leaveStyles.subtitle} style={{ marginTop: 0 }}>
-        Year-end encashment preview (max {ENCASH_MAX_DAYS} days). Working year
-        runs DOJ anniversary to the day before the next.
-      </p>
 
       <div className={leaveStyles.statRow}>
         <div className={`${leaveStyles.statCard} ${leaveStyles.statCardGreen}`}>
