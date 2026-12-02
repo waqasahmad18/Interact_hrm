@@ -352,7 +352,9 @@ export default function LeaveEncashmentPanel() {
 
       <div className={`${leaveStyles.reqTableShell} ${leaveStyles.sumTableShell}`}>
         <div className={leaveStyles.reqTableScroll}>
-          <table className={`${leaveStyles.reqTable} ${leaveStyles.balTable}`}>
+          <table
+            className={`${leaveStyles.reqTable} ${leaveStyles.balTable} ${leaveStyles.sumTable}`}
+          >
             <thead>
               <tr>
                 <th>ID</th>

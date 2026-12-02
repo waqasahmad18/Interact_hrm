@@ -148,6 +148,13 @@
   vertical-align: middle;
 }
 
+/* Pseudo + full name stack — don't clip avatar / secondary line */
+.balTable tbody td:nth-child(2) {
+  overflow: visible;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
 .balTable th:first-child,
 .balTable td:first-child {
   width: 52px;
@@ -162,7 +169,7 @@
   max-width: 100%;
   width: 100%;
   min-width: 0;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .balTable .pseudoLine {
