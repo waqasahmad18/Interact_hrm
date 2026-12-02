@@ -765,23 +765,32 @@ function ManageLeavesPageInner() {
                                 <td className={leaveStyles.reqId}>{emp.id}</td>
                                 <td>
                                   <div className={leaveStyles.personCell}>
-                                    <EmployeeTableNameCell
-                                      name={getFullName(emp)}
-                                      employeeId={emp.id}
-                                      photo={getPhoto(emp.id)}
-                                      onOpen={() =>
-                                        openFromRow({
-                                          employee_id: emp.id,
-                                          first_name: emp.first_name,
-                                          last_name: emp.last_name,
-                                          pseudonym: emp.pseudonym,
-                                          department_name: emp.department_name,
-                                        })
-                                      }
-                                    />
-                                    {emp.pseudonym && emp.pseudonym !== "-" ? (
-                                      <div className={leaveStyles.pseudoLine}>{emp.pseudonym}</div>
-                                    ) : null}
+                                    {(() => {
+                                      const full = getFullName(emp);
+                                      const pseudo = String(emp.pseudonym || "").trim();
+                                      const hasPseudo =
+                                        !!pseudo &&
+                                        pseudo !== "-" &&
+                                        pseudo !== "—";
+                                      return (
+                                        <EmployeeTableNameCell
+                                          name={hasPseudo ? pseudo : full}
+                                          secondary={hasPseudo ? full : null}
+                                          avatarName={full || pseudo}
+                                          employeeId={emp.id}
+                                          photo={getPhoto(emp.id)}
+                                          onOpen={() =>
+                                            openFromRow({
+                                              employee_id: emp.id,
+                                              first_name: emp.first_name,
+                                              last_name: emp.last_name,
+                                              pseudonym: emp.pseudonym,
+                                              department_name: emp.department_name,
+                                            })
+                                          }
+                                        />
+                                      );
+                                    })()}
                                   </div>
                                 </td>
                                 <td className={leaveStyles.sumDeptCell} title={emp.department_name || ""}>

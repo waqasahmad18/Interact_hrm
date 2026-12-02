@@ -844,15 +844,22 @@ export default function LeaveRequestsPanel({
                             <td className={styles.reqId}>{l.employee_id}</td>
                             <td>
                               <div className={styles.personCell}>
-                                <EmployeeTableNameCell
-                                  name={l.employee_name || ""}
-                                  employeeId={l.employee_id}
-                                  photo={getPhoto(l.employee_id)}
-                                  onOpen={() => openFromRow(l)}
-                                />
-                                {l.pseudonym && l.pseudonym !== "-" ? (
-                                  <div className={styles.pseudoLine}>{l.pseudonym}</div>
-                                ) : null}
+                                {(() => {
+                                  const full = String(l.employee_name || "").trim();
+                                  const pseudo = String(l.pseudonym || "").trim();
+                                  const hasPseudo =
+                                    !!pseudo && pseudo !== "-" && pseudo !== "—";
+                                  return (
+                                    <EmployeeTableNameCell
+                                      name={hasPseudo ? pseudo : full}
+                                      secondary={hasPseudo ? full : null}
+                                      avatarName={full || pseudo}
+                                      employeeId={l.employee_id}
+                                      photo={getPhoto(l.employee_id)}
+                                      onOpen={() => openFromRow(l)}
+                                    />
+                                  );
+                                })()}
                               </div>
                             </td>
                             <td>{l.department_name || "—"}</td>

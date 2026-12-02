@@ -399,27 +399,34 @@ export default function LeaveEncashmentPanel() {
                       <td className={leaveStyles.reqId}>{r.id}</td>
                       <td>
                         <div className={leaveStyles.personCell}>
-                          <EmployeeTableNameCell
-                            name={r.name}
-                            employeeId={r.id}
-                            photo={getPhoto(r.id)}
-                            onOpen={() =>
-                              openFromRow({
-                                employee_id: r.id,
-                                employee_name: r.name,
-                                first_name: r.name.split(" ")[0] || r.name,
-                                last_name: r.name.split(" ").slice(1).join(" "),
-                                pseudonym:
-                                  r.pseudonym === "—" ? "" : r.pseudonym,
-                                department_name: r.department,
-                              })
-                            }
-                          />
-                          {r.pseudonym && r.pseudonym !== "—" ? (
-                            <div className={leaveStyles.pseudoLine}>
-                              {r.pseudonym}
-                            </div>
-                          ) : null}
+                          {(() => {
+                            const full = String(r.name || "").trim();
+                            const pseudo = String(r.pseudonym || "").trim();
+                            const hasPseudo =
+                              !!pseudo && pseudo !== "-" && pseudo !== "—";
+                            return (
+                              <EmployeeTableNameCell
+                                name={hasPseudo ? pseudo : full}
+                                secondary={hasPseudo ? full : null}
+                                avatarName={full || pseudo}
+                                employeeId={r.id}
+                                photo={getPhoto(r.id)}
+                                onOpen={() =>
+                                  openFromRow({
+                                    employee_id: r.id,
+                                    employee_name: r.name,
+                                    first_name: r.name.split(" ")[0] || r.name,
+                                    last_name: r.name
+                                      .split(" ")
+                                      .slice(1)
+                                      .join(" "),
+                                    pseudonym: hasPseudo ? pseudo : "",
+                                    department_name: r.department,
+                                  })
+                                }
+                              />
+                            );
+                          })()}
                         </div>
                       </td>
                       <td

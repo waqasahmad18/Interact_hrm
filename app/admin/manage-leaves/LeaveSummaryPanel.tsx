@@ -389,24 +389,29 @@ export default function LeaveSummaryPanel({
                     <td className={leaveStyles.reqId}>{row.id}</td>
                     <td>
                       <div className={leaveStyles.personCell}>
-                        <EmployeeTableNameCell
-                          name={row.employeeName}
-                          employeeId={row.id}
-                          photo={getPhoto(row.id)}
-                          onOpen={() =>
-                            openFromRow({
-                              employee_id: row.id,
-                              employee_name: row.employeeName,
-                              pseudonym: row.pseudonym,
-                              department_name: row.department,
-                            })
-                          }
-                        />
-                        {row.pseudonym && row.pseudonym !== "-" ? (
-                          <div className={leaveStyles.pseudoLine}>
-                            {row.pseudonym}
-                          </div>
-                        ) : null}
+                        {(() => {
+                          const full = String(row.employeeName || "").trim();
+                          const pseudo = String(row.pseudonym || "").trim();
+                          const hasPseudo =
+                            !!pseudo && pseudo !== "-" && pseudo !== "—";
+                          return (
+                            <EmployeeTableNameCell
+                              name={hasPseudo ? pseudo : full}
+                              secondary={hasPseudo ? full : null}
+                              avatarName={full || pseudo}
+                              employeeId={row.id}
+                              photo={getPhoto(row.id)}
+                              onOpen={() =>
+                                openFromRow({
+                                  employee_id: row.id,
+                                  employee_name: row.employeeName,
+                                  pseudonym: row.pseudonym,
+                                  department_name: row.department,
+                                })
+                              }
+                            />
+                          );
+                        })()}
                       </div>
                     </td>
                     <td className={leaveStyles.sumDeptCell} title={row.department}>
