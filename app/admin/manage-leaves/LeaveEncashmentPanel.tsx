@@ -357,7 +357,7 @@ export default function LeaveEncashmentPanel() {
       <div className={`${leaveStyles.reqTableShell} ${leaveStyles.sumTableShell}`}>
         <div className={leaveStyles.reqTableScroll}>
           <table
-            className={`${leaveStyles.reqTable} ${leaveStyles.balTable} ${leaveStyles.sumTable}`}
+            className={`${leaveStyles.reqTable} ${leaveStyles.balTable} ${leaveStyles.sumTable} ${leaveStyles.encashTable}`}
           >
             <thead>
               <tr>
@@ -397,10 +397,6 @@ export default function LeaveEncashmentPanel() {
                 </tr>
               ) : (
                 filtered.map((r) => {
-                  const yearEndSoon =
-                    r.status === "eligible" && r.daysUntilClose <= 30;
-                  const yearEndToday =
-                    r.status === "eligible" && r.daysUntilClose === 0;
                   return (
                     <tr key={r.id}>
                       <td className={leaveStyles.reqId}>{r.id}</td>
@@ -442,34 +438,15 @@ export default function LeaveEncashmentPanel() {
                       >
                         {r.department}
                       </td>
-                      <td>
-                        <div style={{ lineHeight: 1.35, fontSize: 12.5 }}>
-                          <div style={{ color: "#64748b" }}>
-                            DOJ {r.dojYmd || "—"}
-                          </div>
-                          <div>
+                      <td className={leaveStyles.encashYearCell}>
+                        <div className={leaveStyles.encashYearMeta}>
+                          <span>
+                            DOJ {r.dojYmd ? formatLeaveLedgerDate(r.dojYmd) : "—"}
+                          </span>
+                          <span>
                             {formatLeaveLedgerDate(r.cycleStart)} –{" "}
                             {formatLeaveLedgerDate(r.cycleEnd)}
-                          </div>
-                          <div
-                            style={{
-                              marginTop: 2,
-                              color: yearEndToday
-                                ? "#bc3a3a"
-                                : yearEndSoon
-                                  ? "#ad7a2e"
-                                  : "#64748b",
-                              fontWeight: yearEndToday || yearEndSoon ? 600 : 400,
-                            }}
-                          >
-                            {r.cycleEnd
-                              ? yearEndToday
-                                ? "Year end today"
-                                : `${r.daysUntilClose} day${
-                                    r.daysUntilClose === 1 ? "" : "s"
-                                  } to year end`
-                              : "—"}
-                          </div>
+                          </span>
                         </div>
                       </td>
                       <td>
