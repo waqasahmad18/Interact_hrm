@@ -11,6 +11,7 @@ import {
   getLeaveCycleEndYmd,
   getLeaveCycleStartYmd,
 } from "@/lib/leave-ledger";
+import { leaveDateToYmd } from "@/lib/leave-cycle";
 import { getDateStringInTimeZone, SERVER_TIMEZONE } from "@/lib/timezone";
 import { leaveEmployeeDisplayNames } from "@/lib/display-pseudonym";
 
@@ -48,15 +49,6 @@ type EncashRow = {
 };
 
 type EligibilityFilter = "all" | "eligible" | "not_permanent" | "year_end_soon";
-
-function ymdFromUnknown(v: unknown): string | null {
-  if (v instanceof Date && !Number.isNaN(v.getTime())) {
-    return getDateStringInTimeZone(v, SERVER_TIMEZONE);
-  }
-  const s = String(v || "").trim();
-  const m = /^(\d{4}-\d{2}-\d{2})/.exec(s);
-  return m ? m[1] : null;
-}
 
 function asOfDate(ymd: string): Date {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
@@ -142,7 +134,7 @@ export default function LeaveEncashmentPanel() {
           const name =
             `${String(emp.first_name || "").trim()} ${String(emp.last_name || "").trim()}`.trim() ||
             `Employee ${id}`;
-          const dojYmd = ymdFromUnknown(emp.joined_date);
+          const dojYmd = leaveDateToYmd(emp.joined_date);
           const cycleStart =
             getLeaveCycleStartYmd(emp.joined_date || null, now) ||
             String(emp.leave_cycle_start || "").slice(0, 10) ||

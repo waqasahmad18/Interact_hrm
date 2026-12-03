@@ -4,18 +4,20 @@ function parseYmd(input: string | Date | null | undefined): { year: number; mont
   if (!input) return null;
 
   if (typeof input === "string") {
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(input.trim());
-    if (m) {
+    const s = input.trim();
+    // Pure calendar date only — trust the digits (MySQL DATE as "YYYY-MM-DD").
+    // Do NOT take the UTC prefix from ISO datetimes like "2025-08-24T19:00:00.000Z"
+    // (that instant is 25 Aug in Asia/Karachi and would show one day early).
+    const pure = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (pure) {
       return {
-        year: Number(m[1]),
-        month: Number(m[2]),
-        day: Number(m[3]),
+        year: Number(pure[1]),
+        month: Number(pure[2]),
+        day: Number(pure[3]),
       };
     }
-    // Try to parse as generic date string.
-    const parsed = new Date(input);
+    const parsed = new Date(s);
     if (Number.isNaN(parsed.getTime())) return null;
-    // Use server timezone calendar parts to avoid Ubuntu/local date shifts.
     const parts = getParts(parsed, SERVER_TIMEZONE);
     if (!parts) return null;
     return {
@@ -84,8 +86,9 @@ export function getLeaveCycleStartYmd(
 export function leaveDateToYmd(value: any): string | null {
   if (!value) return null;
   if (typeof value === "string") {
-    const m = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
-    if (m) return m[1];
+    const s = value.trim();
+    // Pure YYYY-MM-DD only — never slice ISO UTC prefixes (off-by-one in PKT).
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
   }
   const d = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(d.getTime())) return null;

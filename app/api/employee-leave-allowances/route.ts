@@ -160,6 +160,8 @@ export async function GET(req: NextRequest) {
 
       return {
         ...emp,
+        // Calendar DOJ in Asia/Karachi — avoid ISO UTC day-prefix off-by-one.
+        joined_date: leaveDateToYmd(emp.joined_date),
         gender: emp.gender || null,
         annual_allowance: annualAllowance,
         bereavement_allowance: bereavementAllowance,
