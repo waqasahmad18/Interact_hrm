@@ -74,6 +74,7 @@ export async function transcribeWavWithSidecar(
     return { ok: false, text: "", language: null, error: "wav not found" };
   }
 
+  // small = already cached / fast on CPU. Quality comes from decode flags in transcribe.py.
   const model =
     String(opts?.model || process.env.GUARD_STT_MODEL || "small").trim() ||
     "small";

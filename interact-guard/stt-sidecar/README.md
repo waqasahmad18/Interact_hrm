@@ -1,6 +1,8 @@
 # Interact Guard STT sidecar (faster-whisper small)
 
-Offline speech-to-text for EN + Urdu/Hindi. Agent records mic chunks and calls this script.
+Offline speech-to-text for EN + Urdu/Hindi → **English** (`task=translate`).
+Default model is **small** (fast on CPU). Decode uses `condition_on_previous_text=False`
++ phrase collapse so clips do not loop the same line.
 
 ## Staging setup (one PC)
 

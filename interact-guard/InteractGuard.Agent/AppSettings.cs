@@ -31,7 +31,7 @@ public sealed class AppSettings
     /// <summary>Seconds to wait after each clip before opening mic again. Synced from Admin.</summary>
     public int AudioGapSeconds { get; set; } = 120;
 
-    /// <summary>faster-whisper model size (accuracy: small).</summary>
+    /// <summary>faster-whisper model size (small = fast CPU; decode tuned in sidecar).</summary>
     public string SttModelSize { get; set; } = "small";
 
     /// <summary>Seconds between auto screenshots. Synced from Admin (prefer ≥300 with many PCs).</summary>
