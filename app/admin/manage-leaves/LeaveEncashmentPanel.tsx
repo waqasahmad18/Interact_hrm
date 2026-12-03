@@ -292,27 +292,31 @@ export default function LeaveEncashmentPanel() {
             aria-label="Calculate as of"
           />
         </div>
-        <div className={leaveStyles.searchWrap}>
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden
-          >
-            <circle cx="11" cy="11" r="7" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
-          <input
-            type="search"
-            className={leaveStyles.toolbarSearch}
-            placeholder="Search by name, pseudo name, or ID"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            autoComplete="off"
-          />
+        <div className={`${leaveStyles.filterField} ${leaveStyles.searchField}`}>
+          <label htmlFor="encash-search">Search</label>
+          <div className={leaveStyles.searchWrap}>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden
+            >
+              <circle cx="11" cy="11" r="7" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+            <input
+              id="encash-search"
+              type="search"
+              className={leaveStyles.toolbarSearch}
+              placeholder="Search by name, pseudo name, or ID"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              autoComplete="off"
+            />
+          </div>
         </div>
         <div className={leaveStyles.filterField}>
           <label htmlFor="encash-filter-dept">Department</label>
@@ -331,19 +335,23 @@ export default function LeaveEncashmentPanel() {
             ))}
           </select>
         </div>
-        <select
-          className={leaveStyles.toolbarSelect}
-          value={eligibility}
-          onChange={(e) =>
-            setEligibility(e.target.value as EligibilityFilter)
-          }
-          aria-label="Filter by eligibility"
-        >
-          <option value="all">All eligibility</option>
-          <option value="eligible">Eligible</option>
-          <option value="year_end_soon">Year ending (30 days or less)</option>
-          <option value="not_permanent">Not permanent</option>
-        </select>
+        <div className={leaveStyles.filterField}>
+          <label htmlFor="encash-filter-elig">Eligibility</label>
+          <select
+            id="encash-filter-elig"
+            className={leaveStyles.toolbarSelect}
+            value={eligibility}
+            onChange={(e) =>
+              setEligibility(e.target.value as EligibilityFilter)
+            }
+            aria-label="Filter by eligibility"
+          >
+            <option value="all">All eligibility</option>
+            <option value="eligible">Eligible</option>
+            <option value="year_end_soon">Year ending (30 days or less)</option>
+            <option value="not_permanent">Not permanent</option>
+          </select>
+        </div>
       </div>
 
       <div className={`${leaveStyles.reqTableShell} ${leaveStyles.sumTableShell}`}>
