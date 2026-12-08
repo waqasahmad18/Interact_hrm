@@ -57,12 +57,19 @@ function isStatus(v: string): v is AssetStatus {
   return (ASSET_STATUSES as readonly string[]).includes(v);
 }
 
-export async function viewerInventoryAccess(viewerId: string): Promise<{
+export async function viewerInventoryAccess(
+  viewerId: string,
+  opts?: { isAdminPortal?: boolean },
+): Promise<{
   ok: boolean;
   canView: boolean;
   canManage: boolean;
   error?: string;
 }> {
+  // Admin portal login has no numeric employeeId — full inventory access.
+  if (opts?.isAdminPortal) {
+    return { ok: true, canView: true, canManage: true };
+  }
   if (!viewerId || !/^\d+$/.test(viewerId)) {
     return { ok: false, canView: false, canManage: false, error: "viewerId required" };
   }
@@ -76,6 +83,49 @@ export async function viewerInventoryAccess(viewerId: string): Promise<{
   } catch {
     return { ok: false, canView: false, canManage: false, error: "Access check failed" };
   }
+}
+
+/** One-shot demo catalog + stock unit for empty installs. */
+export async function seedDemoLaptop(actorEmployeeId?: number | null): Promise<{
+  itemId: number;
+  assetId: number;
+  created: boolean;
+}> {
+  const existing = await listInventoryItems({
+    q: "LAP-DEMO-001",
+    activeOnly: false,
+  });
+  const hit = existing.find(
+    (i) => String(i.sku).toUpperCase() === "LAP-DEMO-001",
+  );
+  if (hit) {
+    const assets = await listInventoryAssets({ item_id: hit.id });
+    return {
+      itemId: hit.id,
+      assetId: assets[0]?.id || 0,
+      created: false,
+    };
+  }
+  const itemId = await createInventoryItem({
+    sku: "LAP-DEMO-001",
+    name: "Demo Laptop",
+    category: "Hardware",
+    brand: "Dell",
+    model: "Latitude 5540",
+    description: "Sample IT laptop for inventory walkthrough",
+    reorder_level: 2,
+    track_serial: true,
+    created_by_employee_id: actorEmployeeId ?? null,
+  });
+  const assetId = await createInventoryAsset({
+    item_id: itemId,
+    asset_tag: "IT-LAP-DEMO-001",
+    serial_number: "SN-DEMO-LAT5540-001",
+    location: "IT Store",
+    notes: "Demo unit — safe to assign/return for testing",
+    created_by_employee_id: actorEmployeeId ?? null,
+  });
+  return { itemId, assetId, created: true };
 }
 
 export async function listInventoryItems(opts?: {

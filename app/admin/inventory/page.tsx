@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import OptionalAdminShell from "@/app/components/OptionalAdminShell";
+import { isAdminBrowserSession } from "@/lib/access-control/employee-shell";
 import { toastError, toastSuccess } from "@/lib/app-toast";
 import styles from "./inventory.module.css";
 
@@ -85,22 +86,22 @@ type Summary = {
 
 function viewerHeaders(): HeadersInit {
   if (typeof window === "undefined") return {};
-  const id =
-    localStorage.getItem("employeeId") ||
-    localStorage.getItem("loginId") ||
-    "";
-  return id
-    ? { "x-employee-id": id, "x-hrm-employee-id": id }
-    : {};
+  const headers: Record<string, string> = {};
+  const id = localStorage.getItem("employeeId") || "";
+  const loginId = localStorage.getItem("loginId") || "";
+  if (/^\d+$/.test(id)) {
+    headers["x-employee-id"] = id;
+    headers["x-hrm-employee-id"] = id;
+  }
+  if (loginId) headers["x-hrm-login-id"] = loginId;
+  if (isAdminBrowserSession()) headers["x-hrm-portal"] = "admin";
+  return headers;
 }
 
 function viewerId(): string {
   if (typeof window === "undefined") return "";
-  return (
-    localStorage.getItem("employeeId") ||
-    localStorage.getItem("loginId") ||
-    ""
-  );
+  const id = localStorage.getItem("employeeId") || "";
+  return /^\d+$/.test(id) ? id : "";
 }
 
 function statusBadge(status: string) {
@@ -163,14 +164,16 @@ export default function InventoryPage() {
   const [selectedEmp, setSelectedEmp] = useState<EmpOpt | null>(null);
   const [assignNotes, setAssignNotes] = useState("");
   const [busy, setBusy] = useState(false);
+  const seededRef = React.useRef(false);
 
   const load = useCallback(async () => {
     setError("");
     try {
       const params = new URLSearchParams({
         view: "overview",
-        viewerId: viewerId(),
       });
+      const vid = viewerId();
+      if (vid) params.set("viewerId", vid);
       if (q.trim()) params.set("q", q.trim());
       if (status) params.set("status", status);
       const res = await fetch(`/api/inventory?${params}`, {
@@ -185,7 +188,7 @@ export default function InventoryPage() {
         setMovements([]);
         setLowStock([]);
         setReport(null);
-        return;
+        return data;
       }
       setCanManage(Boolean(data.canManage));
       setSummary({
@@ -206,15 +209,52 @@ export default function InventoryPage() {
           f.item_id ? f : { ...f, item_id: String(data.items[0].id) },
         );
       }
+      return data;
     } catch {
       setError("Network error loading inventory");
+      return null;
     } finally {
       setLoading(false);
     }
   }, [q, status]);
 
   useEffect(() => {
-    void load();
+    void (async () => {
+      const data = await load();
+      if (
+        !seededRef.current &&
+        data?.success &&
+        data?.canManage &&
+        Array.isArray(data.items) &&
+        data.items.length === 0
+      ) {
+        seededRef.current = true;
+        try {
+          const res = await fetch("/api/inventory", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...viewerHeaders(),
+            },
+            body: JSON.stringify({
+              action: "seed_demo",
+              viewerId: viewerId() || undefined,
+            }),
+          });
+          const seeded = await res.json();
+          if (seeded?.success) {
+            toastSuccess(
+              seeded.created
+                ? "Demo Laptop added to catalog + stock"
+                : "Demo Laptop already present",
+            );
+            await load();
+          }
+        } catch {
+          /* soft */
+        }
+      }
+    })();
   }, [load]);
 
   useEffect(() => {
@@ -333,8 +373,9 @@ export default function InventoryPage() {
         <div className={styles.inner}>
           <h1 className={styles.title}>Inventory</h1>
           <p className={styles.subtitle}>
-            IT asset catalog, stock, employee assignment, and movement history.
-            Enable permissions in System Control for IT roles.
+            Products (Catalog) → Receive assets into stock → Assign to employees.
+            IT roles need Inventory permissions in System Control; admin portal
+            already has full access.
           </p>
 
           {error ? <p className={styles.error}>{error}</p> : null}
@@ -421,7 +462,7 @@ export default function InventoryPage() {
             {(
               [
                 ["assets", "Assets"],
-                ["items", "Catalog"],
+                ["items", "Products"],
                 ["movements", "History"],
                 ["reports", "Reports"],
               ] as const
@@ -442,7 +483,11 @@ export default function InventoryPage() {
 
           {!loading && canManage && tab === "items" ? (
             <div className={styles.card}>
-              <h2 className={styles.cardTitle}>Add catalog item</h2>
+              <h2 className={styles.cardTitle}>Add product (catalog item)</h2>
+              <p className={styles.muted} style={{ marginTop: -6, marginBottom: 12 }}>
+                Pehle product banao (e.g. Laptop). Phir Assets tab se uski
+                physical unit (tag/serial) receive karo.
+              </p>
               <div className={styles.formGrid}>
                 <div className={styles.field}>
                   <label className={styles.label}>SKU</label>

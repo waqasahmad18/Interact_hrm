@@ -9,9 +9,11 @@ import {
   listRecentMovements,
   markAssetStatus,
   returnInventoryAsset,
+  seedDemoLaptop,
   viewerInventoryAccess,
   type AssetStatus,
 } from "@/lib/inventory";
+import { isAdminLoginId } from "@/lib/admin-settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,10 +29,26 @@ function viewerIdFrom(req: NextRequest, body?: Record<string, unknown>): string 
   ).trim();
 }
 
+function isAdminPortalRequest(
+  req: NextRequest,
+  body?: Record<string, unknown>,
+): boolean {
+  if (req.headers.get("x-hrm-portal") === "admin") return true;
+  const loginId = String(
+    body?.loginId ??
+      req.nextUrl.searchParams.get("loginId") ??
+      req.headers.get("x-hrm-login-id") ??
+      "",
+  ).trim();
+  return Boolean(loginId && isAdminLoginId(loginId));
+}
+
 export async function GET(req: NextRequest) {
   try {
     const viewerId = viewerIdFrom(req);
-    const access = await viewerInventoryAccess(viewerId);
+    const access = await viewerInventoryAccess(viewerId, {
+      isAdminPortal: isAdminPortalRequest(req),
+    });
     if (!access.ok) {
       return NextResponse.json(
         { success: false, error: access.error || "Forbidden" },
@@ -128,7 +146,9 @@ export async function POST(req: NextRequest) {
   try {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const viewerId = viewerIdFrom(req, body);
-    const access = await viewerInventoryAccess(viewerId);
+    const access = await viewerInventoryAccess(viewerId, {
+      isAdminPortal: isAdminPortalRequest(req, body),
+    });
     if (!access.canManage) {
       return NextResponse.json(
         { success: false, error: "Inventory manage permission required" },
@@ -138,6 +158,11 @@ export async function POST(req: NextRequest) {
 
     const action = String(body.action || "create_item").toLowerCase();
     const actorId = /^\d+$/.test(viewerId) ? Number(viewerId) : null;
+
+    if (action === "seed_demo") {
+      const seeded = await seedDemoLaptop(actorId);
+      return NextResponse.json({ success: true, ...seeded });
+    }
 
     if (action === "create_item") {
       const id = await createInventoryItem({
