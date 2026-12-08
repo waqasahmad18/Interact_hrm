@@ -290,6 +290,11 @@
   font-size: 12px;
 }
 
+.req {
+  color: #dc2626;
+  font-weight: 700;
+}
+
 .summaryWarn {
   color: #c2410c !important;
 }

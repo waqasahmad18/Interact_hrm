@@ -25,6 +25,7 @@ export type InventoryItem = {
   brand: string | null;
   model: string | null;
   description: string | null;
+  specs?: string | Record<string, unknown> | null;
   unit: string;
   track_serial: number;
   reorder_level: number;
@@ -109,10 +110,17 @@ export async function seedDemoLaptop(actorEmployeeId?: number | null): Promise<{
   const itemId = await createInventoryItem({
     sku: "LAP-DEMO-001",
     name: "Demo Laptop",
-    category: "Hardware",
+    category: "Laptop",
     brand: "Dell",
     model: "Latitude 5540",
     description: "Sample IT laptop for inventory walkthrough",
+    specs: {
+      cpu: "Intel i7-1365U",
+      ram_gb: 16,
+      storage: "512GB NVMe SSD",
+      screen_size: '15.6"',
+      os: "Windows 11 Pro",
+    },
     reorder_level: 2,
     track_serial: true,
     created_by_employee_id: actorEmployeeId ?? null,
@@ -165,6 +173,7 @@ export async function createInventoryItem(input: {
   brand?: string | null;
   model?: string | null;
   description?: string | null;
+  specs?: Record<string, string | number> | null;
   unit?: string;
   track_serial?: boolean;
   reorder_level?: number;
@@ -172,18 +181,27 @@ export async function createInventoryItem(input: {
 }): Promise<number> {
   const sku = String(input.sku || "").trim();
   const name = String(input.name || "").trim();
+  const brand = String(input.brand || "").trim();
+  const model = String(input.model || "").trim();
   if (!sku || !name) throw new Error("sku and name are required");
+  if (!brand) throw new Error("brand is required");
+  if (!model) throw new Error("model is required");
+  const specsJson =
+    input.specs && Object.keys(input.specs).length
+      ? JSON.stringify(input.specs)
+      : null;
   const [result] = (await pool.execute(
     `INSERT INTO inventory_items
-      (sku, name, category, brand, model, description, unit, track_serial, reorder_level, created_by_employee_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (sku, name, category, brand, model, description, specs, unit, track_serial, reorder_level, created_by_employee_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       sku,
       name,
-      String(input.category || "Hardware").trim() || "Hardware",
-      input.brand ? String(input.brand).trim() : null,
-      input.model ? String(input.model).trim() : null,
+      String(input.category || "Other").trim() || "Other",
+      brand,
+      model,
       input.description ? String(input.description).trim() : null,
+      specsJson,
       String(input.unit || "pcs").trim() || "pcs",
       input.track_serial === false ? 0 : 1,
       Number(input.reorder_level) || 0,

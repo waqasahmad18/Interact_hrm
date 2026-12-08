@@ -14,6 +14,10 @@ import {
   type AssetStatus,
 } from "@/lib/inventory";
 import { isAdminLoginId } from "@/lib/admin-settings";
+import {
+  getProductCategory,
+  validateProductPayload,
+} from "@/lib/inventory-product-fields";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -165,15 +169,51 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "create_item") {
+      const category = String(body.category || "Other").trim() || "Other";
+      const fieldValues =
+        body.fields && typeof body.fields === "object"
+          ? (body.fields as Record<string, string>)
+          : {
+              sku: String(body.sku || ""),
+              name: String(body.name || ""),
+              brand: String(body.brand || ""),
+              model: String(body.model || ""),
+              ...(body.specs && typeof body.specs === "object"
+                ? Object.fromEntries(
+                    Object.entries(body.specs as Record<string, unknown>).map(
+                      ([k, v]) => [k, String(v ?? "")],
+                    ),
+                  )
+                : {}),
+            };
+      const validated = validateProductPayload({
+        category,
+        values: fieldValues,
+      });
+      if (!validated.ok) {
+        return NextResponse.json(
+          { success: false, error: validated.error },
+          { status: 400 },
+        );
+      }
+      const catDef = getProductCategory(category);
       const id = await createInventoryItem({
-        sku: String(body.sku || ""),
-        name: String(body.name || ""),
-        category: body.category != null ? String(body.category) : undefined,
-        brand: body.brand != null ? String(body.brand) : null,
-        model: body.model != null ? String(body.model) : null,
-        description: body.description != null ? String(body.description) : null,
-        unit: body.unit != null ? String(body.unit) : undefined,
-        track_serial: body.track_serial !== false,
+        sku: String(fieldValues.sku || body.sku || ""),
+        name: String(fieldValues.name || body.name || ""),
+        category,
+        brand: String(fieldValues.brand || body.brand || ""),
+        model: String(fieldValues.model || body.model || ""),
+        description:
+          body.description != null ? String(body.description) : null,
+        specs: validated.specs,
+        unit:
+          body.unit != null
+            ? String(body.unit)
+            : catDef.unitDefault,
+        track_serial:
+          body.track_serial != null
+            ? body.track_serial !== false
+            : catDef.trackSerialDefault,
         reorder_level: Number(body.reorder_level) || 0,
         created_by_employee_id: actorId,
       });

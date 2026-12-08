@@ -4,6 +4,11 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import OptionalAdminShell from "@/app/components/OptionalAdminShell";
 import { isAdminBrowserSession } from "@/lib/access-control/employee-shell";
 import { toastError, toastSuccess } from "@/lib/app-toast";
+import {
+  PRODUCT_CATEGORIES,
+  formatSpecsSummary,
+  getProductCategory,
+} from "@/lib/inventory-product-fields";
 import styles from "./inventory.module.css";
 
 type TabId = "assets" | "items" | "movements" | "reports";
@@ -15,6 +20,7 @@ type ItemRow = {
   category: string;
   brand?: string | null;
   model?: string | null;
+  specs?: string | Record<string, unknown> | null;
   reorder_level?: number;
   assets_total?: number;
   assets_in_stock?: number;
@@ -145,14 +151,13 @@ export default function InventoryPage() {
   const [report, setReport] = useState<Report | null>(null);
   const [employees, setEmployees] = useState<EmpOpt[]>([]);
 
-  const [itemForm, setItemForm] = useState({
-    sku: "",
-    name: "",
-    category: "Hardware",
-    brand: "",
-    model: "",
-    reorder_level: "1",
-  });
+  const [productCategory, setProductCategory] = useState("Laptop");
+  const [productFields, setProductFields] = useState<Record<string, string>>({});
+  const [reorderLevel, setReorderLevel] = useState("2");
+  const activeCategory = useMemo(
+    () => getProductCategory(productCategory),
+    [productCategory],
+  );
   const [assetForm, setAssetForm] = useState({
     item_id: "",
     asset_tag: "",
@@ -483,77 +488,86 @@ export default function InventoryPage() {
 
           {!loading && canManage && tab === "items" ? (
             <div className={styles.card}>
-              <h2 className={styles.cardTitle}>Add product (catalog item)</h2>
+              <h2 className={styles.cardTitle}>Add product easily</h2>
               <p className={styles.muted} style={{ marginTop: -6, marginBottom: 12 }}>
-                Pehle product banao (e.g. Laptop). Phir Assets tab se uski
-                physical unit (tag/serial) receive karo.
+                Category choose karo (Laptop / RAM / Hard Disk…). Required fields
+                (*) fill karo → Add product. Phir Assets tab se physical unit
+                receive karo.
               </p>
               <div className={styles.formGrid}>
                 <div className={styles.field}>
-                  <label className={styles.label}>SKU</label>
-                  <input
-                    className={styles.input}
-                    value={itemForm.sku}
-                    onChange={(e) =>
-                      setItemForm((f) => ({ ...f, sku: e.target.value }))
-                    }
-                    placeholder="LAP-DEL-001"
-                  />
+                  <label className={styles.label}>
+                    Category <span className={styles.req}>*</span>
+                  </label>
+                  <select
+                    className={styles.select}
+                    value={productCategory}
+                    onChange={(e) => {
+                      setProductCategory(e.target.value);
+                      setProductFields({});
+                    }}
+                  >
+                    {PRODUCT_CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <div className={styles.field}>
-                  <label className={styles.label}>Name</label>
-                  <input
-                    className={styles.input}
-                    value={itemForm.name}
-                    onChange={(e) =>
-                      setItemForm((f) => ({ ...f, name: e.target.value }))
-                    }
-                    placeholder="Dell Latitude laptop"
-                  />
+                <div className={`${styles.field} ${styles.fieldFull}`}>
+                  <p className={styles.muted}>{activeCategory.hint}</p>
                 </div>
-                <div className={styles.field}>
-                  <label className={styles.label}>Category</label>
-                  <input
-                    className={styles.input}
-                    value={itemForm.category}
-                    onChange={(e) =>
-                      setItemForm((f) => ({ ...f, category: e.target.value }))
-                    }
-                  />
-                </div>
-                <div className={styles.field}>
-                  <label className={styles.label}>Brand</label>
-                  <input
-                    className={styles.input}
-                    value={itemForm.brand}
-                    onChange={(e) =>
-                      setItemForm((f) => ({ ...f, brand: e.target.value }))
-                    }
-                  />
-                </div>
-                <div className={styles.field}>
-                  <label className={styles.label}>Model</label>
-                  <input
-                    className={styles.input}
-                    value={itemForm.model}
-                    onChange={(e) =>
-                      setItemForm((f) => ({ ...f, model: e.target.value }))
-                    }
-                  />
-                </div>
+                {activeCategory.fields.map((field) => (
+                  <div key={field.key} className={styles.field}>
+                    <label className={styles.label}>
+                      {field.label}
+                      {field.required ? (
+                        <span className={styles.req}> *</span>
+                      ) : null}
+                    </label>
+                    {field.type === "select" && field.options ? (
+                      <select
+                        className={styles.select}
+                        value={productFields[field.key] || ""}
+                        onChange={(e) =>
+                          setProductFields((f) => ({
+                            ...f,
+                            [field.key]: e.target.value,
+                          }))
+                        }
+                      >
+                        <option value="">Select…</option>
+                        {field.options.map((o) => (
+                          <option key={o} value={o}>
+                            {o}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        className={styles.input}
+                        type={field.type === "number" ? "number" : "text"}
+                        min={field.type === "number" ? 1 : undefined}
+                        value={productFields[field.key] || ""}
+                        placeholder={field.placeholder}
+                        onChange={(e) =>
+                          setProductFields((f) => ({
+                            ...f,
+                            [field.key]: e.target.value,
+                          }))
+                        }
+                      />
+                    )}
+                  </div>
+                ))}
                 <div className={styles.field}>
                   <label className={styles.label}>Reorder level</label>
                   <input
                     className={styles.input}
                     type="number"
                     min={0}
-                    value={itemForm.reorder_level}
-                    onChange={(e) =>
-                      setItemForm((f) => ({
-                        ...f,
-                        reorder_level: e.target.value,
-                      }))
-                    }
+                    value={reorderLevel}
+                    onChange={(e) => setReorderLevel(e.target.value)}
                   />
                 </div>
                 <div className={styles.field}>
@@ -565,27 +579,20 @@ export default function InventoryPage() {
                     onClick={() =>
                       void postAction({
                         action: "create_item",
-                        sku: itemForm.sku,
-                        name: itemForm.name,
-                        category: itemForm.category,
-                        brand: itemForm.brand || null,
-                        model: itemForm.model || null,
-                        reorder_level: Number(itemForm.reorder_level) || 0,
+                        category: productCategory,
+                        fields: productFields,
+                        reorder_level: Number(reorderLevel) || 0,
+                        track_serial: activeCategory.trackSerialDefault,
+                        unit: activeCategory.unitDefault,
                       }).then((ok) => {
                         if (ok) {
-                          setItemForm({
-                            sku: "",
-                            name: "",
-                            category: "Hardware",
-                            brand: "",
-                            model: "",
-                            reorder_level: "1",
-                          });
+                          setProductFields({});
+                          setReorderLevel("2");
                         }
                       })
                     }
                   >
-                    Add item
+                    Add product
                   </button>
                 </div>
               </div>
@@ -890,6 +897,7 @@ export default function InventoryPage() {
                         <th>Name</th>
                         <th>Category</th>
                         <th>Brand / Model</th>
+                        <th>Key specs</th>
                         <th>In stock</th>
                         <th>Assigned</th>
                         <th>Reorder</th>
@@ -902,6 +910,7 @@ export default function InventoryPage() {
                           Number(i.reorder_level) > 0 &&
                           Number(i.assets_in_stock || 0) <=
                             Number(i.reorder_level);
+                        const specsLine = formatSpecsSummary(i.category, i.specs);
                         return (
                           <tr key={i.id}>
                             <td>
@@ -913,6 +922,7 @@ export default function InventoryPage() {
                               {[i.brand, i.model].filter(Boolean).join(" · ") ||
                                 "—"}
                             </td>
+                            <td className={styles.muted}>{specsLine || "—"}</td>
                             <td className={low ? styles.summaryWarn : undefined}>
                               {i.assets_in_stock ?? 0}
                             </td>
