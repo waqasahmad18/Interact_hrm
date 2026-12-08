@@ -1,0 +1,387 @@
+import { pool, query } from "@/lib/db";
+import {
+  getEmployeeAccessPayload,
+} from "@/lib/access-control/store";
+import { permissionSetHas } from "@/lib/access-control/permission-scope";
+
+export const INVENTORY_VIEW_PERM = "ops.inventory.view";
+export const INVENTORY_MANAGE_PERM = "ops.inventory.manage";
+
+export const ASSET_STATUSES = [
+  "in_stock",
+  "assigned",
+  "repair",
+  "retired",
+  "lost",
+] as const;
+
+export type AssetStatus = (typeof ASSET_STATUSES)[number];
+
+export type InventoryItem = {
+  id: number;
+  sku: string;
+  name: string;
+  category: string;
+  brand: string | null;
+  model: string | null;
+  description: string | null;
+  unit: string;
+  track_serial: number;
+  reorder_level: number;
+  is_active: number;
+  assets_total?: number;
+  assets_in_stock?: number;
+  assets_assigned?: number;
+};
+
+export type InventoryAsset = {
+  id: number;
+  item_id: number;
+  asset_tag: string;
+  serial_number: string | null;
+  status: AssetStatus | string;
+  location: string | null;
+  notes: string | null;
+  purchase_date: string | null;
+  purchase_cost: number | null;
+  assigned_employee_id: number | null;
+  assigned_at: string | null;
+  item_name?: string;
+  item_sku?: string;
+  item_category?: string;
+  assignee_name?: string | null;
+  assignee_department?: string | null;
+};
+
+function isStatus(v: string): v is AssetStatus {
+  return (ASSET_STATUSES as readonly string[]).includes(v);
+}
+
+export async function viewerInventoryAccess(viewerId: string): Promise<{
+  ok: boolean;
+  canView: boolean;
+  canManage: boolean;
+  error?: string;
+}> {
+  if (!viewerId || !/^\d+$/.test(viewerId)) {
+    return { ok: false, canView: false, canManage: false, error: "viewerId required" };
+  }
+  try {
+    const access = await getEmployeeAccessPayload(viewerId);
+    const perms = new Set(access.permissions || []);
+    const canManage = permissionSetHas(perms, INVENTORY_MANAGE_PERM);
+    const canView =
+      canManage || permissionSetHas(perms, INVENTORY_VIEW_PERM);
+    return { ok: canView, canView, canManage };
+  } catch {
+    return { ok: false, canView: false, canManage: false, error: "Access check failed" };
+  }
+}
+
+export async function listInventoryItems(opts?: {
+  q?: string;
+  category?: string;
+  activeOnly?: boolean;
+}): Promise<InventoryItem[]> {
+  const params: unknown[] = [];
+  let sql = `
+    SELECT i.*,
+      (SELECT COUNT(*) FROM inventory_assets a WHERE a.item_id = i.id) AS assets_total,
+      (SELECT COUNT(*) FROM inventory_assets a WHERE a.item_id = i.id AND a.status = 'in_stock') AS assets_in_stock,
+      (SELECT COUNT(*) FROM inventory_assets a WHERE a.item_id = i.id AND a.status = 'assigned') AS assets_assigned
+    FROM inventory_items i
+    WHERE 1=1`;
+  if (opts?.activeOnly !== false) {
+    sql += ` AND i.is_active = 1`;
+  }
+  if (opts?.category) {
+    sql += ` AND i.category = ?`;
+    params.push(opts.category);
+  }
+  if (opts?.q) {
+    sql += ` AND (i.name LIKE ? OR i.sku LIKE ? OR i.brand LIKE ? OR i.model LIKE ?)`;
+    const like = `%${opts.q}%`;
+    params.push(like, like, like, like);
+  }
+  sql += ` ORDER BY i.name ASC, i.id ASC`;
+  const [rows] = (await query(sql, params)) as any;
+  return Array.isArray(rows) ? rows : [];
+}
+
+export async function createInventoryItem(input: {
+  sku: string;
+  name: string;
+  category?: string;
+  brand?: string | null;
+  model?: string | null;
+  description?: string | null;
+  unit?: string;
+  track_serial?: boolean;
+  reorder_level?: number;
+  created_by_employee_id?: number | null;
+}): Promise<number> {
+  const sku = String(input.sku || "").trim();
+  const name = String(input.name || "").trim();
+  if (!sku || !name) throw new Error("sku and name are required");
+  const [result] = (await pool.execute(
+    `INSERT INTO inventory_items
+      (sku, name, category, brand, model, description, unit, track_serial, reorder_level, created_by_employee_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      sku,
+      name,
+      String(input.category || "Hardware").trim() || "Hardware",
+      input.brand ? String(input.brand).trim() : null,
+      input.model ? String(input.model).trim() : null,
+      input.description ? String(input.description).trim() : null,
+      String(input.unit || "pcs").trim() || "pcs",
+      input.track_serial === false ? 0 : 1,
+      Number(input.reorder_level) || 0,
+      input.created_by_employee_id ?? null,
+    ],
+  )) as any;
+  return Number(result?.insertId) || 0;
+}
+
+export async function listInventoryAssets(opts?: {
+  q?: string;
+  status?: string;
+  item_id?: number;
+  employee_id?: number;
+}): Promise<InventoryAsset[]> {
+  const params: unknown[] = [];
+  let sql = `
+    SELECT a.*,
+      i.name AS item_name,
+      i.sku AS item_sku,
+      i.category AS item_category,
+      TRIM(CONCAT(COALESCE(e.first_name,''), ' ', COALESCE(e.last_name,''))) AS assignee_name,
+      d.name AS assignee_department
+    FROM inventory_assets a
+    INNER JOIN inventory_items i ON i.id = a.item_id
+    LEFT JOIN hrm_employees e ON e.id = a.assigned_employee_id
+    LEFT JOIN employee_jobs j ON j.employee_id = e.id
+    LEFT JOIN departments d ON d.id = j.department_id
+    WHERE 1=1`;
+  if (opts?.item_id) {
+    sql += ` AND a.item_id = ?`;
+    params.push(opts.item_id);
+  }
+  if (opts?.status) {
+    sql += ` AND a.status = ?`;
+    params.push(opts.status);
+  }
+  if (opts?.employee_id) {
+    sql += ` AND a.assigned_employee_id = ?`;
+    params.push(opts.employee_id);
+  }
+  if (opts?.q) {
+    sql += ` AND (
+      a.asset_tag LIKE ? OR a.serial_number LIKE ? OR a.location LIKE ?
+      OR i.name LIKE ? OR i.sku LIKE ?
+      OR CONCAT(COALESCE(e.first_name,''), ' ', COALESCE(e.last_name,'')) LIKE ?
+    )`;
+    const like = `%${opts.q}%`;
+    params.push(like, like, like, like, like, like);
+  }
+  sql += ` ORDER BY a.updated_at DESC, a.id DESC`;
+  const [rows] = (await query(sql, params)) as any;
+  return Array.isArray(rows) ? rows : [];
+}
+
+export async function createInventoryAsset(input: {
+  item_id: number;
+  asset_tag: string;
+  serial_number?: string | null;
+  location?: string | null;
+  notes?: string | null;
+  purchase_date?: string | null;
+  purchase_cost?: number | null;
+  created_by_employee_id?: number | null;
+}): Promise<number> {
+  const itemId = Number(input.item_id);
+  const tag = String(input.asset_tag || "").trim();
+  if (!itemId || !tag) throw new Error("item_id and asset_tag are required");
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [result] = (await conn.execute(
+      `INSERT INTO inventory_assets
+        (item_id, asset_tag, serial_number, status, location, notes, purchase_date, purchase_cost, created_by_employee_id)
+       VALUES (?, ?, ?, 'in_stock', ?, ?, ?, ?, ?)`,
+      [
+        itemId,
+        tag,
+        input.serial_number ? String(input.serial_number).trim() : null,
+        input.location ? String(input.location).trim() : null,
+        input.notes ? String(input.notes).trim() : null,
+        input.purchase_date || null,
+        input.purchase_cost != null ? Number(input.purchase_cost) : null,
+        input.created_by_employee_id ?? null,
+      ],
+    )) as any;
+    const assetId = Number(result?.insertId) || 0;
+    await conn.execute(
+      `INSERT INTO inventory_movements
+        (item_id, asset_id, movement_type, from_status, to_status, actor_employee_id, qty, notes)
+       VALUES (?, ?, 'receive', NULL, 'in_stock', ?, 1, ?)`,
+      [
+        itemId,
+        assetId,
+        input.created_by_employee_id ?? null,
+        input.notes ? String(input.notes).trim() : "Asset received into stock",
+      ],
+    );
+    await conn.commit();
+    return assetId;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+export async function assignInventoryAsset(input: {
+  asset_id: number;
+  employee_id: number;
+  actor_employee_id?: number | null;
+  notes?: string | null;
+  location?: string | null;
+}): Promise<void> {
+  const assetId = Number(input.asset_id);
+  const employeeId = Number(input.employee_id);
+  if (!assetId || !employeeId) throw new Error("asset_id and employee_id required");
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = (await conn.execute(
+      `SELECT id, item_id, status, assigned_employee_id FROM inventory_assets WHERE id = ? LIMIT 1 FOR UPDATE`,
+      [assetId],
+    )) as any;
+    const asset = Array.isArray(rows) ? rows[0] : null;
+    if (!asset) throw new Error("Asset not found");
+    const fromStatus = String(asset.status || "in_stock");
+    if (fromStatus === "retired" || fromStatus === "lost") {
+      throw new Error(`Cannot assign asset with status ${fromStatus}`);
+    }
+    await conn.execute(
+      `UPDATE inventory_assets
+       SET status = 'assigned',
+           assigned_employee_id = ?,
+           assigned_at = NOW(),
+           location = COALESCE(?, location),
+           notes = COALESCE(?, notes),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [
+        employeeId,
+        input.location ? String(input.location).trim() : null,
+        input.notes ? String(input.notes).trim() : null,
+        assetId,
+      ],
+    );
+    await conn.execute(
+      `INSERT INTO inventory_movements
+        (item_id, asset_id, movement_type, from_status, to_status, employee_id, actor_employee_id, qty, notes)
+       VALUES (?, ?, 'assign', ?, 'assigned', ?, ?, 1, ?)`,
+      [
+        Number(asset.item_id),
+        assetId,
+        fromStatus,
+        employeeId,
+        input.actor_employee_id ?? null,
+        input.notes ? String(input.notes).trim() : null,
+      ],
+    );
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+export async function returnInventoryAsset(input: {
+  asset_id: number;
+  actor_employee_id?: number | null;
+  notes?: string | null;
+  location?: string | null;
+  to_status?: AssetStatus;
+}): Promise<void> {
+  const assetId = Number(input.asset_id);
+  const toStatus = input.to_status && isStatus(input.to_status) ? input.to_status : "in_stock";
+  if (!assetId) throw new Error("asset_id required");
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = (await conn.execute(
+      `SELECT id, item_id, status, assigned_employee_id FROM inventory_assets WHERE id = ? LIMIT 1 FOR UPDATE`,
+      [assetId],
+    )) as any;
+    const asset = Array.isArray(rows) ? rows[0] : null;
+    if (!asset) throw new Error("Asset not found");
+    const fromStatus = String(asset.status || "assigned");
+    const prevEmployee = asset.assigned_employee_id
+      ? Number(asset.assigned_employee_id)
+      : null;
+    await conn.execute(
+      `UPDATE inventory_assets
+       SET status = ?,
+           assigned_employee_id = NULL,
+           assigned_at = NULL,
+           location = COALESCE(?, location),
+           notes = COALESCE(?, notes),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [
+        toStatus,
+        input.location ? String(input.location).trim() : null,
+        input.notes ? String(input.notes).trim() : null,
+        assetId,
+      ],
+    );
+    await conn.execute(
+      `INSERT INTO inventory_movements
+        (item_id, asset_id, movement_type, from_status, to_status, employee_id, actor_employee_id, qty, notes)
+       VALUES (?, ?, 'return', ?, ?, ?, ?, 1, ?)`,
+      [
+        Number(asset.item_id),
+        assetId,
+        fromStatus,
+        toStatus,
+        prevEmployee,
+        input.actor_employee_id ?? null,
+        input.notes ? String(input.notes).trim() : null,
+      ],
+    );
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+export async function listRecentMovements(limit = 40) {
+  const safeLimit = Math.min(100, Math.max(1, Number(limit) || 40));
+  const [rows] = (await query(
+    `SELECT m.*,
+       i.name AS item_name,
+       i.sku AS item_sku,
+       a.asset_tag,
+       TRIM(CONCAT(COALESCE(e.first_name,''), ' ', COALESCE(e.last_name,''))) AS employee_name
+     FROM inventory_movements m
+     LEFT JOIN inventory_items i ON i.id = m.item_id
+     LEFT JOIN inventory_assets a ON a.id = m.asset_id
+     LEFT JOIN hrm_employees e ON e.id = m.employee_id
+     ORDER BY m.id DESC
+     LIMIT ${safeLimit}`,
+  )) as any;
+  return Array.isArray(rows) ? rows : [];
+}

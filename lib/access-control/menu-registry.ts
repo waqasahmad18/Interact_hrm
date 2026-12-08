@@ -303,6 +303,18 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
     path: "/employee-dashboard/company-policy",
     group: "ops",
   },
+  {
+    permission: "ops.inventory.view",
+    name: "Inventory",
+    path: "/employee-dashboard/inventory",
+    group: "ops",
+  },
+  {
+    permission: "ops.inventory.manage",
+    name: "Inventory",
+    path: "/employee-dashboard/inventory",
+    group: "ops",
+  },
 
   // ── Portal ──
   {
@@ -378,6 +390,7 @@ export const ADMIN_PATH_TO_EMPLOYEE: Record<string, string> = {
   "/admin/departments": "/employee-dashboard/departments",
   "/admin/login-carousel": "/employee-dashboard/login-carousel",
   "/admin/company-policy": "/employee-dashboard/company-policy",
+  "/admin/inventory": "/employee-dashboard/inventory",
   "/admin/tungsten-in-out": "/employee-dashboard/tungsten-in-out",
   "/admin/presence-idle": "/employee-dashboard/presence-idle",
   "/admin/monthly-leave-summary": "/employee-dashboard/manage-leaves?tab=requests",

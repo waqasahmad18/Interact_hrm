@@ -1,0 +1,202 @@
+import { NextRequest, NextResponse } from "next/server";
+import {
+  assignInventoryAsset,
+  createInventoryAsset,
+  createInventoryItem,
+  listInventoryAssets,
+  listInventoryItems,
+  listRecentMovements,
+  returnInventoryAsset,
+  viewerInventoryAccess,
+} from "@/lib/inventory";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function viewerIdFrom(req: NextRequest, body?: Record<string, unknown>): string {
+  return String(
+    body?.viewerId ??
+      body?.viewer_id ??
+      req.nextUrl.searchParams.get("viewerId") ??
+      req.headers.get("x-employee-id") ??
+      req.headers.get("x-hrm-employee-id") ??
+      "",
+  ).trim();
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    const viewerId = viewerIdFrom(req);
+    const access = await viewerInventoryAccess(viewerId);
+    if (!access.ok) {
+      return NextResponse.json(
+        { success: false, error: access.error || "Forbidden" },
+        { status: 403 },
+      );
+    }
+
+    const { searchParams } = req.nextUrl;
+    const view = String(searchParams.get("view") || "overview").toLowerCase();
+    const q = String(searchParams.get("q") || "").trim();
+    const status = String(searchParams.get("status") || "").trim();
+    const category = String(searchParams.get("category") || "").trim();
+    const itemId = Number(searchParams.get("item_id") || 0) || undefined;
+    const employeeId = Number(searchParams.get("employee_id") || 0) || undefined;
+
+    if (view === "items") {
+      const items = await listInventoryItems({
+        q: q || undefined,
+        category: category || undefined,
+        activeOnly: searchParams.get("all") !== "1",
+      });
+      return NextResponse.json({
+        success: true,
+        items,
+        canManage: access.canManage,
+      });
+    }
+
+    if (view === "assets") {
+      const assets = await listInventoryAssets({
+        q: q || undefined,
+        status: status || undefined,
+        item_id: itemId,
+        employee_id: employeeId,
+      });
+      return NextResponse.json({
+        success: true,
+        assets,
+        canManage: access.canManage,
+      });
+    }
+
+    if (view === "movements") {
+      const movements = await listRecentMovements(
+        Number(searchParams.get("limit") || 40) || 40,
+      );
+      return NextResponse.json({
+        success: true,
+        movements,
+        canManage: access.canManage,
+      });
+    }
+
+    const [items, assets, movements] = await Promise.all([
+      listInventoryItems({ q: q || undefined }),
+      listInventoryAssets({
+        q: q || undefined,
+        status: status || undefined,
+      }),
+      listRecentMovements(25),
+    ]);
+
+    const summary = {
+      items: items.length,
+      assets: assets.length,
+      in_stock: assets.filter((a) => a.status === "in_stock").length,
+      assigned: assets.filter((a) => a.status === "assigned").length,
+      repair: assets.filter((a) => a.status === "repair").length,
+    };
+
+    return NextResponse.json({
+      success: true,
+      summary,
+      items,
+      assets,
+      movements,
+      canManage: access.canManage,
+    });
+  } catch (error) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+      },
+      { status: 500 },
+    );
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const viewerId = viewerIdFrom(req, body);
+    const access = await viewerInventoryAccess(viewerId);
+    if (!access.canManage) {
+      return NextResponse.json(
+        { success: false, error: "Inventory manage permission required" },
+        { status: 403 },
+      );
+    }
+
+    const action = String(body.action || "create_item").toLowerCase();
+    const actorId = /^\d+$/.test(viewerId) ? Number(viewerId) : null;
+
+    if (action === "create_item") {
+      const id = await createInventoryItem({
+        sku: String(body.sku || ""),
+        name: String(body.name || ""),
+        category: body.category != null ? String(body.category) : undefined,
+        brand: body.brand != null ? String(body.brand) : null,
+        model: body.model != null ? String(body.model) : null,
+        description: body.description != null ? String(body.description) : null,
+        unit: body.unit != null ? String(body.unit) : undefined,
+        track_serial: body.track_serial !== false,
+        reorder_level: Number(body.reorder_level) || 0,
+        created_by_employee_id: actorId,
+      });
+      return NextResponse.json({ success: true, id });
+    }
+
+    if (action === "create_asset") {
+      const id = await createInventoryAsset({
+        item_id: Number(body.item_id),
+        asset_tag: String(body.asset_tag || ""),
+        serial_number: body.serial_number != null ? String(body.serial_number) : null,
+        location: body.location != null ? String(body.location) : null,
+        notes: body.notes != null ? String(body.notes) : null,
+        purchase_date: body.purchase_date != null ? String(body.purchase_date) : null,
+        purchase_cost:
+          body.purchase_cost != null && body.purchase_cost !== ""
+            ? Number(body.purchase_cost)
+            : null,
+        created_by_employee_id: actorId,
+      });
+      return NextResponse.json({ success: true, id });
+    }
+
+    if (action === "assign") {
+      await assignInventoryAsset({
+        asset_id: Number(body.asset_id),
+        employee_id: Number(body.employee_id),
+        actor_employee_id: actorId,
+        notes: body.notes != null ? String(body.notes) : null,
+        location: body.location != null ? String(body.location) : null,
+      });
+      return NextResponse.json({ success: true });
+    }
+
+    if (action === "return") {
+      await returnInventoryAsset({
+        asset_id: Number(body.asset_id),
+        actor_employee_id: actorId,
+        notes: body.notes != null ? String(body.notes) : null,
+        location: body.location != null ? String(body.location) : null,
+        to_status: (body.to_status as any) || "in_stock",
+      });
+      return NextResponse.json({ success: true });
+    }
+
+    return NextResponse.json(
+      { success: false, error: `Unknown action: ${action}` },
+      { status: 400 },
+    );
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    const conflict = /Duplicate|unique/i.test(msg);
+    return NextResponse.json(
+      { success: false, error: msg },
+      { status: conflict ? 409 : 500 },
+    );
+  }
+}

@@ -29,6 +29,7 @@ import {
   FaFileAlt,
   FaEdit,
   FaKey,
+  FaBoxes,
 } from "react-icons/fa";
 import styles from "../layout-dashboard.module.css";
 import empStyles from "./emp-shell.module.css";
@@ -246,6 +247,7 @@ function iconForPath(path: string, name: string): React.ReactNode {
   if (path.includes("payroll")) return <FaWallet />;
   if (path.includes("financial")) return <FaLandmark />;
   if (path.includes("system-control")) return <FaCog />;
+  if (path.includes("inventory") || name.includes("Inventory")) return <FaBoxes />;
   if (path.includes("credential") || path.includes("face-enrollment")) return <FaKey />;
   if (path.includes("files") || path.includes("formats")) return <FaFileAlt />;
   if (path.includes("employee-list") || path.includes("add-employee") || path.includes("departments")) {

@@ -109,6 +109,8 @@ const PERM_HINTS: Record<string, string> = {
   "ops.departments.view": "Manage departments.",
   "ops.login_carousel.manage": "Edit login page carousel slides.",
   "ops.company_policy.view": "View or edit company policies.",
+  "ops.inventory.view": "Open IT Inventory (view catalog, assets, assignments).",
+  "ops.inventory.manage": "Create inventory items/assets and assign or return stock.",
   "team.dashboard.view": "Open My Team page — list of assigned team members.",
   "team.attendance.view": "View attendance for assigned team only (includes self).",
   "team.breaks.view": "View team break + prayer break summaries for assigned team only (includes self).",
@@ -363,6 +365,8 @@ export const FEATURE_MODULES = withPermissionHints([
       { key: "ops.departments.view", label: "Departments" },
       { key: "ops.login_carousel.manage", label: "Login carousel" },
       { key: "ops.company_policy.view", label: "Company policy" },
+      { key: "ops.inventory.view", label: "Inventory (view)" },
+      { key: "ops.inventory.manage", label: "Inventory (manage)" },
     ],
   },
   {

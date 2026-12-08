@@ -135,6 +135,8 @@ const ALL_SCOPE_LABEL_BY_KEY: Record<string, string> = {
   "ops.departments.view": "View all departments",
   "ops.login_carousel.manage": "Login carousel",
   "ops.company_policy.view": "Company policy",
+  "ops.inventory.view": "Inventory (view)",
+  "ops.inventory.manage": "Inventory (manage)",
   "dashboard.view": "View main dashboard (all departments)",
   "admin.home.view": "View admin home (all departments)",
   "portal.my_info.view": "My Info",
