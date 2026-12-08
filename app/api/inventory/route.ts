@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   assignInventoryAsset,
+  buildInventoryReport,
   createInventoryAsset,
   createInventoryItem,
   listInventoryAssets,
   listInventoryItems,
   listRecentMovements,
+  markAssetStatus,
   returnInventoryAsset,
   viewerInventoryAccess,
+  type AssetStatus,
 } from "@/lib/inventory";
 
 export const runtime = "nodejs";
@@ -90,12 +93,14 @@ export async function GET(req: NextRequest) {
       listRecentMovements(25),
     ]);
 
+    const report = buildInventoryReport({ items, assets });
     const summary = {
       items: items.length,
       assets: assets.length,
       in_stock: assets.filter((a) => a.status === "in_stock").length,
       assigned: assets.filter((a) => a.status === "assigned").length,
       repair: assets.filter((a) => a.status === "repair").length,
+      low_stock: report.lowStock.length,
     };
 
     return NextResponse.json({
@@ -104,6 +109,8 @@ export async function GET(req: NextRequest) {
       items,
       assets,
       movements,
+      report,
+      lowStock: report.lowStock,
       canManage: access.canManage,
     });
   } catch (error) {
@@ -182,7 +189,18 @@ export async function POST(req: NextRequest) {
         actor_employee_id: actorId,
         notes: body.notes != null ? String(body.notes) : null,
         location: body.location != null ? String(body.location) : null,
-        to_status: (body.to_status as any) || "in_stock",
+        to_status: (body.to_status as AssetStatus) || "in_stock",
+      });
+      return NextResponse.json({ success: true });
+    }
+
+    if (action === "set_status") {
+      await markAssetStatus({
+        asset_id: Number(body.asset_id),
+        to_status: body.to_status as AssetStatus,
+        actor_employee_id: actorId,
+        notes: body.notes != null ? String(body.notes) : null,
+        location: body.location != null ? String(body.location) : null,
       });
       return NextResponse.json({ success: true });
     }

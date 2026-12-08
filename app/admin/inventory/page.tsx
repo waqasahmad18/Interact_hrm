@@ -5,7 +5,7 @@ import OptionalAdminShell from "@/app/components/OptionalAdminShell";
 import { toastError, toastSuccess } from "@/lib/app-toast";
 import styles from "./inventory.module.css";
 
-type TabId = "assets" | "items" | "movements";
+type TabId = "assets" | "items" | "movements" | "reports";
 
 type ItemRow = {
   id: number;
@@ -14,6 +14,7 @@ type ItemRow = {
   category: string;
   brand?: string | null;
   model?: string | null;
+  reorder_level?: number;
   assets_total?: number;
   assets_in_stock?: number;
   assets_assigned?: number;
@@ -47,12 +48,39 @@ type MovementRow = {
   created_at?: string;
 };
 
+type LowStockRow = ItemRow & {
+  assets_in_stock: number;
+  assets_total: number;
+  deficit: number;
+};
+
+type Report = {
+  byCategory: {
+    category: string;
+    items: number;
+    assets: number;
+    in_stock: number;
+    assigned: number;
+  }[];
+  byStatus: { status: string; count: number }[];
+  byDepartment: { department: string; count: number }[];
+  lowStock: LowStockRow[];
+};
+
+type EmpOpt = {
+  id: string;
+  name: string;
+  pseudonym?: string;
+  department?: string;
+};
+
 type Summary = {
   items: number;
   assets: number;
   in_stock: number;
   assigned: number;
   repair: number;
+  low_stock: number;
 };
 
 function viewerHeaders(): HeadersInit {
@@ -62,10 +90,7 @@ function viewerHeaders(): HeadersInit {
     localStorage.getItem("loginId") ||
     "";
   return id
-    ? {
-        "x-employee-id": id,
-        "x-hrm-employee-id": id,
-      }
+    ? { "x-employee-id": id, "x-hrm-employee-id": id }
     : {};
 }
 
@@ -92,6 +117,11 @@ function titleStatus(status: string) {
     .replace(/^./, (c) => c.toUpperCase());
 }
 
+function empLabel(e: EmpOpt) {
+  const base = e.name || `Employee ${e.id}`;
+  return e.pseudonym ? `${base} (${e.pseudonym})` : base;
+}
+
 export default function InventoryPage() {
   const [tab, setTab] = useState<TabId>("assets");
   const [loading, setLoading] = useState(true);
@@ -105,10 +135,14 @@ export default function InventoryPage() {
     in_stock: 0,
     assigned: 0,
     repair: 0,
+    low_stock: 0,
   });
   const [items, setItems] = useState<ItemRow[]>([]);
   const [assets, setAssets] = useState<AssetRow[]>([]);
   const [movements, setMovements] = useState<MovementRow[]>([]);
+  const [lowStock, setLowStock] = useState<LowStockRow[]>([]);
+  const [report, setReport] = useState<Report | null>(null);
+  const [employees, setEmployees] = useState<EmpOpt[]>([]);
 
   const [itemForm, setItemForm] = useState({
     sku: "",
@@ -116,6 +150,7 @@ export default function InventoryPage() {
     category: "Hardware",
     brand: "",
     model: "",
+    reorder_level: "1",
   });
   const [assetForm, setAssetForm] = useState({
     item_id: "",
@@ -123,11 +158,10 @@ export default function InventoryPage() {
     serial_number: "",
     location: "IT Store",
   });
-  const [assignForm, setAssignForm] = useState({
-    asset_id: "",
-    employee_id: "",
-    notes: "",
-  });
+  const [assignAsset, setAssignAsset] = useState<AssetRow | null>(null);
+  const [empQuery, setEmpQuery] = useState("");
+  const [selectedEmp, setSelectedEmp] = useState<EmpOpt | null>(null);
+  const [assignNotes, setAssignNotes] = useState("");
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -149,21 +183,24 @@ export default function InventoryPage() {
         setItems([]);
         setAssets([]);
         setMovements([]);
+        setLowStock([]);
+        setReport(null);
         return;
       }
       setCanManage(Boolean(data.canManage));
-      setSummary(
-        data.summary || {
-          items: 0,
-          assets: 0,
-          in_stock: 0,
-          assigned: 0,
-          repair: 0,
-        },
-      );
+      setSummary({
+        items: data.summary?.items || 0,
+        assets: data.summary?.assets || 0,
+        in_stock: data.summary?.in_stock || 0,
+        assigned: data.summary?.assigned || 0,
+        repair: data.summary?.repair || 0,
+        low_stock: data.summary?.low_stock || 0,
+      });
       setItems(Array.isArray(data.items) ? data.items : []);
       setAssets(Array.isArray(data.assets) ? data.assets : []);
       setMovements(Array.isArray(data.movements) ? data.movements : []);
+      setLowStock(Array.isArray(data.lowStock) ? data.lowStock : []);
+      setReport(data.report || null);
       if (Array.isArray(data.items) && data.items[0]) {
         setAssetForm((f) =>
           f.item_id ? f : { ...f, item_id: String(data.items[0].id) },
@@ -180,6 +217,48 @@ export default function InventoryPage() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!canManage) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const vid = viewerId();
+        const qs = vid ? `?viewerId=${encodeURIComponent(vid)}` : "";
+        const res = await fetch(`/api/employee-list${qs}`, {
+          cache: "no-store",
+          headers: viewerHeaders(),
+        });
+        const data = await res.json();
+        const rows = Array.isArray(data?.employees)
+          ? data.employees
+          : Array.isArray(data)
+            ? data
+            : [];
+        if (cancelled) return;
+        setEmployees(
+          rows
+            .map((e: any) => {
+              const id = String(e.id || e.employee_id || "").trim();
+              if (!id) return null;
+              const name = `${e.first_name || ""} ${e.last_name || ""}`.trim();
+              return {
+                id,
+                name: name || `Employee ${id}`,
+                pseudonym: String(e.pseudonym || "").trim() || undefined,
+                department: String(e.department_name || e.department || "").trim() || undefined,
+              } as EmpOpt;
+            })
+            .filter(Boolean) as EmpOpt[],
+        );
+      } catch {
+        /* soft */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [canManage]);
+
   const itemOptions = useMemo(
     () =>
       items.map((i) => ({
@@ -188,6 +267,17 @@ export default function InventoryPage() {
       })),
     [items],
   );
+
+  const filteredEmployees = useMemo(() => {
+    const needle = empQuery.trim().toLowerCase();
+    if (!needle) return employees.slice(0, 12);
+    return employees
+      .filter((e) => {
+        const hay = `${e.name} ${e.pseudonym || ""} ${e.id} ${e.department || ""}`.toLowerCase();
+        return hay.includes(needle);
+      })
+      .slice(0, 12);
+  }, [employees, empQuery]);
 
   async function postAction(payload: Record<string, unknown>) {
     setBusy(true);
@@ -216,18 +306,59 @@ export default function InventoryPage() {
     }
   }
 
+  function openAssign(asset: AssetRow) {
+    setAssignAsset(asset);
+    setSelectedEmp(null);
+    setEmpQuery("");
+    setAssignNotes("");
+  }
+
+  async function confirmAssign() {
+    if (!assignAsset || !selectedEmp) {
+      toastError("Pick an employee first");
+      return;
+    }
+    const ok = await postAction({
+      action: "assign",
+      asset_id: assignAsset.id,
+      employee_id: Number(selectedEmp.id),
+      notes: assignNotes || null,
+    });
+    if (ok) setAssignAsset(null);
+  }
+
   return (
     <OptionalAdminShell>
       <div className={styles.page}>
         <div className={styles.inner}>
           <h1 className={styles.title}>Inventory</h1>
           <p className={styles.subtitle}>
-            IT assets — catalog, stock units, assign to employees, and movement
-            history. Grant <b>ops.inventory.view / manage</b> in System Control
-            for IT roles.
+            IT asset catalog, stock, employee assignment, and movement history.
+            Enable permissions in System Control for IT roles.
           </p>
 
           {error ? <p className={styles.error}>{error}</p> : null}
+
+          {lowStock.length > 0 ? (
+            <div className={styles.alert}>
+              <b>Low stock:</b>{" "}
+              {lowStock
+                .slice(0, 4)
+                .map(
+                  (i) =>
+                    `${i.name} (${i.assets_in_stock}/${i.reorder_level || 0})`,
+                )
+                .join(" · ")}
+              {lowStock.length > 4 ? ` · +${lowStock.length - 4} more` : ""}
+              <button
+                type="button"
+                className={styles.alertLink}
+                onClick={() => setTab("reports")}
+              >
+                View reports
+              </button>
+            </div>
+          ) : null}
 
           <div className={styles.summaryRow}>
             <div className={styles.summaryCard}>
@@ -247,8 +378,14 @@ export default function InventoryPage() {
               <div className={styles.summaryValue}>{summary.assigned}</div>
             </div>
             <div className={styles.summaryCard}>
-              <div className={styles.summaryLabel}>Repair</div>
-              <div className={styles.summaryValue}>{summary.repair}</div>
+              <div className={styles.summaryLabel}>Low stock</div>
+              <div
+                className={`${styles.summaryValue}${
+                  summary.low_stock ? ` ${styles.summaryWarn}` : ""
+                }`}
+              >
+                {summary.low_stock}
+              </div>
             </div>
           </div>
 
@@ -286,6 +423,7 @@ export default function InventoryPage() {
                 ["assets", "Assets"],
                 ["items", "Catalog"],
                 ["movements", "History"],
+                ["reports", "Reports"],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -314,6 +452,7 @@ export default function InventoryPage() {
                     onChange={(e) =>
                       setItemForm((f) => ({ ...f, sku: e.target.value }))
                     }
+                    placeholder="LAP-DEL-001"
                   />
                 </div>
                 <div className={styles.field}>
@@ -324,6 +463,7 @@ export default function InventoryPage() {
                     onChange={(e) =>
                       setItemForm((f) => ({ ...f, name: e.target.value }))
                     }
+                    placeholder="Dell Latitude laptop"
                   />
                 </div>
                 <div className={styles.field}>
@@ -357,6 +497,21 @@ export default function InventoryPage() {
                   />
                 </div>
                 <div className={styles.field}>
+                  <label className={styles.label}>Reorder level</label>
+                  <input
+                    className={styles.input}
+                    type="number"
+                    min={0}
+                    value={itemForm.reorder_level}
+                    onChange={(e) =>
+                      setItemForm((f) => ({
+                        ...f,
+                        reorder_level: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+                <div className={styles.field}>
                   <label className={styles.label}>&nbsp;</label>
                   <button
                     type="button"
@@ -365,7 +520,12 @@ export default function InventoryPage() {
                     onClick={() =>
                       void postAction({
                         action: "create_item",
-                        ...itemForm,
+                        sku: itemForm.sku,
+                        name: itemForm.name,
+                        category: itemForm.category,
+                        brand: itemForm.brand || null,
+                        model: itemForm.model || null,
+                        reorder_level: Number(itemForm.reorder_level) || 0,
                       }).then((ok) => {
                         if (ok) {
                           setItemForm({
@@ -374,6 +534,7 @@ export default function InventoryPage() {
                             category: "Hardware",
                             brand: "",
                             model: "",
+                            reorder_level: "1",
                           });
                         }
                       })
@@ -387,167 +548,185 @@ export default function InventoryPage() {
           ) : null}
 
           {!loading && canManage && tab === "assets" ? (
-            <>
-              <div className={styles.card}>
-                <h2 className={styles.cardTitle}>Receive asset into stock</h2>
-                <div className={styles.formGrid}>
-                  <div className={styles.field}>
-                    <label className={styles.label}>Catalog item</label>
-                    <select
-                      className={styles.select}
-                      value={assetForm.item_id}
-                      onChange={(e) =>
-                        setAssetForm((f) => ({ ...f, item_id: e.target.value }))
-                      }
-                    >
-                      <option value="">Select item</option>
-                      {itemOptions.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className={styles.field}>
-                    <label className={styles.label}>Asset tag</label>
-                    <input
-                      className={styles.input}
-                      value={assetForm.asset_tag}
-                      onChange={(e) =>
-                        setAssetForm((f) => ({
-                          ...f,
-                          asset_tag: e.target.value,
-                        }))
-                      }
-                      placeholder="IT-LAP-001"
-                    />
-                  </div>
-                  <div className={styles.field}>
-                    <label className={styles.label}>Serial</label>
-                    <input
-                      className={styles.input}
-                      value={assetForm.serial_number}
-                      onChange={(e) =>
-                        setAssetForm((f) => ({
-                          ...f,
-                          serial_number: e.target.value,
-                        }))
-                      }
-                    />
-                  </div>
-                  <div className={styles.field}>
-                    <label className={styles.label}>Location</label>
-                    <input
-                      className={styles.input}
-                      value={assetForm.location}
-                      onChange={(e) =>
-                        setAssetForm((f) => ({
-                          ...f,
-                          location: e.target.value,
-                        }))
-                      }
-                    />
-                  </div>
-                  <div className={styles.field}>
-                    <label className={styles.label}>&nbsp;</label>
-                    <button
-                      type="button"
-                      className={`${styles.btn} ${styles.btnPrimary}`}
-                      disabled={busy}
-                      onClick={() =>
-                        void postAction({
-                          action: "create_asset",
-                          item_id: Number(assetForm.item_id),
-                          asset_tag: assetForm.asset_tag,
-                          serial_number: assetForm.serial_number || null,
-                          location: assetForm.location || null,
-                        }).then((ok) => {
-                          if (ok) {
-                            setAssetForm((f) => ({
-                              ...f,
-                              asset_tag: "",
-                              serial_number: "",
-                            }));
-                          }
-                        })
-                      }
-                    >
-                      Receive asset
-                    </button>
-                  </div>
+            <div className={styles.card}>
+              <h2 className={styles.cardTitle}>Receive asset into stock</h2>
+              <div className={styles.formGrid}>
+                <div className={styles.field}>
+                  <label className={styles.label}>Catalog item</label>
+                  <select
+                    className={styles.select}
+                    value={assetForm.item_id}
+                    onChange={(e) =>
+                      setAssetForm((f) => ({ ...f, item_id: e.target.value }))
+                    }
+                  >
+                    <option value="">Select item</option>
+                    {itemOptions.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.label}>Asset tag</label>
+                  <input
+                    className={styles.input}
+                    value={assetForm.asset_tag}
+                    onChange={(e) =>
+                      setAssetForm((f) => ({
+                        ...f,
+                        asset_tag: e.target.value,
+                      }))
+                    }
+                    placeholder="IT-LAP-001"
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.label}>Serial</label>
+                  <input
+                    className={styles.input}
+                    value={assetForm.serial_number}
+                    onChange={(e) =>
+                      setAssetForm((f) => ({
+                        ...f,
+                        serial_number: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.label}>Location</label>
+                  <input
+                    className={styles.input}
+                    value={assetForm.location}
+                    onChange={(e) =>
+                      setAssetForm((f) => ({
+                        ...f,
+                        location: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.label}>&nbsp;</label>
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnPrimary}`}
+                    disabled={busy}
+                    onClick={() =>
+                      void postAction({
+                        action: "create_asset",
+                        item_id: Number(assetForm.item_id),
+                        asset_tag: assetForm.asset_tag,
+                        serial_number: assetForm.serial_number || null,
+                        location: assetForm.location || null,
+                      }).then((ok) => {
+                        if (ok) {
+                          setAssetForm((f) => ({
+                            ...f,
+                            asset_tag: "",
+                            serial_number: "",
+                          }));
+                        }
+                      })
+                    }
+                  >
+                    Receive asset
+                  </button>
                 </div>
               </div>
+            </div>
+          ) : null}
 
-              <div className={styles.card}>
-                <h2 className={styles.cardTitle}>Assign asset to employee</h2>
-                <div className={styles.formGrid}>
-                  <div className={styles.field}>
-                    <label className={styles.label}>Asset ID</label>
-                    <input
-                      className={styles.input}
-                      value={assignForm.asset_id}
-                      onChange={(e) =>
-                        setAssignForm((f) => ({
-                          ...f,
-                          asset_id: e.target.value,
-                        }))
-                      }
-                      placeholder="From assets table"
-                    />
-                  </div>
-                  <div className={styles.field}>
-                    <label className={styles.label}>Employee ID</label>
-                    <input
-                      className={styles.input}
-                      value={assignForm.employee_id}
-                      onChange={(e) =>
-                        setAssignForm((f) => ({
-                          ...f,
-                          employee_id: e.target.value,
-                        }))
-                      }
-                      placeholder="e.g. 97"
-                    />
-                  </div>
-                  <div className={styles.field}>
-                    <label className={styles.label}>Note</label>
-                    <input
-                      className={styles.input}
-                      value={assignForm.notes}
-                      onChange={(e) =>
-                        setAssignForm((f) => ({ ...f, notes: e.target.value }))
-                      }
-                    />
-                  </div>
-                  <div className={styles.field}>
-                    <label className={styles.label}>&nbsp;</label>
+          {assignAsset ? (
+            <div className={styles.card}>
+              <h2 className={styles.cardTitle}>
+                Assign {assignAsset.asset_tag} → employee
+              </h2>
+              <p className={styles.muted}>
+                {assignAsset.item_name || "Asset"} · search name / P.Name / ID
+              </p>
+              <div className={styles.formGrid}>
+                <div className={`${styles.field} ${styles.fieldFull}`}>
+                  <label className={styles.label}>Employee</label>
+                  <input
+                    className={styles.input}
+                    value={empQuery}
+                    onChange={(e) => {
+                      setEmpQuery(e.target.value);
+                      setSelectedEmp(null);
+                    }}
+                    placeholder="Type to search employees…"
+                  />
+                  {selectedEmp ? (
+                    <div className={styles.picked}>
+                      Selected: <b>{empLabel(selectedEmp)}</b>
+                      {selectedEmp.department
+                        ? ` · ${selectedEmp.department}`
+                        : ""}{" "}
+                      · ID {selectedEmp.id}
+                    </div>
+                  ) : (
+                    <div className={styles.pickerList}>
+                      {filteredEmployees.length === 0 ? (
+                        <div className={styles.muted}>No matches</div>
+                      ) : (
+                        filteredEmployees.map((e) => (
+                          <button
+                            key={e.id}
+                            type="button"
+                            className={styles.pickerItem}
+                            onClick={() => {
+                              setSelectedEmp(e);
+                              setEmpQuery(empLabel(e));
+                            }}
+                          >
+                            <span>
+                              <b>{empLabel(e)}</b>
+                              <span className={styles.muted}>
+                                {" "}
+                                · ID {e.id}
+                                {e.department ? ` · ${e.department}` : ""}
+                              </span>
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.label}>Note</label>
+                  <input
+                    className={styles.input}
+                    value={assignNotes}
+                    onChange={(e) => setAssignNotes(e.target.value)}
+                    placeholder="Optional"
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.label}>&nbsp;</label>
+                  <div className={styles.actions}>
                     <button
                       type="button"
                       className={`${styles.btn} ${styles.btnPrimary}`}
-                      disabled={busy}
-                      onClick={() =>
-                        void postAction({
-                          action: "assign",
-                          asset_id: Number(assignForm.asset_id),
-                          employee_id: Number(assignForm.employee_id),
-                          notes: assignForm.notes || null,
-                        }).then((ok) => {
-                          if (ok) {
-                            setAssignForm({
-                              asset_id: "",
-                              employee_id: "",
-                              notes: "",
-                            });
-                          }
-                        })
-                      }
+                      disabled={busy || !selectedEmp}
+                      onClick={() => void confirmAssign()}
                     >
-                      Assign
+                      Confirm assign
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnGhost}`}
+                      onClick={() => setAssignAsset(null)}
+                    >
+                      Cancel
                     </button>
                   </div>
                 </div>
               </div>
-            </>
+            </div>
           ) : null}
 
           {!loading && tab === "assets" ? (
@@ -559,7 +738,6 @@ export default function InventoryPage() {
                   <table className={styles.table}>
                     <thead>
                       <tr>
-                        <th>ID</th>
                         <th>Tag</th>
                         <th>Item</th>
                         <th>Serial</th>
@@ -572,9 +750,9 @@ export default function InventoryPage() {
                     <tbody>
                       {assets.map((a) => (
                         <tr key={a.id}>
-                          <td>{a.id}</td>
                           <td>
                             <b>{a.asset_tag}</b>
+                            <div className={styles.muted}>#{a.id}</div>
                           </td>
                           <td>
                             {a.item_name || "—"}
@@ -598,20 +776,17 @@ export default function InventoryPage() {
                           {canManage ? (
                             <td>
                               <div className={styles.actions}>
-                                {a.status !== "assigned" ? (
+                                {a.status === "in_stock" ||
+                                a.status === "repair" ? (
                                   <button
                                     type="button"
                                     className={styles.miniBtn}
-                                    onClick={() =>
-                                      setAssignForm((f) => ({
-                                        ...f,
-                                        asset_id: String(a.id),
-                                      }))
-                                    }
+                                    onClick={() => openAssign(a)}
                                   >
-                                    Use ID
+                                    Assign
                                   </button>
-                                ) : (
+                                ) : null}
+                                {a.status === "assigned" ? (
                                   <button
                                     type="button"
                                     className={`${styles.miniBtn} ${styles.miniBtnDanger}`}
@@ -626,7 +801,25 @@ export default function InventoryPage() {
                                   >
                                     Return
                                   </button>
-                                )}
+                                ) : null}
+                                {a.status !== "repair" &&
+                                a.status !== "retired" &&
+                                a.status !== "lost" ? (
+                                  <button
+                                    type="button"
+                                    className={styles.miniBtn}
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void postAction({
+                                        action: "set_status",
+                                        asset_id: a.id,
+                                        to_status: "repair",
+                                      })
+                                    }
+                                  >
+                                    Repair
+                                  </button>
+                                ) : null}
                               </div>
                             </td>
                           ) : null}
@@ -652,28 +845,38 @@ export default function InventoryPage() {
                         <th>Name</th>
                         <th>Category</th>
                         <th>Brand / Model</th>
-                        <th>Stock</th>
+                        <th>In stock</th>
                         <th>Assigned</th>
+                        <th>Reorder</th>
                         <th>Total</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {items.map((i) => (
-                        <tr key={i.id}>
-                          <td>
-                            <b>{i.sku}</b>
-                          </td>
-                          <td>{i.name}</td>
-                          <td>{i.category}</td>
-                          <td>
-                            {[i.brand, i.model].filter(Boolean).join(" · ") ||
-                              "—"}
-                          </td>
-                          <td>{i.assets_in_stock ?? 0}</td>
-                          <td>{i.assets_assigned ?? 0}</td>
-                          <td>{i.assets_total ?? 0}</td>
-                        </tr>
-                      ))}
+                      {items.map((i) => {
+                        const low =
+                          Number(i.reorder_level) > 0 &&
+                          Number(i.assets_in_stock || 0) <=
+                            Number(i.reorder_level);
+                        return (
+                          <tr key={i.id}>
+                            <td>
+                              <b>{i.sku}</b>
+                            </td>
+                            <td>{i.name}</td>
+                            <td>{i.category}</td>
+                            <td>
+                              {[i.brand, i.model].filter(Boolean).join(" · ") ||
+                                "—"}
+                            </td>
+                            <td className={low ? styles.summaryWarn : undefined}>
+                              {i.assets_in_stock ?? 0}
+                            </td>
+                            <td>{i.assets_assigned ?? 0}</td>
+                            <td>{i.reorder_level ?? 0}</td>
+                            <td>{i.assets_total ?? 0}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 )}
@@ -725,10 +928,104 @@ export default function InventoryPage() {
             </div>
           ) : null}
 
+          {!loading && tab === "reports" ? (
+            <>
+              <div className={styles.card}>
+                <h2 className={styles.cardTitle}>Low stock alerts</h2>
+                {lowStock.length === 0 ? (
+                  <div className={styles.empty}>
+                    No items below reorder level.
+                  </div>
+                ) : (
+                  <div className={styles.tableWrap}>
+                    <table className={styles.table}>
+                      <thead>
+                        <tr>
+                          <th>Item</th>
+                          <th>SKU</th>
+                          <th>In stock</th>
+                          <th>Reorder at</th>
+                          <th>Need</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {lowStock.map((i) => (
+                          <tr key={i.id}>
+                            <td>{i.name}</td>
+                            <td>{i.sku}</td>
+                            <td className={styles.summaryWarn}>
+                              {i.assets_in_stock}
+                            </td>
+                            <td>{i.reorder_level}</td>
+                            <td>{i.deficit}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              <div className={styles.card}>
+                <h2 className={styles.cardTitle}>By category</h2>
+                <div className={styles.tableWrap}>
+                  <table className={styles.table}>
+                    <thead>
+                      <tr>
+                        <th>Category</th>
+                        <th>Catalog</th>
+                        <th>Assets</th>
+                        <th>In stock</th>
+                        <th>Assigned</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(report?.byCategory || []).map((r) => (
+                        <tr key={r.category}>
+                          <td>{r.category}</td>
+                          <td>{r.items}</td>
+                          <td>{r.assets}</td>
+                          <td>{r.in_stock}</td>
+                          <td>{r.assigned}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className={styles.twoCol}>
+                <div className={styles.card}>
+                  <h2 className={styles.cardTitle}>By status</h2>
+                  {(report?.byStatus || []).map((r) => (
+                    <div key={r.status} className={styles.reportRow}>
+                      <span>{titleStatus(r.status)}</span>
+                      <b>{r.count}</b>
+                    </div>
+                  ))}
+                  {!report?.byStatus?.length ? (
+                    <div className={styles.empty}>No data</div>
+                  ) : null}
+                </div>
+                <div className={styles.card}>
+                  <h2 className={styles.cardTitle}>Assigned by department</h2>
+                  {(report?.byDepartment || []).map((r) => (
+                    <div key={r.department} className={styles.reportRow}>
+                      <span>{r.department}</span>
+                      <b>{r.count}</b>
+                    </div>
+                  ))}
+                  {!report?.byDepartment?.length ? (
+                    <div className={styles.empty}>No assignments</div>
+                  ) : null}
+                </div>
+              </div>
+            </>
+          ) : null}
+
           {!canManage && !loading && !error ? (
             <p className={styles.muted}>
-              View-only. Ask admin to enable{" "}
-              <b>ops.inventory.manage</b> for create/assign actions.
+              View-only. Enable <b>ops.inventory.manage</b> for create/assign.
             </p>
           ) : null}
         </div>

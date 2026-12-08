@@ -385,3 +385,155 @@ export async function listRecentMovements(limit = 40) {
   )) as any;
   return Array.isArray(rows) ? rows : [];
 }
+
+export type LowStockItem = InventoryItem & {
+  assets_in_stock: number;
+  assets_total: number;
+  deficit: number;
+};
+
+/** Items whose in-stock count is at/below reorder_level (reorder_level > 0). */
+export function computeLowStock(items: InventoryItem[]): LowStockItem[] {
+  return items
+    .filter((i) => Number(i.is_active) !== 0)
+    .map((i) => {
+      const inStock = Number(i.assets_in_stock) || 0;
+      const total = Number(i.assets_total) || 0;
+      const reorder = Number(i.reorder_level) || 0;
+      return {
+        ...i,
+        assets_in_stock: inStock,
+        assets_total: total,
+        deficit: Math.max(0, reorder - inStock),
+      };
+    })
+    .filter((i) => i.reorder_level > 0 && i.assets_in_stock <= i.reorder_level)
+    .sort((a, b) => b.deficit - a.deficit || a.name.localeCompare(b.name));
+}
+
+export function buildInventoryReport(opts: {
+  items: InventoryItem[];
+  assets: InventoryAsset[];
+}) {
+  const byCategory: Record<
+    string,
+    { items: number; assets: number; in_stock: number; assigned: number }
+  > = {};
+  for (const item of opts.items) {
+    const cat = String(item.category || "Other").trim() || "Other";
+    if (!byCategory[cat]) {
+      byCategory[cat] = { items: 0, assets: 0, in_stock: 0, assigned: 0 };
+    }
+    byCategory[cat].items += 1;
+  }
+  const byStatus: Record<string, number> = {};
+  const byDepartment: Record<string, number> = {};
+  for (const asset of opts.assets) {
+    const st = String(asset.status || "unknown");
+    byStatus[st] = (byStatus[st] || 0) + 1;
+    const cat = String(asset.item_category || "Other").trim() || "Other";
+    if (!byCategory[cat]) {
+      byCategory[cat] = { items: 0, assets: 0, in_stock: 0, assigned: 0 };
+    }
+    byCategory[cat].assets += 1;
+    if (st === "in_stock") byCategory[cat].in_stock += 1;
+    if (st === "assigned") byCategory[cat].assigned += 1;
+    if (st === "assigned") {
+      const dept =
+        String(asset.assignee_department || "").trim() || "Unassigned dept";
+      byDepartment[dept] = (byDepartment[dept] || 0) + 1;
+    }
+  }
+  return {
+    byCategory: Object.entries(byCategory)
+      .map(([category, counts]) => ({ category, ...counts }))
+      .sort((a, b) => b.assets - a.assets || a.category.localeCompare(b.category)),
+    byStatus: Object.entries(byStatus)
+      .map(([status, count]) => ({ status, count }))
+      .sort((a, b) => b.count - a.count),
+    byDepartment: Object.entries(byDepartment)
+      .map(([department, count]) => ({ department, count }))
+      .sort((a, b) => b.count - a.count || a.department.localeCompare(b.department)),
+    lowStock: computeLowStock(opts.items),
+  };
+}
+
+export async function markAssetStatus(input: {
+  asset_id: number;
+  to_status: AssetStatus;
+  actor_employee_id?: number | null;
+  notes?: string | null;
+  location?: string | null;
+}): Promise<void> {
+  const assetId = Number(input.asset_id);
+  if (!assetId || !isStatus(input.to_status)) {
+    throw new Error("asset_id and valid to_status required");
+  }
+  if (input.to_status === "assigned") {
+    throw new Error("Use assign action to assign an asset");
+  }
+  if (input.to_status === "in_stock") {
+    await returnInventoryAsset({
+      asset_id: assetId,
+      actor_employee_id: input.actor_employee_id,
+      notes: input.notes,
+      location: input.location,
+      to_status: "in_stock",
+    });
+    return;
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = (await conn.execute(
+      `SELECT id, item_id, status, assigned_employee_id FROM inventory_assets WHERE id = ? LIMIT 1 FOR UPDATE`,
+      [assetId],
+    )) as any;
+    const asset = Array.isArray(rows) ? rows[0] : null;
+    if (!asset) throw new Error("Asset not found");
+    const fromStatus = String(asset.status || "in_stock");
+    const clearAssignee =
+      input.to_status === "retired" ||
+      input.to_status === "lost" ||
+      input.to_status === "repair";
+    await conn.execute(
+      `UPDATE inventory_assets
+       SET status = ?,
+           assigned_employee_id = IF(?, NULL, assigned_employee_id),
+           assigned_at = IF(?, NULL, assigned_at),
+           location = COALESCE(?, location),
+           notes = COALESCE(?, notes),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [
+        input.to_status,
+        clearAssignee ? 1 : 0,
+        clearAssignee ? 1 : 0,
+        input.location ? String(input.location).trim() : null,
+        input.notes ? String(input.notes).trim() : null,
+        assetId,
+      ],
+    );
+    await conn.execute(
+      `INSERT INTO inventory_movements
+        (item_id, asset_id, movement_type, from_status, to_status, employee_id, actor_employee_id, qty, notes)
+       VALUES (?, ?, 'adjust', ?, ?, ?, ?, 1, ?)`,
+      [
+        Number(asset.item_id),
+        assetId,
+        fromStatus,
+        input.to_status,
+        asset.assigned_employee_id ? Number(asset.assigned_employee_id) : null,
+        input.actor_employee_id ?? null,
+        input.notes ? String(input.notes).trim() : null,
+      ],
+    );
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
