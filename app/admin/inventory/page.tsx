@@ -11,7 +11,7 @@ import {
 } from "@/lib/inventory-product-fields";
 import styles from "./inventory.module.css";
 
-type TabId = "assets" | "items" | "movements" | "reports";
+type TabId = "overview" | "assets" | "items" | "movements" | "reports";
 
 type ItemRow = {
   id: number;
@@ -130,10 +130,11 @@ function empLabel(e: EmpOpt) {
 }
 
 export default function InventoryPage() {
-  const [tab, setTab] = useState<TabId>("assets");
+  const [tab, setTab] = useState<TabId>("overview");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [canManage, setCanManage] = useState(false);
+  const [showAddPanel, setShowAddPanel] = useState(false);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [summary, setSummary] = useState<Summary>({
@@ -352,10 +353,12 @@ export default function InventoryPage() {
   }
 
   function openAssign(asset: AssetRow) {
+    setShowAddPanel(false);
     setAssignAsset(asset);
     setSelectedEmp(null);
     setEmpQuery("");
     setAssignNotes("");
+    setTab("assets");
   }
 
   async function confirmAssign() {
@@ -372,102 +375,95 @@ export default function InventoryPage() {
     if (ok) setAssignAsset(null);
   }
 
+  const showSidePanel =
+    (canManage && showAddPanel && tab === "items") ||
+    Boolean(assignAsset) ||
+    (canManage && tab === "assets");
+
+  function goTab(next: TabId) {
+    setTab(next);
+    if (next !== "items") setShowAddPanel(false);
+    if (next !== "assets") setAssignAsset(null);
+  }
+
   return (
     <OptionalAdminShell>
       <div className={styles.page}>
-        <div className={styles.inner}>
-          <h1 className={styles.title}>Inventory</h1>
-          <p className={styles.subtitle}>
-            Products (Catalog) → Receive assets into stock → Assign to employees.
-            IT roles need Inventory permissions in System Control; admin portal
-            already has full access.
-          </p>
-
-          {error ? <p className={styles.error}>{error}</p> : null}
-
-          {lowStock.length > 0 ? (
-            <div className={styles.alert}>
-              <b>Low stock:</b>{" "}
-              {lowStock
-                .slice(0, 4)
-                .map(
-                  (i) =>
-                    `${i.name} (${i.assets_in_stock}/${i.reorder_level || 0})`,
-                )
-                .join(" · ")}
-              {lowStock.length > 4 ? ` · +${lowStock.length - 4} more` : ""}
+        <header className={styles.topBar}>
+          <div className={styles.topInner}>
+            <div>
+              <p className={styles.eyebrow}>IT Operations</p>
+              <h1 className={styles.title}>Inventory Management</h1>
+              <p className={styles.subtitle}>
+                Exceptions first — catalog products, receive units, assign to
+                employees, and audit every movement.
+              </p>
+            </div>
+            <div className={styles.topActions}>
               <button
                 type="button"
-                className={styles.alertLink}
-                onClick={() => setTab("reports")}
+                className={`${styles.btn} ${styles.btnDark}`}
+                onClick={() => void load()}
               >
-                View reports
+                Refresh
               </button>
-            </div>
-          ) : null}
-
-          <div className={styles.summaryRow}>
-            <div className={styles.summaryCard}>
-              <div className={styles.summaryLabel}>Items</div>
-              <div className={styles.summaryValue}>{summary.items}</div>
-            </div>
-            <div className={styles.summaryCard}>
-              <div className={styles.summaryLabel}>Assets</div>
-              <div className={styles.summaryValue}>{summary.assets}</div>
-            </div>
-            <div className={styles.summaryCard}>
-              <div className={styles.summaryLabel}>In stock</div>
-              <div className={styles.summaryValue}>{summary.in_stock}</div>
-            </div>
-            <div className={styles.summaryCard}>
-              <div className={styles.summaryLabel}>Assigned</div>
-              <div className={styles.summaryValue}>{summary.assigned}</div>
-            </div>
-            <div className={styles.summaryCard}>
-              <div className={styles.summaryLabel}>Low stock</div>
-              <div
-                className={`${styles.summaryValue}${
-                  summary.low_stock ? ` ${styles.summaryWarn}` : ""
-                }`}
-              >
-                {summary.low_stock}
-              </div>
+              {canManage ? (
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.btnPrimary}`}
+                  onClick={() => {
+                    setShowAddPanel(true);
+                    goTab("items");
+                  }}
+                >
+                  + Add product
+                </button>
+              ) : null}
             </div>
           </div>
+        </header>
 
-          <div className={styles.toolbar}>
-            <input
-              className={styles.input}
-              placeholder="Search name, SKU, tag, serial, employee…"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-            />
-            <select
-              className={styles.select}
-              value={status}
-              onChange={(e) => setStatus(e.target.value)}
-            >
-              <option value="">All statuses</option>
-              <option value="in_stock">In stock</option>
-              <option value="assigned">Assigned</option>
-              <option value="repair">Repair</option>
-              <option value="retired">Retired</option>
-              <option value="lost">Lost</option>
-            </select>
-            <button
-              type="button"
-              className={`${styles.btn} ${styles.btnGhost}`}
-              onClick={() => void load()}
-            >
-              Refresh
-            </button>
-          </div>
+        {error ? <p className={styles.error}>{error}</p> : null}
 
-          <div className={styles.tabs} role="tablist">
+        <div className={styles.inner}>
+          <div className={styles.kpiRow}>
             {(
               [
-                ["assets", "Assets"],
+                ["items", "Products", summary.items, false, "items"],
+                ["assets", "Assets", summary.assets, false, "assets"],
+                ["in_stock", "In stock", summary.in_stock, false, "assets"],
+                ["assigned", "Assigned", summary.assigned, false, "assets"],
+                ["low_stock", "Low stock", summary.low_stock, true, "overview"],
+              ] as const
+            ).map(([key, label, value, warn, go]) => (
+              <button
+                key={key}
+                type="button"
+                className={`${styles.kpi}${warn && value ? ` ${styles.kpiWarn}` : ""}${
+                  (go === tab && key !== "low_stock") ||
+                  (key === "low_stock" && tab === "overview")
+                    ? ` ${styles.kpiOn}`
+                    : ""
+                }`}
+                onClick={() => {
+                  goTab(go as TabId);
+                  if (key === "in_stock") setStatus("in_stock");
+                  else if (key === "assigned") setStatus("assigned");
+                  else if (key === "assets" || key === "items") setStatus("");
+                }}
+              >
+                <div className={styles.kpiLabel}>{label}</div>
+                <div className={styles.kpiValue}>{value}</div>
+              </button>
+            ))}
+          </div>
+
+          <div className={styles.moduleNav} role="tablist">
+            {(
+              [
+                ["overview", "Overview"],
                 ["items", "Products"],
+                ["assets", "Assets"],
                 ["movements", "History"],
                 ["reports", "Reports"],
               ] as const
@@ -476,308 +472,179 @@ export default function InventoryPage() {
                 key={id}
                 type="button"
                 role="tab"
-                className={`${styles.tab}${tab === id ? ` ${styles.tabOn}` : ""}`}
-                onClick={() => setTab(id)}
+                className={`${styles.moduleTab}${
+                  tab === id ? ` ${styles.moduleTabOn}` : ""
+                }`}
+                onClick={() => goTab(id)}
               >
                 {label}
               </button>
             ))}
           </div>
 
+          {tab !== "overview" ? (
+            <div className={styles.toolbar}>
+              <div className={styles.searchGrow}>
+                <input
+                  className={styles.input}
+                  placeholder="Search name, SKU, tag, serial, employee…"
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                />
+              </div>
+              {tab === "assets" ? (
+                <select
+                  className={styles.select}
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value)}
+                >
+                  <option value="">All statuses</option>
+                  <option value="in_stock">In stock</option>
+                  <option value="assigned">Assigned</option>
+                  <option value="repair">Repair</option>
+                  <option value="retired">Retired</option>
+                  <option value="lost">Lost</option>
+                </select>
+              ) : null}
+            </div>
+          ) : null}
+
           {loading ? <div className={styles.empty}>Loading inventory…</div> : null}
 
-          {!loading && canManage && tab === "items" ? (
-            <div className={styles.card}>
-              <h2 className={styles.cardTitle}>Add product easily</h2>
-              <p className={styles.muted} style={{ marginTop: -6, marginBottom: 12 }}>
-                Category choose karo (Laptop / RAM / Hard Disk…). Required fields
-                (*) fill karo → Add product. Phir Assets tab se physical unit
-                receive karo.
-              </p>
-              <div className={styles.formGrid}>
-                <div className={styles.field}>
-                  <label className={styles.label}>
-                    Category <span className={styles.req}>*</span>
-                  </label>
-                  <select
-                    className={styles.select}
-                    value={productCategory}
-                    onChange={(e) => {
-                      setProductCategory(e.target.value);
-                      setProductFields({});
-                    }}
-                  >
-                    {PRODUCT_CATEGORIES.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
+          {!loading && tab === "overview" ? (
+            <div className={styles.twoCol} style={{ marginBottom: 16 }}>
+              <div className={styles.card}>
+                <div className={styles.cardHead}>
+                  <h2 className={styles.cardTitle}>Needs attention</h2>
+                  {lowStock.length > 0 ? (
+                    <span className={`${styles.badge} ${styles.badgeLow}`}>
+                      {lowStock.length} low
+                    </span>
+                  ) : null}
                 </div>
-                <div className={`${styles.field} ${styles.fieldFull}`}>
-                  <p className={styles.muted}>{activeCategory.hint}</p>
-                </div>
-                {activeCategory.fields.map((field) => (
-                  <div key={field.key} className={styles.field}>
-                    <label className={styles.label}>
-                      {field.label}
-                      {field.required ? (
-                        <span className={styles.req}> *</span>
-                      ) : null}
-                    </label>
-                    {field.type === "select" && field.options ? (
-                      <select
-                        className={styles.select}
-                        value={productFields[field.key] || ""}
-                        onChange={(e) =>
-                          setProductFields((f) => ({
-                            ...f,
-                            [field.key]: e.target.value,
-                          }))
-                        }
-                      >
-                        <option value="">Select…</option>
-                        {field.options.map((o) => (
-                          <option key={o} value={o}>
-                            {o}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        className={styles.input}
-                        type={field.type === "number" ? "number" : "text"}
-                        min={field.type === "number" ? 1 : undefined}
-                        value={productFields[field.key] || ""}
-                        placeholder={field.placeholder}
-                        onChange={(e) =>
-                          setProductFields((f) => ({
-                            ...f,
-                            [field.key]: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
+                {lowStock.length === 0 ? (
+                  <div className={styles.empty}>
+                    No low-stock alerts. Stock health looks good.
                   </div>
-                ))}
-                <div className={styles.field}>
-                  <label className={styles.label}>Reorder level</label>
-                  <input
-                    className={styles.input}
-                    type="number"
-                    min={0}
-                    value={reorderLevel}
-                    onChange={(e) => setReorderLevel(e.target.value)}
-                  />
-                </div>
-                <div className={styles.field}>
-                  <label className={styles.label}>&nbsp;</label>
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnPrimary}`}
-                    disabled={busy}
-                    onClick={() =>
-                      void postAction({
-                        action: "create_item",
-                        category: productCategory,
-                        fields: productFields,
-                        reorder_level: Number(reorderLevel) || 0,
-                        track_serial: activeCategory.trackSerialDefault,
-                        unit: activeCategory.unitDefault,
-                      }).then((ok) => {
-                        if (ok) {
-                          setProductFields({});
-                          setReorderLevel("2");
-                        }
-                      })
-                    }
-                  >
-                    Add product
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : null}
-
-          {!loading && canManage && tab === "assets" ? (
-            <div className={styles.card}>
-              <h2 className={styles.cardTitle}>Receive asset into stock</h2>
-              <div className={styles.formGrid}>
-                <div className={styles.field}>
-                  <label className={styles.label}>Catalog item</label>
-                  <select
-                    className={styles.select}
-                    value={assetForm.item_id}
-                    onChange={(e) =>
-                      setAssetForm((f) => ({ ...f, item_id: e.target.value }))
-                    }
-                  >
-                    <option value="">Select item</option>
-                    {itemOptions.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
+                ) : (
+                  <div className={styles.exceptionList}>
+                    {lowStock.slice(0, 8).map((i) => (
+                      <div key={i.id} className={styles.exceptionItem}>
+                        <div>
+                          <b>{i.name}</b>
+                          <div className={styles.exceptionMeta}>
+                            {i.sku} · in stock {i.assets_in_stock} / reorder{" "}
+                            {i.reorder_level} · need {i.deficit}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className={styles.miniBtn}
+                          onClick={() => goTab("items")}
+                        >
+                          Open products
+                        </button>
+                      </div>
                     ))}
-                  </select>
-                </div>
-                <div className={styles.field}>
-                  <label className={styles.label}>Asset tag</label>
-                  <input
-                    className={styles.input}
-                    value={assetForm.asset_tag}
-                    onChange={(e) =>
-                      setAssetForm((f) => ({
-                        ...f,
-                        asset_tag: e.target.value,
-                      }))
-                    }
-                    placeholder="IT-LAP-001"
-                  />
-                </div>
-                <div className={styles.field}>
-                  <label className={styles.label}>Serial</label>
-                  <input
-                    className={styles.input}
-                    value={assetForm.serial_number}
-                    onChange={(e) =>
-                      setAssetForm((f) => ({
-                        ...f,
-                        serial_number: e.target.value,
-                      }))
-                    }
-                  />
-                </div>
-                <div className={styles.field}>
-                  <label className={styles.label}>Location</label>
-                  <input
-                    className={styles.input}
-                    value={assetForm.location}
-                    onChange={(e) =>
-                      setAssetForm((f) => ({
-                        ...f,
-                        location: e.target.value,
-                      }))
-                    }
-                  />
-                </div>
-                <div className={styles.field}>
-                  <label className={styles.label}>&nbsp;</label>
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnPrimary}`}
-                    disabled={busy}
-                    onClick={() =>
-                      void postAction({
-                        action: "create_asset",
-                        item_id: Number(assetForm.item_id),
-                        asset_tag: assetForm.asset_tag,
-                        serial_number: assetForm.serial_number || null,
-                        location: assetForm.location || null,
-                      }).then((ok) => {
-                        if (ok) {
-                          setAssetForm((f) => ({
-                            ...f,
-                            asset_tag: "",
-                            serial_number: "",
-                          }));
-                        }
-                      })
-                    }
-                  >
-                    Receive asset
-                  </button>
-                </div>
+                  </div>
+                )}
               </div>
-            </div>
-          ) : null}
-
-          {assignAsset ? (
-            <div className={styles.card}>
-              <h2 className={styles.cardTitle}>
-                Assign {assignAsset.asset_tag} → employee
-              </h2>
-              <p className={styles.muted}>
-                {assignAsset.item_name || "Asset"} · search name / P.Name / ID
-              </p>
-              <div className={styles.formGrid}>
-                <div className={`${styles.field} ${styles.fieldFull}`}>
-                  <label className={styles.label}>Employee</label>
-                  <input
-                    className={styles.input}
-                    value={empQuery}
-                    onChange={(e) => {
-                      setEmpQuery(e.target.value);
-                      setSelectedEmp(null);
-                    }}
-                    placeholder="Type to search employees…"
-                  />
-                  {selectedEmp ? (
-                    <div className={styles.picked}>
-                      Selected: <b>{empLabel(selectedEmp)}</b>
-                      {selectedEmp.department
-                        ? ` · ${selectedEmp.department}`
-                        : ""}{" "}
-                      · ID {selectedEmp.id}
-                    </div>
-                  ) : (
-                    <div className={styles.pickerList}>
-                      {filteredEmployees.length === 0 ? (
-                        <div className={styles.muted}>No matches</div>
-                      ) : (
-                        filteredEmployees.map((e) => (
-                          <button
-                            key={e.id}
-                            type="button"
-                            className={styles.pickerItem}
-                            onClick={() => {
-                              setSelectedEmp(e);
-                              setEmpQuery(empLabel(e));
-                            }}
-                          >
-                            <span>
-                              <b>{empLabel(e)}</b>
-                              <span className={styles.muted}>
-                                {" "}
-                                · ID {e.id}
-                                {e.department ? ` · ${e.department}` : ""}
-                              </span>
-                            </span>
-                          </button>
-                        ))
-                      )}
-                    </div>
-                  )}
+              <div className={styles.card}>
+                <h2 className={styles.cardTitle}>Quick workflow</h2>
+                <div className={styles.quickGrid}>
+                  <div className={styles.quickCard}>
+                    <b>1. Products</b>
+                    <span className={styles.muted}>
+                      Add Laptop / RAM / HDD with required specs.
+                    </span>
+                  </div>
+                  <div className={styles.quickCard}>
+                    <b>2. Receive</b>
+                    <span className={styles.muted}>
+                      Create asset tag + serial into stock.
+                    </span>
+                  </div>
+                  <div className={styles.quickCard}>
+                    <b>3. Assign</b>
+                    <span className={styles.muted}>
+                      Issue to employee; return or mark repair later.
+                    </span>
+                  </div>
+                  <div className={styles.quickCard}>
+                    <b>4. Audit</b>
+                    <span className={styles.muted}>
+                      History + Reports for every movement.
+                    </span>
+                  </div>
                 </div>
-                <div className={styles.field}>
-                  <label className={styles.label}>Note</label>
-                  <input
-                    className={styles.input}
-                    value={assignNotes}
-                    onChange={(e) => setAssignNotes(e.target.value)}
-                    placeholder="Optional"
-                  />
-                </div>
-                <div className={styles.field}>
-                  <label className={styles.label}>&nbsp;</label>
-                  <div className={styles.actions}>
+                {canManage ? (
+                  <div className={styles.actions} style={{ marginTop: 14 }}>
                     <button
                       type="button"
                       className={`${styles.btn} ${styles.btnPrimary}`}
-                      disabled={busy || !selectedEmp}
-                      onClick={() => void confirmAssign()}
+                      onClick={() => {
+                        setShowAddPanel(true);
+                        goTab("items");
+                      }}
                     >
-                      Confirm assign
+                      + Add product
                     </button>
                     <button
                       type="button"
                       className={`${styles.btn} ${styles.btnGhost}`}
-                      onClick={() => setAssignAsset(null)}
+                      onClick={() => goTab("assets")}
                     >
-                      Cancel
+                      Receive / Assign
                     </button>
                   </div>
-                </div>
+                ) : null}
               </div>
+            </div>
+          ) : null}
+
+          <div
+            className={`${styles.layout}${
+              showSidePanel && (tab === "items" || tab === "assets")
+                ? ` ${styles.layoutWithPanel}`
+                : ""
+            }`}
+          >
+            <div>
+          {!loading && tab === "items" ? (
+            <div className={styles.card} style={{ marginBottom: 14 }}>
+              <div className={styles.cardHead}>
+                <h2 className={styles.cardTitle}>Product catalog</h2>
+                {canManage ? (
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnPrimary}`}
+                    onClick={() => setShowAddPanel(true)}
+                  >
+                    + Add product
+                  </button>
+                ) : null}
+              </div>
+              <p className={styles.muted}>
+                Category templates for Laptop, RAM, Hard Disk and more — required
+                fields only.
+              </p>
+            </div>
+          ) : null}
+
+          {!loading && tab === "assets" ? (
+            <div className={styles.card} style={{ marginBottom: 14 }}>
+              <div className={styles.cardHead}>
+                <h2 className={styles.cardTitle}>Asset register</h2>
+                {canManage && assignAsset ? (
+                  <span className={`${styles.badge} ${styles.badgeAssigned}`}>
+                    Assigning {assignAsset.asset_tag}
+                  </span>
+                ) : null}
+              </div>
+              <p className={styles.muted}>
+                Receive units into stock from the side panel, then Assign /
+                Return / Repair from the table.
+              </p>
             </div>
           ) : null}
 
@@ -1083,6 +950,321 @@ export default function InventoryPage() {
               View-only. Enable <b>ops.inventory.manage</b> for create/assign.
             </p>
           ) : null}
+            </div>
+
+            {showSidePanel ? (
+              <aside className={styles.panel}>
+                {assignAsset ? (
+                  <>
+                    <div className={styles.cardHead}>
+                      <div>
+                        <h2 className={styles.panelTitle}>
+                          Assign {assignAsset.asset_tag}
+                        </h2>
+                        <p className={styles.muted}>
+                          {assignAsset.item_name || "Asset"} · search name /
+                          P.Name / ID
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className={`${styles.btn} ${styles.btnGhost}`}
+                        onClick={() => setAssignAsset(null)}
+                      >
+                        Close
+                      </button>
+                    </div>
+                    <div className={styles.panelForm}>
+                      <div className={styles.field}>
+                        <label className={styles.label}>Employee</label>
+                        <input
+                          className={styles.input}
+                          value={empQuery}
+                          onChange={(e) => {
+                            setEmpQuery(e.target.value);
+                            setSelectedEmp(null);
+                          }}
+                          placeholder="Type to search employees…"
+                        />
+                        {selectedEmp ? (
+                          <div className={styles.picked}>
+                            Selected: <b>{empLabel(selectedEmp)}</b>
+                            {selectedEmp.department
+                              ? ` · ${selectedEmp.department}`
+                              : ""}{" "}
+                            · ID {selectedEmp.id}
+                          </div>
+                        ) : (
+                          <div className={styles.pickerList}>
+                            {filteredEmployees.length === 0 ? (
+                              <div className={styles.muted}>No matches</div>
+                            ) : (
+                              filteredEmployees.map((e) => (
+                                <button
+                                  key={e.id}
+                                  type="button"
+                                  className={styles.pickerItem}
+                                  onClick={() => {
+                                    setSelectedEmp(e);
+                                    setEmpQuery(empLabel(e));
+                                  }}
+                                >
+                                  <span>
+                                    <b>{empLabel(e)}</b>
+                                    <span className={styles.muted}>
+                                      {" "}
+                                      · ID {e.id}
+                                      {e.department ? ` · ${e.department}` : ""}
+                                    </span>
+                                  </span>
+                                </button>
+                              ))
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      <div className={styles.field}>
+                        <label className={styles.label}>Note</label>
+                        <input
+                          className={styles.input}
+                          value={assignNotes}
+                          onChange={(e) => setAssignNotes(e.target.value)}
+                          placeholder="Optional"
+                        />
+                      </div>
+                      <div className={styles.actions}>
+                        <button
+                          type="button"
+                          className={`${styles.btn} ${styles.btnPrimary}`}
+                          disabled={busy || !selectedEmp}
+                          onClick={() => void confirmAssign()}
+                        >
+                          Confirm assign
+                        </button>
+                        <button
+                          type="button"
+                          className={`${styles.btn} ${styles.btnGhost}`}
+                          onClick={() => setAssignAsset(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : showAddPanel && tab === "items" ? (
+                  <>
+                    <div className={styles.cardHead}>
+                      <div>
+                        <h2 className={styles.panelTitle}>Add product</h2>
+                        <p className={styles.muted}>{activeCategory.hint}</p>
+                      </div>
+                      <button
+                        type="button"
+                        className={`${styles.btn} ${styles.btnGhost}`}
+                        onClick={() => setShowAddPanel(false)}
+                      >
+                        Close
+                      </button>
+                    </div>
+                    <div className={styles.panelForm}>
+                      <div className={styles.field}>
+                        <label className={styles.label}>
+                          Category <span className={styles.req}>*</span>
+                        </label>
+                        <select
+                          className={styles.select}
+                          value={productCategory}
+                          onChange={(e) => {
+                            setProductCategory(e.target.value);
+                            setProductFields({});
+                          }}
+                        >
+                          {PRODUCT_CATEGORIES.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      {activeCategory.fields.map((field) => (
+                        <div key={field.key} className={styles.field}>
+                          <label className={styles.label}>
+                            {field.label}
+                            {field.required ? (
+                              <span className={styles.req}> *</span>
+                            ) : null}
+                          </label>
+                          {field.type === "select" && field.options ? (
+                            <select
+                              className={styles.select}
+                              value={productFields[field.key] || ""}
+                              onChange={(e) =>
+                                setProductFields((f) => ({
+                                  ...f,
+                                  [field.key]: e.target.value,
+                                }))
+                              }
+                            >
+                              <option value="">Select…</option>
+                              {field.options.map((o) => (
+                                <option key={o} value={o}>
+                                  {o}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              className={styles.input}
+                              type={field.type === "number" ? "number" : "text"}
+                              min={field.type === "number" ? 1 : undefined}
+                              value={productFields[field.key] || ""}
+                              placeholder={field.placeholder}
+                              onChange={(e) =>
+                                setProductFields((f) => ({
+                                  ...f,
+                                  [field.key]: e.target.value,
+                                }))
+                              }
+                            />
+                          )}
+                        </div>
+                      ))}
+                      <div className={styles.field}>
+                        <label className={styles.label}>Reorder level</label>
+                        <input
+                          className={styles.input}
+                          type="number"
+                          min={0}
+                          value={reorderLevel}
+                          onChange={(e) => setReorderLevel(e.target.value)}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        className={`${styles.btn} ${styles.btnPrimary}`}
+                        disabled={busy}
+                        onClick={() =>
+                          void postAction({
+                            action: "create_item",
+                            category: productCategory,
+                            fields: productFields,
+                            reorder_level: Number(reorderLevel) || 0,
+                            track_serial: activeCategory.trackSerialDefault,
+                            unit: activeCategory.unitDefault,
+                          }).then((ok) => {
+                            if (ok) {
+                              setProductFields({});
+                              setReorderLevel("2");
+                              setShowAddPanel(false);
+                            }
+                          })
+                        }
+                      >
+                        Add product
+                      </button>
+                    </div>
+                  </>
+                ) : tab === "assets" && canManage ? (
+                  <>
+                    <div className={styles.cardHead}>
+                      <div>
+                        <h2 className={styles.panelTitle}>Receive asset</h2>
+                        <p className={styles.muted}>
+                          Tag + serial into stock from a catalog product.
+                        </p>
+                      </div>
+                    </div>
+                    <div className={styles.panelForm}>
+                      <div className={styles.field}>
+                        <label className={styles.label}>Catalog item</label>
+                        <select
+                          className={styles.select}
+                          value={assetForm.item_id}
+                          onChange={(e) =>
+                            setAssetForm((f) => ({
+                              ...f,
+                              item_id: e.target.value,
+                            }))
+                          }
+                        >
+                          <option value="">Select item</option>
+                          {itemOptions.map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className={styles.field}>
+                        <label className={styles.label}>Asset tag</label>
+                        <input
+                          className={styles.input}
+                          value={assetForm.asset_tag}
+                          onChange={(e) =>
+                            setAssetForm((f) => ({
+                              ...f,
+                              asset_tag: e.target.value,
+                            }))
+                          }
+                          placeholder="IT-LAP-001"
+                        />
+                      </div>
+                      <div className={styles.field}>
+                        <label className={styles.label}>Serial</label>
+                        <input
+                          className={styles.input}
+                          value={assetForm.serial_number}
+                          onChange={(e) =>
+                            setAssetForm((f) => ({
+                              ...f,
+                              serial_number: e.target.value,
+                            }))
+                          }
+                        />
+                      </div>
+                      <div className={styles.field}>
+                        <label className={styles.label}>Location</label>
+                        <input
+                          className={styles.input}
+                          value={assetForm.location}
+                          onChange={(e) =>
+                            setAssetForm((f) => ({
+                              ...f,
+                              location: e.target.value,
+                            }))
+                          }
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        className={`${styles.btn} ${styles.btnPrimary}`}
+                        disabled={busy}
+                        onClick={() =>
+                          void postAction({
+                            action: "create_asset",
+                            item_id: Number(assetForm.item_id),
+                            asset_tag: assetForm.asset_tag,
+                            serial_number: assetForm.serial_number || null,
+                            location: assetForm.location || null,
+                          }).then((ok) => {
+                            if (ok) {
+                              setAssetForm((f) => ({
+                                ...f,
+                                asset_tag: "",
+                                serial_number: "",
+                              }));
+                            }
+                          })
+                        }
+                      >
+                        Receive asset
+                      </button>
+                    </div>
+                  </>
+                ) : null}
+              </aside>
+            ) : null}
+          </div>
         </div>
       </div>
     </OptionalAdminShell>
