@@ -125,14 +125,60 @@ async function downloadResumeFile(a: {
   URL.revokeObjectURL(url);
 }
 
-function applicationViewHref(id: number): string {
-  if (
-    typeof window !== "undefined" &&
-    window.location.pathname.includes("/employee-dashboard")
-  ) {
-    return `/employee-dashboard/recruitment/application/${id}`;
+/** Open only the CV PDF in a new tab (no extra HRM page). */
+async function openResumeInNewTab(a: { id: number }) {
+  const res = await fetch(`/api/recruitment/resume?${resumeAuthQuery(a.id)}`, {
+    headers: viewerHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.error || "Resume open failed");
   }
-  return `/recruitment/application/${id}`;
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const win = window.open(url, "_blank", "noopener,noreferrer");
+  if (!win) {
+    // Popup blocked — fall back to same-tab blob navigation
+    window.location.href = url;
+  } else {
+    // Revoke later so the tab can load the blob
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+}
+
+/** Short 2–3 line gist for inbox; full text is in the CV View. */
+function summarizeAbout(text: string): string {
+  const cleaned = String(text || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "";
+  const sentences = cleaned.split(/(?<=[.!?])\s+/).filter(Boolean);
+  const maxChars = 220;
+  if (sentences.length) {
+    let out = "";
+    let count = 0;
+    for (const s of sentences) {
+      if (count >= 3) break;
+      const next = out ? `${out} ${s}` : s;
+      if (next.length > maxChars && out) break;
+      out = next.length > maxChars ? `${s.slice(0, maxChars)}…` : next;
+      count += 1;
+      if (out.endsWith("…")) break;
+    }
+    if (out.length < cleaned.length && !out.endsWith("…")) out += "…";
+    return out;
+  }
+  return cleaned.length > maxChars
+    ? `${cleaned.slice(0, maxChars)}…`
+    : cleaned;
+}
+
+function summarizeSkills(text: string): string {
+  const cleaned = String(text || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "";
+  return cleaned.length > 110 ? `${cleaned.slice(0, 110)}…` : cleaned;
 }
 
 function emptyBuilder() {
@@ -1366,28 +1412,13 @@ export default function RecruitmentPage() {
                           <td>
                             <div className={styles.overviewCell}>
                               {a.resume_about ? (
-                                <div>
-                                  {a.resume_about.length > 160
-                                    ? `${a.resume_about.slice(0, 160)}…`
-                                    : a.resume_about}
-                                </div>
+                                <div>{summarizeAbout(a.resume_about)}</div>
                               ) : (
                                 <div className={styles.muted}>No About Me</div>
                               )}
                               {a.resume_skills ? (
                                 <div className={styles.overviewSkills}>
-                                  Skills:{" "}
-                                  {a.resume_skills.length > 120
-                                    ? `${a.resume_skills.slice(0, 120)}…`
-                                    : a.resume_skills}
-                                </div>
-                              ) : null}
-                              {a.match_status !== "best_match" &&
-                              a.match_highlight ? (
-                                <div className={styles.overviewReject}>
-                                  {a.match_highlight.length > 140
-                                    ? `${a.match_highlight.slice(0, 140)}…`
-                                    : a.match_highlight}
+                                  Skills: {summarizeSkills(a.resume_skills)}
                                 </div>
                               ) : null}
                             </div>
@@ -1399,14 +1430,21 @@ export default function RecruitmentPage() {
                             <div className={styles.actions}>
                               {a.resume_url || a.resume_path ? (
                                 <>
-                                  <a
+                                  <button
+                                    type="button"
                                     className={styles.miniBtn}
-                                    href={applicationViewHref(a.id)}
-                                    target="_blank"
-                                    rel="noreferrer"
+                                    onClick={() => {
+                                      void openResumeInNewTab(a).catch((err) =>
+                                        toastError(
+                                          err instanceof Error
+                                            ? err.message
+                                            : "Resume open failed",
+                                        ),
+                                      );
+                                    }}
                                   >
                                     View
-                                  </a>
+                                  </button>
                                   <button
                                     type="button"
                                     className={styles.miniBtn}
