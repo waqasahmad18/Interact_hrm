@@ -824,3 +824,87 @@ export async function listGoogleFormResponses(
   }
   return out;
 }
+
+/**
+ * Pause = stop accepting responses (Google shows closed form) + JOB CLOSED copy.
+ * Hiring = accept responses again + restore normal title/description.
+ */
+export async function setGoogleFormHiringState(
+  job: JobOpening,
+  accepting: boolean,
+): Promise<{ ok: boolean; error?: string }> {
+  const formId = String(job.google_form_id || "").trim();
+  if (!formId) {
+    return { ok: true };
+  }
+  try {
+    const token = await getAccessToken();
+    try {
+      await googleFetch(
+        `https://forms.googleapis.com/v1/forms/${formId}:setPublishSettings`,
+        {
+          method: "POST",
+          token,
+          body: JSON.stringify({
+            publishSettings: {
+              publishState: {
+                isPublished: true,
+                isAcceptingResponses: accepting,
+              },
+            },
+            updateMask: "publishState",
+          }),
+        },
+      );
+    } catch (e) {
+      // Older/legacy forms may not support publishSettings — still update copy.
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!/publish|UNSUPPORTED|not support/i.test(msg)) {
+        /* continue to title/description update */
+      }
+    }
+
+    const closedTitle = `JOB CLOSED — ${job.title}`;
+    const closedDescription = [
+      "Job Closed",
+      "",
+      "This position is no longer accepting applications.",
+      "Thank you for your interest in Interact Global.",
+      "",
+      `Role: ${job.title}`,
+      `Location: ${job.location}`,
+    ].join("\n");
+
+    await googleFetch(
+      `https://forms.googleapis.com/v1/forms/${formId}:batchUpdate`,
+      {
+        method: "POST",
+        token,
+        body: JSON.stringify({
+          requests: [
+            {
+              updateFormInfo: {
+                info: accepting
+                  ? {
+                      title: job.title,
+                      description: jobFormDescription(job),
+                    }
+                  : {
+                      title: closedTitle,
+                      description: closedDescription,
+                    },
+                updateMask: "title,description",
+              },
+            },
+          ],
+        }),
+      },
+    );
+    return { ok: true };
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : String(e),
+    };
+  }
+}

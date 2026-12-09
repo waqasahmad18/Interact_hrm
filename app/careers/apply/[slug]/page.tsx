@@ -35,6 +35,7 @@ export default function PublicApplyPage() {
   const [fields, setFields] = useState<FormField[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [closed, setClosed] = useState(false);
   const [done, setDone] = useState("");
   const [busy, setBusy] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -46,6 +47,7 @@ export default function PublicApplyPage() {
     (async () => {
       setLoading(true);
       setError("");
+      setClosed(false);
       try {
         const res = await fetch(
           `/api/recruitment/apply?slug=${encodeURIComponent(slug)}`,
@@ -54,6 +56,13 @@ export default function PublicApplyPage() {
         const data = await res.json();
         if (cancelled) return;
         if (!data.success) {
+          if (data.closed && data.job) {
+            setClosed(true);
+            setJob(data.job);
+            setError("");
+            setFields([]);
+            return;
+          }
           setError(data.error || "Job not found");
           setJob(null);
           setFields([]);
@@ -213,7 +222,23 @@ export default function PublicApplyPage() {
         {error ? <p className={styles.error}>{error}</p> : null}
         {done ? <p className={styles.success}>{done}</p> : null}
 
-        {job && !done ? (
+        {closed && job ? (
+          <div className={styles.closedCard}>
+            <p className={styles.closedEyebrow}>Hiring</p>
+            <h2 className={styles.closedTitle}>Job Closed</h2>
+            <p className={styles.closedRole}>{job.title}</p>
+            <p className={styles.closedBody}>
+              This position is no longer accepting applications. Thank you for
+              your interest
+              {job.company ? ` in ${job.company}` : ""}.
+            </p>
+            {job.location ? (
+              <p className={styles.closedMeta}>{job.location}</p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {job && !done && !closed ? (
           <div className={styles.grid}>
             <section className={styles.jobCard}>
               <h2 className={styles.jobTitle}>{job.title}</h2>

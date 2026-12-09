@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAdminLoginId } from "@/lib/admin-settings";
-import { googleRecruitmentCredsStatus } from "@/lib/google-recruitment-forms";
+import {
+  googleRecruitmentCredsStatus,
+  setGoogleFormHiringState,
+} from "@/lib/google-recruitment-forms";
 import { FIELD_PRESETS, type JobFormField } from "@/lib/recruitment-fields";
 import {
   createJobOpening,
@@ -420,10 +423,23 @@ export async function POST(req: NextRequest) {
         );
       }
       const updated = await getJobById(jobId);
+      let google_form_warning: string | null = null;
+      if (updated?.google_form_id) {
+        const g = await setGoogleFormHiringState(
+          updated,
+          next === "open",
+        );
+        if (!g.ok) {
+          google_form_warning =
+            g.error ||
+            "Could not update Google Form open/closed state — check form sharing";
+        }
+      }
       return NextResponse.json({
         success: true,
         job: updated,
         status: next,
+        google_form_warning,
       });
     }
 

@@ -26,11 +26,30 @@ export async function GET(req: NextRequest) {
       );
     }
     const job = await getJobBySlug(slug);
-    if (!job || job.status !== "open") {
+    if (!job) {
       return NextResponse.json(
-        { success: false, error: "Job not found or closed" },
+        { success: false, error: "Job not found" },
         { status: 404 },
       );
+    }
+    if (String(job.status || "").toLowerCase() !== "open") {
+      return NextResponse.json({
+        success: false,
+        closed: true,
+        error: "Job Closed",
+        job: {
+          id: job.id,
+          slug: job.slug,
+          title: job.title,
+          company: job.company,
+          department: job.department,
+          location: job.location,
+          employment_type: job.employment_type,
+          min_experience_years: job.min_experience_years,
+          cover_image_url: job.cover_image_url || null,
+          brand_tagline: job.brand_tagline || null,
+        },
+      });
     }
     const fields = await ensureJobFormFields(job.id);
     return NextResponse.json({
@@ -77,10 +96,16 @@ export async function POST(req: NextRequest) {
     }
 
     const job = await getJobBySlug(slug);
-    if (!job || job.status !== "open") {
+    if (!job) {
       return NextResponse.json(
-        { success: false, error: "Job not found or closed" },
+        { success: false, error: "Job not found" },
         { status: 404 },
+      );
+    }
+    if (String(job.status || "").toLowerCase() !== "open") {
+      return NextResponse.json(
+        { success: false, closed: true, error: "Job Closed" },
+        { status: 403 },
       );
     }
 
