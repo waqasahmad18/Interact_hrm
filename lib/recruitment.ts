@@ -879,12 +879,13 @@ export async function syncGoogleFormApplications(
           !!existing.resume_path &&
           String(existing.resume_path).startsWith("/uploads/");
         const missingResume = !(hasLocal || existing.resume_url);
-        // Always re-read CV overview on Refresh until About + Skills are filled.
+        // Re-read CV on Refresh when About/Skills missing or resume score is still 0.
+        const aboutBlank = !String(existing.resume_about || "").trim();
+        const skillsBlank = !String(existing.resume_skills || "").trim();
         const needsOverview =
           Number(existing.resume_match_score || 0) <= 0 ||
-          !String(existing.resume_about || "").trim() ||
-          !String(existing.resume_skills || "").trim() ||
-          !String(existing.match_highlight || "").trim() ||
+          aboutBlank ||
+          skillsBlank ||
           /^no about/i.test(String(existing.resume_about || "").trim());
         const missingApplied = !(
           (existing as any).created_at || (existing as any).createdAt
@@ -943,10 +944,19 @@ export async function syncGoogleFormApplications(
         }
 
         if (missingResume || needsOverview || missingApplied) {
-          if (
-            (missingResume || needsOverview) &&
-            !(filePatch.resume_path || filePatch.resume_url || hasLocal || resumeText)
-          ) {
+          const textOk = Boolean(String(resumeText || "").trim());
+          // Never rematch with empty CV text — that wiped About/Skills on Refresh.
+          if ((missingResume || needsOverview) && !textOk) {
+            if (Object.keys(filePatch).length) {
+              await updateApplicationResume(existing.id, {
+                ...filePatch,
+                created_at: missingApplied
+                  ? new Date().toISOString()
+                  : undefined,
+              });
+              updated += 1;
+              continue;
+            }
             if (missingApplied) {
               await updateApplicationResume(existing.id, {
                 created_at: new Date().toISOString(),
@@ -973,13 +983,25 @@ export async function syncGoogleFormApplications(
             coverNote: r.cover_note || existing.cover_note,
             resumeThreshold: Number(job.match_resume_threshold) || 80,
           });
+          const nextAbout =
+            String(rematch.resume_about || "").trim() ||
+            existing.resume_about ||
+            null;
+          const nextSkills =
+            String(rematch.resume_skills || "").trim() ||
+            existing.resume_skills ||
+            null;
           await updateApplicationResume(existing.id, {
             ...filePatch,
             resume_match_score: rematch.resume_match_score,
-            resume_title_snippet: rematch.resume_title_snippet,
-            resume_about: rematch.resume_about || null,
-            resume_skills: rematch.resume_skills || null,
-            match_highlight: rematch.match_highlight || null,
+            resume_title_snippet:
+              rematch.resume_title_snippet ||
+              existing.resume_title_snippet ||
+              null,
+            resume_about: nextAbout,
+            resume_skills: nextSkills,
+            match_highlight:
+              rematch.match_highlight || existing.match_highlight || null,
             match_status:
               rematch.match_status === "best_match"
                 ? "best_match"
@@ -1142,6 +1164,20 @@ export async function reparseApplicationCv(
     }
   }
 
+  const textOk = Boolean(String(resumeText || "").trim());
+  const missingApplied = !(app.created_at || (app as any).createdAt);
+
+  // If CV text could not be read, keep existing About/Skills (do not wipe).
+  if (!textOk) {
+    if (Object.keys(filePatch).length || missingApplied) {
+      await updateApplicationResume(app.id, {
+        ...filePatch,
+        ...(missingApplied ? { created_at: new Date().toISOString() } : {}),
+      });
+    }
+    return getApplicationById(appId);
+  }
+
   const match = scoreApplicationMatch({
     locationText: app.location_text || "",
     city: app.city || "",
@@ -1158,14 +1194,17 @@ export async function reparseApplicationCv(
     resumeThreshold: Number(job.match_resume_threshold) || 80,
   });
 
-  const missingApplied = !(app.created_at || (app as any).createdAt);
   await updateApplicationResume(app.id, {
     ...filePatch,
     resume_match_score: match.resume_match_score,
-    resume_title_snippet: match.resume_title_snippet,
-    resume_about: match.resume_about || null,
-    resume_skills: match.resume_skills || null,
-    match_highlight: match.match_highlight || null,
+    resume_title_snippet:
+      match.resume_title_snippet || app.resume_title_snippet || null,
+    resume_about:
+      String(match.resume_about || "").trim() || app.resume_about || null,
+    resume_skills:
+      String(match.resume_skills || "").trim() || app.resume_skills || null,
+    match_highlight:
+      match.match_highlight || app.match_highlight || null,
     match_score: match.match_score,
     match_notes: match.match_notes,
     match_status:
