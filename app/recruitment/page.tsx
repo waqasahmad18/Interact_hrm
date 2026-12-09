@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import OptionalAdminShell from "@/app/components/OptionalAdminShell";
 import { isAdminBrowserSession } from "@/lib/access-control/employee-shell";
 import { toastError, toastSuccess } from "@/lib/app-toast";
+import { formatDateTimeInServerTz } from "@/lib/timezone";
 import styles from "./recruitment.module.css";
 
 type JobRow = {
@@ -1392,18 +1393,7 @@ export default function RecruitmentPage() {
                             </div>
                           </td>
                           <td className={styles.muted}>
-                            {(() => {
-                              if (!a.created_at) return "—";
-                              const d = new Date(a.created_at);
-                              if (Number.isNaN(d.getTime())) {
-                                return String(a.created_at)
-                                  .replace("T", " ")
-                                  .slice(0, 16);
-                              }
-                              const pad = (n: number) =>
-                                String(n).padStart(2, "0");
-                              return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-                            })()}
+                            {formatDateTimeInServerTz(a.created_at)}
                           </td>
                           <td>
                             <div className={styles.actions}>

@@ -13,6 +13,7 @@ import {
   listApplications,
   listJobFormFields,
   listJobOpenings,
+  reparseApplicationCv,
   syncGoogleFormApplications,
   uniqueJobSlug,
   updateApplicationMatchStatus,
@@ -131,12 +132,20 @@ export async function GET(req: NextRequest) {
           { status: 400 },
         );
       }
-      const application = await getApplicationById(appId);
+      let application = await getApplicationById(appId);
       if (!application) {
         return NextResponse.json(
           { success: false, error: "Application not found" },
           { status: 404 },
         );
+      }
+      const needsCvRead =
+        Number(application.resume_match_score || 0) <= 0 ||
+        !String(application.resume_about || "").trim() ||
+        !String(application.resume_skills || "").trim() ||
+        !application.created_at;
+      if (needsCvRead && (application.resume_path || application.resume_url)) {
+        application = (await reparseApplicationCv(appId)) || application;
       }
       return NextResponse.json({
         success: true,

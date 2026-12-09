@@ -234,6 +234,43 @@ const TECH_WORD_RE =
   /\b(react\.?js|next\.?js|typescript|javascript|nodejs|node\.?js|laravel|php|python|mysql|mongodb|redis|docker|git|github|tailwind|html|css|shopify|wordpress|vercel|supabase|rest|api|aws|azure|kubernetes|java|spring|angular|vue|django|flask|postgresql|sql|ci\/cd|linux|ubuntu)\b/i;
 
 /**
+ * Styled PDF fonts often extract as spaced caps: "T E C H N I C A L S K I L LS".
+ * Collapse those, then restore known section titles with normal spacing.
+ */
+export function collapseSpacedCaps(text: string): string {
+  const collapsed = String(text || "")
+    .split("\n")
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return line;
+      const parts = trimmed.split(/\s+/);
+      const single = parts.filter((p) => /^[A-Za-z0-9]$/.test(p)).length;
+      // Allow last token like "LS" (from "S K I L LS")
+      if (parts.length >= 3 && single >= Math.ceil(parts.length * 0.6)) {
+        return parts.join("").toUpperCase();
+      }
+      return line.replace(/\b(?:[A-Z](?:\s+[A-Z0-9]){2,})\b/g, (m) =>
+        m.replace(/\s+/g, ""),
+      );
+    })
+    .join("\n");
+
+  // TECHNICALSKILLS → TECHNICAL SKILLS (so header classifiers match)
+  let restored = collapsed;
+  const pairs = [...SECTION_LABELS]
+    .sort((a, b) => b.length - a.length)
+    .map((label) => [label.replace(/\s+/g, "").toUpperCase(), label.toUpperCase()] as const);
+  for (const [compact, label] of pairs) {
+    if (compact.length < 5) continue;
+    restored = restored.replace(
+      new RegExp(`\\b${compact}\\b`, "g"),
+      `\n${label}\n`,
+    );
+  }
+  return restored;
+}
+
+/**
  * PDFs often return one long line / glue titles to previous words
  * ("DeveloperPROFILE SUMMARYFull Stack…"). Rebuild readable structure.
  */
@@ -241,6 +278,8 @@ export function normalizeResumeText(raw: string): string {
   let t = String(raw || "")
     .replace(/\r/g, "\n")
     .replace(/\u00a0/g, " ");
+
+  t = collapseSpacedCaps(t);
 
   // Longer labels first so "profile summary" wins over bare "summary".
   const labelAlt = [...SECTION_LABELS]
@@ -252,18 +291,15 @@ export function normalizeResumeText(raw: string): string {
   // (word-boundary \b fails on "DeveloperPROFILE").
   t = t.replace(new RegExp(`([A-Za-z0-9.])(?=${labelAlt})`, "gi"), "$1\n");
   // Break AFTER a section label when body is glued on ("SUMMARYFull Stack")
-  t = t.replace(
-    new RegExp(`(${labelAlt})(?=[A-Za-z0-9])`, "gi"),
-    "$1\n",
-  );
+  t = t.replace(new RegExp(`(${labelAlt})(?=[A-Za-z0-9])`, "gi"), "$1\n");
 
-  // Skill category rows common on tech CVs (also when glued)
+  // Skill category rows common on tech CVs (also when glued / without colon)
   t = t.replace(
-    /([a-z0-9.])(?=(?:Frontend|Backend|Databases?|E-?Commerce|CMS|Tools?|DevOps|Mobile|Cloud|Frameworks?|Libraries)\s*:)/gi,
+    /([a-z0-9.])(?=(?:Frontend|Backend|Databases?|E-?Commerce|CMS|Tools?|DevOps|Mobile|Cloud|Frameworks?|Libraries)\b)/gi,
     "$1\n",
   );
   t = t.replace(
-    /\b(Frontend|Backend|Databases?|E-?Commerce(?:\s*\/\s*CMS)?|CMS|Tools?(?:\s*&\s*DevOps)?|DevOps|Mobile|Cloud|Frameworks?|Libraries)\s*:/gi,
+    /\b(Frontend|Backend|Databases?|E-?Commerce(?:\s*\/\s*CMS)?|CMS|Tools?(?:\s*&\s*DevOps)?|DevOps|Mobile|Cloud|Frameworks?|Libraries)\s*:?/gi,
     "\n$1:",
   );
 
@@ -281,10 +317,16 @@ function classifyHeader(line: string): "about" | "skills" | "other" | null {
     .replace(/[:\-–—|]+$/g, "")
     .replace(/\s+/g, " ");
   if (!t || t.length > 60) return null;
+  const compact = t.replace(/\s+/g, "");
   // Longer labels first ("technical skills" before "skills")
   const labels = [...SECTION_LABELS].sort((a, b) => b.length - a.length);
   for (const label of labels) {
-    if (t === label || t.startsWith(label + " ")) {
+    const labelCompact = label.replace(/\s+/g, "");
+    if (
+      t === label ||
+      t.startsWith(label + " ") ||
+      compact === labelCompact
+    ) {
       if (ABOUT_KIND.has(label)) return "about";
       if (SKILLS_KIND.has(label)) return "skills";
       return "other";

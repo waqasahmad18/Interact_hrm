@@ -591,7 +591,7 @@ export async function createApplication(input: {
   source?: string;
   ip_address?: string | null;
 }): Promise<number> {
-  const createdAt = new Date();
+  const createdAt = new Date().toISOString();
   const [result] = (await pool.execute(
     `INSERT INTO job_applications
       (job_id, full_name, email, phone, city, location_text, experience_years, current_title,
@@ -949,7 +949,7 @@ export async function syncGoogleFormApplications(
           ) {
             if (missingApplied) {
               await updateApplicationResume(existing.id, {
-                created_at: new Date(),
+                created_at: new Date().toISOString(),
               });
               updated += 1;
               continue;
@@ -986,7 +986,9 @@ export async function syncGoogleFormApplications(
                 : existing.match_status,
             match_score: rematch.match_score,
             match_notes: rematch.match_notes,
-            ...(missingApplied ? { created_at: new Date() } : {}),
+            created_at: missingApplied
+              ? new Date().toISOString()
+              : undefined,
           });
           updated += 1;
           continue;
@@ -1074,6 +1076,104 @@ export async function getApplicationById(
     [id],
   )) as any;
   return Array.isArray(rows) && rows[0] ? (rows[0] as JobApplication) : null;
+}
+
+/** Re-read local/Drive PDF and refresh About/Skills/match + Applied date. */
+export async function reparseApplicationCv(
+  appId: number,
+): Promise<JobApplication | null> {
+  const app = await getApplicationById(appId);
+  if (!app) return null;
+  const job = await getJobById(app.job_id);
+  if (!job) return app;
+
+  let resumeText = "";
+  let filePatch: {
+    resume_file_name?: string | null;
+    resume_path?: string | null;
+    resume_size?: number | null;
+    resume_url?: string | null;
+  } = {};
+
+  const localRel = String(app.resume_path || "");
+  if (localRel.startsWith("/uploads/recruitment/")) {
+    try {
+      const path = await import("path");
+      const { extractTextFromResumeFile } = await import("@/lib/resume-match");
+      const abs = path.join(
+        process.cwd(),
+        "public",
+        localRel.replace(/^\//, ""),
+      );
+      resumeText = await extractTextFromResumeFile(abs);
+    } catch {
+      resumeText = "";
+    }
+  }
+
+  if (!resumeText && app.resume_url) {
+    try {
+      const { driveFileIdFromUrl, downloadGoogleDriveFile } = await import(
+        "@/lib/google-recruitment-forms"
+      );
+      const { extractTextFromResumeFile } = await import("@/lib/resume-match");
+      const path = await import("path");
+      const fs = await import("fs/promises");
+      const fileId = driveFileIdFromUrl(String(app.resume_url));
+      if (fileId) {
+        const downloaded = await downloadGoogleDriveFile(fileId);
+        const ext =
+          path.extname(downloaded.name || "").toLowerCase() || ".pdf";
+        const uniqueName = `gform-${fileId.slice(0, 12)}-${Date.now()}${ext}`;
+        const dir = path.join(process.cwd(), "public", "uploads", "recruitment");
+        await fs.mkdir(dir, { recursive: true });
+        const abs = path.join(dir, uniqueName);
+        await fs.writeFile(abs, downloaded.buffer);
+        resumeText = await extractTextFromResumeFile(abs);
+        filePatch = {
+          resume_file_name: downloaded.name || app.resume_file_name,
+          resume_path: `/uploads/recruitment/${uniqueName}`,
+          resume_size: downloaded.buffer.length,
+          resume_url: app.resume_url,
+        };
+      }
+    } catch {
+      /* keep empty */
+    }
+  }
+
+  const match = scoreApplicationMatch({
+    locationText: app.location_text || "",
+    city: app.city || "",
+    experienceYears: app.experience_years,
+    jobLocation: job.location,
+    locationKeywords: job.location_keywords,
+    minExperienceYears: Number(job.min_experience_years) || 0,
+    jobTitle: job.title,
+    jobDescription: job.description,
+    jobRequirements: job.requirements,
+    resumeText,
+    candidateTitle: app.current_title,
+    coverNote: app.cover_note,
+    resumeThreshold: Number(job.match_resume_threshold) || 80,
+  });
+
+  const missingApplied = !(app.created_at || (app as any).createdAt);
+  await updateApplicationResume(app.id, {
+    ...filePatch,
+    resume_match_score: match.resume_match_score,
+    resume_title_snippet: match.resume_title_snippet,
+    resume_about: match.resume_about || null,
+    resume_skills: match.resume_skills || null,
+    match_highlight: match.match_highlight || null,
+    match_score: match.match_score,
+    match_notes: match.match_notes,
+    match_status:
+      match.match_status === "best_match" ? "best_match" : app.match_status,
+    ...(missingApplied ? { created_at: new Date().toISOString() } : {}),
+  });
+
+  return getApplicationById(appId);
 }
 
 /** Seed Interact Global — IT Network Administrator (idempotent by slug). */
