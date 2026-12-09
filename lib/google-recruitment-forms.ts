@@ -1,6 +1,9 @@
 import crypto from "crypto";
+import dns from "dns";
 import fs from "fs";
+import https from "https";
 import path from "path";
+import { URL } from "url";
 import type { JobOpening } from "@/lib/recruitment";
 import {
   defaultFieldsForNewJob,
@@ -8,6 +11,13 @@ import {
   SYSTEM_FIELD_LABELS,
   type JobFormField,
 } from "@/lib/recruitment-fields";
+
+// Staging (10.6): undici fetch prefers IPv6 and times out to Google; force IPv4 first.
+try {
+  dns.setDefaultResultOrder("ipv4first");
+} catch {
+  /* older Node */
+}
 
 export type GoogleCredsStatus = {
   configured: boolean;
@@ -69,6 +79,65 @@ function b64url(input: Buffer | string) {
     .replace(/\//g, "_");
 }
 
+/** Prefer Node https over undici fetch — staging IPv6 to Google times out. */
+function httpsJson<T>(
+  urlStr: string,
+  init?: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+  },
+): Promise<{ ok: boolean; status: number; data: T }> {
+  return new Promise((resolve, reject) => {
+    const u = new URL(urlStr);
+    const method = init?.method || "GET";
+    const body = init?.body || null;
+    const headers: Record<string, string> = { ...(init?.headers || {}) };
+    if (body != null && !headers["Content-Type"] && !headers["content-type"]) {
+      headers["Content-Type"] = "application/json";
+    }
+    if (body != null) {
+      headers["Content-Length"] = String(Buffer.byteLength(body));
+    }
+    const req = https.request(
+      {
+        protocol: u.protocol,
+        hostname: u.hostname,
+        port: u.port || 443,
+        path: `${u.pathname}${u.search}`,
+        method,
+        headers,
+        family: 4,
+        timeout: 45000,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          const raw = Buffer.concat(chunks).toString("utf8");
+          let data: T;
+          try {
+            data = (raw ? JSON.parse(raw) : {}) as T;
+          } catch {
+            data = { raw } as T;
+          }
+          resolve({
+            ok: (res.statusCode || 0) >= 200 && (res.statusCode || 0) < 300,
+            status: res.statusCode || 0,
+            data,
+          });
+        });
+      },
+    );
+    req.on("timeout", () => {
+      req.destroy(new Error("Google API timeout"));
+    });
+    req.on("error", reject);
+    if (body != null) req.write(body);
+    req.end();
+  });
+}
+
 async function getAccessToken(): Promise<string> {
   const sa = loadServiceAccount();
   if (!sa) {
@@ -85,6 +154,7 @@ async function getAccessToken(): Promise<string> {
       "https://www.googleapis.com/auth/forms.body",
       "https://www.googleapis.com/auth/forms.responses.readonly",
       "https://www.googleapis.com/auth/drive.file",
+      "https://www.googleapis.com/auth/drive",
     ].join(" "),
     aud: sa.token_uri || "https://oauth2.googleapis.com/token",
     iat: now,
@@ -102,17 +172,24 @@ async function getAccessToken(): Promise<string> {
   const body = new URLSearchParams({
     grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
     assertion: jwt,
-  });
-  const res = await fetch(sa.token_uri || "https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body,
-  });
-  const data = (await res.json()) as { access_token?: string; error?: string };
-  if (!res.ok || !data.access_token) {
-    throw new Error(data.error || `Google token failed (${res.status})`);
+  }).toString();
+
+  const res = await httpsJson<{ access_token?: string; error?: string; error_description?: string }>(
+    sa.token_uri || "https://oauth2.googleapis.com/token",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    },
+  );
+  if (!res.ok || !res.data.access_token) {
+    throw new Error(
+      res.data.error_description ||
+        res.data.error ||
+        `Google token failed (${res.status})`,
+    );
   }
-  return data.access_token;
+  return res.data.access_token;
 }
 
 async function googleFetch<T>(
@@ -120,25 +197,88 @@ async function googleFetch<T>(
   init?: RequestInit & { token?: string },
 ): Promise<T> {
   const token = init?.token || (await getAccessToken());
-  const { token: _t, ...rest } = init || {};
-  const res = await fetch(url, {
-    ...rest,
+  const method = String(init?.method || "GET").toUpperCase();
+  const body =
+    typeof init?.body === "string"
+      ? init.body
+      : init?.body != null
+        ? JSON.stringify(init.body)
+        : undefined;
+  const res = await httpsJson<T & { error?: { message?: string } }>(url, {
+    method,
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
-      ...(rest.headers || {}),
+      ...(init?.headers as Record<string, string> | undefined),
     },
+    body,
   });
-  const data = (await res.json().catch(() => ({}))) as T & {
-    error?: { message?: string };
-  };
   if (!res.ok) {
-    throw new Error(data?.error?.message || `Google API ${res.status}`);
+    throw new Error(res.data?.error?.message || `Google API ${res.status}`);
   }
-  return data;
+  return res.data;
 }
 
-/** Create a public Google Form for a job from builder fields. */
+async function ensureResumeDriveFolder(
+  token: string,
+  job: JobOpening,
+): Promise<string | null> {
+  try {
+    const created = await googleFetch<{ id?: string }>(
+      "https://www.googleapis.com/drive/v3/files",
+      {
+        method: "POST",
+        token,
+        body: JSON.stringify({
+          name: `HRM Recruitment — ${job.slug} — CVs`,
+          mimeType: "application/vnd.google-apps.folder",
+        }),
+      },
+    );
+    const folderId = String(created.id || "").trim();
+    if (!folderId) return null;
+    try {
+      await googleFetch(
+        `https://www.googleapis.com/drive/v3/files/${folderId}/permissions`,
+        {
+          method: "POST",
+          token,
+          body: JSON.stringify({ role: "writer", type: "anyone" }),
+        },
+      );
+    } catch {
+      /* folder still usable by form owner */
+    }
+    return folderId;
+  } catch {
+    return null;
+  }
+}
+
+function textQuestionItem(required: boolean, paragraph: boolean) {
+  return {
+    question: {
+      required,
+      textQuestion: paragraph ? { paragraph: true } : {},
+    },
+  };
+}
+
+function fileUploadQuestionItem(required: boolean, folderId: string) {
+  return {
+    question: {
+      required,
+      fileUploadQuestion: {
+        folderId,
+        maxFiles: 1,
+        maxFileSize: "10485760",
+        types: ["PDF", "DOCUMENT"],
+      },
+    },
+  };
+}
+
+/** Create a public Google Form for a job from builder fields (incl. PDF CV upload). */
 export async function createGoogleFormForJob(
   job: JobOpening,
   fields?: JobFormField[],
@@ -163,54 +303,109 @@ export async function createGoogleFormForJob(
   if (!formId) throw new Error("Google Forms create returned no formId");
 
   const description = [
-    job.brand_tagline || "",
-    `Location: ${job.location}`,
-    `Experience: ${job.min_experience_years}+ years`,
-    job.employment_type ? `Type: ${job.employment_type}` : "",
+    job.brand_tagline || "Apply for this role at Interact Global.",
     "",
-    String(job.description || "").slice(0, 1800),
+    `📍 Location: ${job.location}`,
+    `💼 Experience: ${job.min_experience_years}+ years`,
+    job.employment_type ? `🧾 Type: ${job.employment_type}` : "",
     "",
-    String(job.requirements || "").slice(0, 1200),
+    String(job.description || "").slice(0, 1600),
+    "",
+    String(job.requirements || "").slice(0, 1000),
+    "",
+    "Please upload your CV as PDF (preferred). Required fields are marked.",
   ]
-    .filter(Boolean)
+    .filter((line) => line !== undefined)
     .join("\n");
-
-  const textQ = (required = false, paragraph = false) => ({
-    question: {
-      required,
-      textQuestion: paragraph ? { paragraph: true } : {},
-    },
-  });
 
   const fieldList =
     fields && fields.length > 0 ? fields : defaultFieldsForNewJob();
 
+  const folderId = await ensureResumeDriveFolder(token, job);
+  let usedFileUpload = false;
+
+  const itemRequests: unknown[] = [
+    {
+      updateFormInfo: {
+        info: { description },
+        updateMask: "description",
+      },
+    },
+    {
+      updateSettings: {
+        settings: {
+          emailCollectionType: "VERIFIED",
+        },
+        updateMask: "emailCollectionType",
+      },
+    },
+  ];
+
+  let index = 0;
+  for (const f of fieldList) {
+    const isFile = f.field_type === "file" || f.field_key === "resume";
+    if (isFile && folderId) {
+      itemRequests.push({
+        createItem: {
+          item: {
+            title: "Resume / CV (PDF upload)",
+            description: "Upload your CV as PDF (max 10MB).",
+            questionItem: fileUploadQuestionItem(Boolean(f.required), folderId),
+          },
+          location: { index },
+        },
+      });
+      usedFileUpload = true;
+      index += 1;
+      continue;
+    }
+    if (isFile && !folderId) {
+      itemRequests.push({
+        createItem: {
+          item: {
+            title: SYSTEM_FIELD_LABELS.resume_link,
+            description:
+              "Upload PDF to Google Drive/Dropbox and paste a shareable link.",
+            questionItem: textQuestionItem(Boolean(f.required), false),
+          },
+          location: { index },
+        },
+      });
+      index += 1;
+      continue;
+    }
+
+    const paragraph = f.field_type === "paragraph";
+    itemRequests.push({
+      createItem: {
+        item: {
+          title: googleLabelForField(f),
+          questionItem: textQuestionItem(Boolean(f.required), paragraph),
+        },
+        location: { index },
+      },
+    });
+    index += 1;
+  }
+
+  // If file upload was added, also keep an optional link fallback for candidates who prefer Drive links.
+  if (usedFileUpload) {
+    itemRequests.push({
+      createItem: {
+        item: {
+          title: SYSTEM_FIELD_LABELS.resume_link,
+          description: "Optional — if upload fails, paste a PDF link here.",
+          questionItem: textQuestionItem(false, false),
+        },
+        location: { index },
+      },
+    });
+  }
+
   await googleFetch(`https://forms.googleapis.com/v1/forms/${formId}:batchUpdate`, {
     method: "POST",
     token,
-    body: JSON.stringify({
-      requests: [
-        {
-          updateFormInfo: {
-            info: { description },
-            updateMask: "description",
-          },
-        },
-        ...fieldList.map((f, index) => {
-          const qTitle = googleLabelForField(f);
-          const paragraph = f.field_type === "paragraph";
-          return {
-            createItem: {
-              item: {
-                title: qTitle,
-                questionItem: textQ(Boolean(f.required), paragraph),
-              },
-              location: { index },
-            },
-          };
-        }),
-      ],
-    }),
+    body: JSON.stringify({ requests: itemRequests }),
   });
 
   try {
@@ -223,7 +418,7 @@ export async function createGoogleFormForJob(
       },
     );
   } catch {
-    // responder URI may still work
+    /* responder URI may still work */
   }
 
   const got = await googleFetch<{ responderUri?: string }>(
@@ -237,25 +432,76 @@ export async function createGoogleFormForJob(
   return { formId, formUrl, editUrl };
 }
 
+type GoogleAnswerBag = {
+  textAnswers?: { answers?: Array<{ value?: string | null }> | null } | null;
+  fileUploadAnswers?: {
+    answers?: Array<{
+      fileId?: string | null;
+      fileName?: string | null;
+      mimeType?: string | null;
+    }> | null;
+  } | null;
+};
+
 function answerText(
-  response: {
-    answers?: Record<
-      string,
-      {
-        textAnswers?: { answers?: Array<{ value?: string | null }> | null } | null;
-      }
-    > | null;
-  },
+  response: { answers?: Record<string, GoogleAnswerBag> | null },
   questionIdByTitle: Record<string, string>,
-  title: string,
+  titles: string | string[],
 ): string {
-  const qid = questionIdByTitle[title];
-  if (!qid || !response.answers?.[qid]) return "";
-  const vals = response.answers[qid].textAnswers?.answers || [];
-  return vals
-    .map((a) => String(a.value || "").trim())
-    .filter(Boolean)
-    .join(" ");
+  const list = Array.isArray(titles) ? titles : [titles];
+  for (const title of list) {
+    const qid = questionIdByTitle[title];
+    if (!qid || !response.answers?.[qid]) continue;
+    const vals = response.answers[qid].textAnswers?.answers || [];
+    const text = vals
+      .map((a) => String(a.value || "").trim())
+      .filter(Boolean)
+      .join(" ");
+    if (text) return text;
+  }
+  // Case-insensitive / trimmed title fallback
+  const lowerMap: Record<string, string> = {};
+  for (const [k, v] of Object.entries(questionIdByTitle)) {
+    lowerMap[k.trim().toLowerCase()] = v;
+  }
+  for (const title of list) {
+    const qid = lowerMap[String(title || "").trim().toLowerCase()];
+    if (!qid || !response.answers?.[qid]) continue;
+    const vals = response.answers[qid].textAnswers?.answers || [];
+    const text = vals
+      .map((a) => String(a.value || "").trim())
+      .filter(Boolean)
+      .join(" ");
+    if (text) return text;
+  }
+  return "";
+}
+
+function answerFileUrl(
+  response: { answers?: Record<string, GoogleAnswerBag> | null },
+  questionIdByTitle: Record<string, string>,
+  titles: string[],
+): string {
+  for (const title of titles) {
+    const qid =
+      questionIdByTitle[title] ||
+      Object.entries(questionIdByTitle).find(
+        ([k]) => k.trim().toLowerCase() === title.trim().toLowerCase(),
+      )?.[1];
+    if (!qid || !response.answers?.[qid]) continue;
+    const files = response.answers[qid].fileUploadAnswers?.answers || [];
+    const fileId = String(files[0]?.fileId || "").trim();
+    if (fileId) return `https://drive.google.com/file/d/${fileId}/view`;
+  }
+  return "";
+}
+
+function labelForKey(fields: JobFormField[], key: string, fallback: string): string[] {
+  const fromDb = fields
+    .filter((f) => f.field_key === key)
+    .map((f) => f.label)
+    .filter(Boolean);
+  return [...new Set([...fromDb, fallback])];
 }
 
 export type ParsedGoogleResponse = {
@@ -269,10 +515,12 @@ export type ParsedGoogleResponse = {
   current_title: string;
   cover_note: string;
   resume_url: string;
+  answers_json: string | null;
 };
 
 export async function listGoogleFormResponses(
   formId: string,
+  fields?: JobFormField[],
 ): Promise<ParsedGoogleResponse[]> {
   const token = await getAccessToken();
   const form = await googleFetch<{
@@ -289,38 +537,80 @@ export async function listGoogleFormResponses(
     if (title && qid) questionIdByTitle[title] = qid;
   }
 
+  const fieldList = fields && fields.length ? fields : defaultFieldsForNewJob();
+  const Q = SYSTEM_FIELD_LABELS;
+
   const listed = await googleFetch<{
     responses?: Array<{
       responseId?: string;
-      answers?: any;
+      answers?: Record<string, GoogleAnswerBag> | null;
     }>;
   }>(`https://forms.googleapis.com/v1/forms/${formId}/responses`, { token });
 
-  const Q = SYSTEM_FIELD_LABELS;
   const out: ParsedGoogleResponse[] = [];
   for (const r of listed.responses || []) {
     const id = String(r.responseId || "").trim();
     if (!id) continue;
-    const full_name = answerText(r, questionIdByTitle, Q.full_name);
-    const email = answerText(r, questionIdByTitle, Q.email);
+
+    const full_name = answerText(r, questionIdByTitle, labelForKey(fieldList, "full_name", Q.full_name));
+    const email = answerText(r, questionIdByTitle, labelForKey(fieldList, "email", Q.email));
     if (!full_name || !email) continue;
-    const expRaw = answerText(r, questionIdByTitle, Q.experience_years);
+
+    const expRaw = answerText(
+      r,
+      questionIdByTitle,
+      labelForKey(fieldList, "experience_years", Q.experience_years),
+    );
     const expNum = Number(String(expRaw).replace(/[^\d.]/g, ""));
+
+    const city = answerText(r, questionIdByTitle, labelForKey(fieldList, "city", Q.city));
+    const location_text =
+      answerText(
+        r,
+        questionIdByTitle,
+        labelForKey(fieldList, "location_text", Q.location_text).concat(["Address"]),
+      ) || city;
+
+    const resume_url =
+      answerFileUrl(r, questionIdByTitle, [
+        "Resume / CV (PDF upload)",
+        Q.resume,
+        "Resume / CV",
+      ]) ||
+      answerText(r, questionIdByTitle, [
+        Q.resume_link,
+        ...labelForKey(fieldList, "resume", Q.resume_link),
+      ]);
+
+    const answers: Record<string, string> = {};
+    for (const f of fieldList) {
+      if (f.field_type === "file") continue;
+      const val = answerText(r, questionIdByTitle, [f.label, googleLabelForField(f)]);
+      if (val) answers[f.field_key] = val;
+    }
+
     out.push({
       external_response_id: id,
       full_name,
       email,
-      phone: answerText(r, questionIdByTitle, Q.phone),
-      city: answerText(r, questionIdByTitle, Q.city),
-      location_text:
-        answerText(r, questionIdByTitle, Q.location_text) ||
-        answerText(r, questionIdByTitle, Q.city),
+      phone: answerText(r, questionIdByTitle, labelForKey(fieldList, "phone", Q.phone)),
+      city,
+      location_text,
       experience_years: Number.isFinite(expNum) ? expNum : null,
-      current_title: answerText(r, questionIdByTitle, Q.current_title),
-      cover_note: answerText(r, questionIdByTitle, Q.cover_note),
-      resume_url:
-        answerText(r, questionIdByTitle, Q.resume_link) ||
-        answerText(r, questionIdByTitle, Q.resume),
+      current_title: answerText(
+        r,
+        questionIdByTitle,
+        labelForKey(fieldList, "current_title", Q.current_title),
+      ),
+      cover_note: answerText(
+        r,
+        questionIdByTitle,
+        labelForKey(fieldList, "cover_note", Q.cover_note),
+      ),
+      resume_url,
+      answers_json: Object.keys(answers).length
+        ? JSON.stringify(answers)
+        : null,
     });
   }
   return out;

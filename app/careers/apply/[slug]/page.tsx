@@ -141,13 +141,20 @@ export default function PublicApplyPage() {
   function renderInput(f: FormField) {
     if (f.field_type === "file") {
       return (
-        <input
-          className={styles.input}
-          type="file"
-          accept=".pdf,.doc,.docx,application/pdf"
-          required={f.required}
-          onChange={(e) => setResume(e.target.files?.[0] || null)}
-        />
+        <div className={styles.fileBox}>
+          <strong>Upload CV / Resume (PDF preferred)</strong>
+          <span>
+            {resume
+              ? `Selected: ${resume.name}`
+              : "Max 8MB · PDF, DOC, or DOCX"}
+          </span>
+          <input
+            type="file"
+            accept=".pdf,.doc,.docx,application/pdf"
+            required={f.required}
+            onChange={(e) => setResume(e.target.files?.[0] || null)}
+          />
+        </div>
       );
     }
     if (f.field_type === "paragraph") {
@@ -212,33 +219,43 @@ export default function PublicApplyPage() {
               <h2 className={styles.jobTitle}>{job.title}</h2>
               <p className={styles.meta}>
                 {job.company}
-                {job.department ? ` · ${job.department}` : ""} ·{" "}
-                {job.employment_type}
+                {job.department ? ` · ${job.department}` : ""}
               </p>
-              <p className={styles.meta}>
-                <b>Location:</b> {job.location}
-              </p>
-              <p className={styles.meta}>
-                <b>Experience:</b> {job.min_experience_years}+ years
-              </p>
+              <div className={styles.chips}>
+                <span className={styles.chip}>{job.location}</span>
+                <span className={styles.chip}>
+                  {job.min_experience_years}+ years
+                </span>
+                <span className={styles.chip}>{job.employment_type}</span>
+              </div>
               {job.description ? (
-                <div className={styles.body}>
-                  {job.description.split("\n").map((line, i) => (
-                    <p key={i}>{line || "\u00A0"}</p>
-                  ))}
-                </div>
+                <>
+                  <p className={styles.sectionLabel}>About the role</p>
+                  <div className={styles.body}>
+                    {job.description.split("\n").map((line, i) => (
+                      <p key={i}>{line || "\u00A0"}</p>
+                    ))}
+                  </div>
+                </>
               ) : null}
               {job.requirements ? (
-                <div className={styles.body}>
-                  {job.requirements.split("\n").map((line, i) => (
-                    <p key={`r-${i}`}>{line || "\u00A0"}</p>
-                  ))}
-                </div>
+                <>
+                  <p className={styles.sectionLabel}>Requirements</p>
+                  <div className={styles.body}>
+                    {job.requirements.split("\n").map((line, i) => (
+                      <p key={`r-${i}`}>{line || "\u00A0"}</p>
+                    ))}
+                  </div>
+                </>
               ) : null}
             </section>
 
             <form className={styles.formCard} onSubmit={(e) => void submit(e)}>
               <h3 className={styles.formTitle}>Application</h3>
+              <p className={styles.formHint}>
+                Fill the fields below and upload your CV. Required fields are
+                marked with *.
+              </p>
               {sortedFields.map((f) => (
                 <label key={f.field_key} className={styles.label}>
                   {f.label}

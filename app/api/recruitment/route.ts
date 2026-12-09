@@ -282,7 +282,22 @@ export async function POST(req: NextRequest) {
         );
       }
       let job = await getJobById(jobId);
-      if (job && !job.google_form_url) {
+      // Field edits must refresh LinkedIn Google Form — old form kept stale questions.
+      if (job && fields && fields.length > 0) {
+        const g = await ensureGoogleFormForJob(job, { forceRecreate: true });
+        if (g.error && !g.job.google_form_url) {
+          // Job+fields saved; surface Google error but don't fail the save.
+          const jobFields = await listJobFormFields(jobId);
+          return NextResponse.json({
+            success: true,
+            job: g.job,
+            fields: jobFields,
+            google_form_url: g.job.google_form_url || null,
+            google_form_warning: g.error,
+          });
+        }
+        job = g.job;
+      } else if (job && !job.google_form_url) {
         const g = await ensureGoogleFormForJob(job);
         job = g.job;
       }

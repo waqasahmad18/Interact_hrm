@@ -1,26 +1,32 @@
-Google Forms for Recruitment (optional LinkedIn link)
-======================================================
+Google Forms for Recruitment (LinkedIn share link)
+==================================================
 
-Primary candidate path: /careers/apply/{slug} (Post builder fields + CV upload).
-Google Form is optional when you need a docs.google.com link without an HRM host URL.
+Primary branded candidate path: /careers/apply/{slug}
+  (Post Builder fields + PDF CV upload — professional UI)
+
+Google Form: docs.google.com link for LinkedIn (no HRM/staging IP).
+  Includes PDF CV upload when Drive API works for the service account.
 
 1) Google Cloud project
    - Enable: Google Forms API, Google Drive API
    - Create Service Account → JSON key
+   - Optional (recommended for file upload ownership):
+     Domain-wide delegation + GOOGLE_RECRUITMENT_IMPERSONATE_USER=hr@yourdomain.com
 
 2) On staging server (.env.local in app dir), add ONE of:
-   GOOGLE_RECRUITMENT_CREDENTIALS_FILE=/home/hrm/secrets/google-recruitment.json
+   GOOGLE_RECRUITMENT_CREDENTIALS_FILE=/path/to/google-recruitment.json
    or
    GOOGLE_RECRUITMENT_CREDENTIALS_JSON={"type":"service_account",...}
 
 3) Restart PM2 after env change.
 
-4) HRM → Recruitment → Post builder → save job & fields.
-5) Copy careers apply link for candidates.
-6) Optional: Create Google Form → Copy Google link for LinkedIn.
-7) Share Google Form as editor with the service account email shown on the page
-   (needed for Sync responses → HRM).
-8) Sync responses → HRM imports Best match / Discarded.
+4) HRM → Recruitment → Post builder → edit fields → Save job & fields.
+   Saving fields recreates the Google Form so LinkedIn questions stay in sync.
 
-Matching: resume title+JD similarity (default ≥80%) AND location keywords → Best match.
-Resume field on Google Form is a Drive/Dropbox link (file upload parse works on careers form).
+5) Share Google Form as editor with the service account email shown on the page
+   (needed for Sync responses → HRM).
+
+6) Sync responses → HRM imports Best match / Discarded (PDF Drive links included).
+
+Note: Node on some LANs must use IPv4 for Google (HRM uses https + ipv4first).
+Matching: resume title+JD similarity (default ≥80%) AND location → Best match.

@@ -133,7 +133,7 @@ export function slugifyFieldKey(label: string): string {
 
 export function googleLabelForField(field: JobFormField): string {
   if (field.field_key === "resume" || field.field_type === "file") {
-    return SYSTEM_FIELD_LABELS.resume_link;
+    return "Resume / CV (PDF upload)";
   }
   return field.label;
 }

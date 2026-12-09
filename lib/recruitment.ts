@@ -346,12 +346,15 @@ export async function updateJobOpening(
 ): Promise<boolean> {
   const existing = await getJobById(jobId);
   if (!existing) return false;
+  // Compute version in JS — Mongo adapter cannot eval `col = col + 1`.
+  const nextVersion =
+    (Number(existing.form_fields_version) || 0) + (input.fields ? 1 : 0);
   await pool.execute(
     `UPDATE job_openings SET
       title = ?, department = ?, company = ?, location = ?, location_keywords = ?,
       employment_type = ?, min_experience_years = ?, description = ?, requirements = ?,
       status = ?, cover_image_url = ?, brand_tagline = ?, match_resume_threshold = ?,
-      form_fields_version = form_fields_version + 1
+      form_fields_version = ?
      WHERE id = ?`,
     [
       input.title ?? existing.title,
@@ -379,6 +382,7 @@ export async function updateJobOpening(
       input.match_resume_threshold !== undefined
         ? Math.min(100, Math.max(1, Number(input.match_resume_threshold) || 80))
         : Number(existing.match_resume_threshold) || 80,
+      nextVersion || Number(existing.form_fields_version) || 0,
       jobId,
     ],
   );
@@ -643,7 +647,8 @@ export async function syncGoogleFormApplications(
     const { listGoogleFormResponses } = await import(
       "@/lib/google-recruitment-forms"
     );
-    const rows = await listGoogleFormResponses(job.google_form_id);
+    const fields = await ensureJobFormFields(job.id);
+    const rows = await listGoogleFormResponses(job.google_form_id, fields);
     let imported = 0;
     let skipped = 0;
     for (const r of rows) {
@@ -676,8 +681,9 @@ export async function syncGoogleFormApplications(
         experience_years: r.experience_years,
         current_title: r.current_title || null,
         cover_note: r.cover_note || null,
+        answers_json: r.answers_json || null,
         resume_url: r.resume_url || null,
-        resume_file_name: r.resume_url ? "Resume link" : null,
+        resume_file_name: r.resume_url ? "Resume (Google Form)" : null,
         resume_path: r.resume_url || null,
         external_response_id: r.external_response_id,
         match_status: match.match_status,

@@ -525,7 +525,19 @@ export default function RecruitmentPage() {
         toastError(data.error || "Save failed");
         return;
       }
-      toastSuccess(asNew || !builder.job_id ? "Job created" : "Job saved");
+      if (data.google_form_warning) {
+        toastError(
+          `Job saved, but Google Form refresh failed: ${data.google_form_warning}`,
+        );
+      } else {
+        toastSuccess(
+          asNew || !builder.job_id
+            ? "Job created"
+            : data.google_form_url
+              ? "Job & Google Form updated (LinkedIn link refreshed)"
+              : "Job saved",
+        );
+      }
       await load();
       if (data.job?.id) {
         setSelectedJobId(data.job.id);
@@ -626,7 +638,9 @@ export default function RecruitmentPage() {
 
               <p className={styles.muted} style={{ marginTop: 10 }}>
                 <b>Share with candidates / LinkedIn</b> — Google Form link only
-                (docs.google.com). Staging/HRM URL nahi jayegi.
+                (docs.google.com, PDF CV upload). Post Builder save pe form
+                questions auto-refresh hote hain. Staging URL LinkedIn pe mat
+                lagao.
               </p>
               <div className={styles.applyBox}>
                 <input
