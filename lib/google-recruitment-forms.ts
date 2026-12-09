@@ -2,10 +2,17 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import type { JobOpening } from "@/lib/recruitment";
+import {
+  defaultFieldsForNewJob,
+  googleLabelForField,
+  SYSTEM_FIELD_LABELS,
+  type JobFormField,
+} from "@/lib/recruitment-fields";
 
 export type GoogleCredsStatus = {
   configured: boolean;
   error?: string;
+  clientEmail?: string;
 };
 
 type ServiceAccount = {
@@ -51,7 +58,7 @@ export function googleRecruitmentCredsStatus(): GoogleCredsStatus {
         "Google credentials missing. Set GOOGLE_RECRUITMENT_CREDENTIALS_JSON or GOOGLE_RECRUITMENT_CREDENTIALS_FILE (service account with Forms API).",
     };
   }
-  return { configured: true };
+  return { configured: true, clientEmail: sa.client_email };
 }
 
 function b64url(input: Buffer | string) {
@@ -67,21 +74,24 @@ async function getAccessToken(): Promise<string> {
   if (!sa) {
     throw new Error(googleRecruitmentCredsStatus().error || "Google not configured");
   }
+  const subject = String(process.env.GOOGLE_RECRUITMENT_IMPERSONATE_USER || "")
+    .trim()
+    .toLowerCase();
   const now = Math.floor(Date.now() / 1000);
   const header = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-  const claim = b64url(
-    JSON.stringify({
-      iss: sa.client_email,
-      scope: [
-        "https://www.googleapis.com/auth/forms.body",
-        "https://www.googleapis.com/auth/forms.responses.readonly",
-        "https://www.googleapis.com/auth/drive.file",
-      ].join(" "),
-      aud: sa.token_uri || "https://oauth2.googleapis.com/token",
-      iat: now,
-      exp: now + 3600,
-    }),
-  );
+  const claimBody: Record<string, string | number> = {
+    iss: sa.client_email,
+    scope: [
+      "https://www.googleapis.com/auth/forms.body",
+      "https://www.googleapis.com/auth/forms.responses.readonly",
+      "https://www.googleapis.com/auth/drive.file",
+    ].join(" "),
+    aud: sa.token_uri || "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600,
+  };
+  if (subject) claimBody.sub = subject;
+  const claim = b64url(JSON.stringify(claimBody));
   const unsigned = `${header}.${claim}`;
   const sig = crypto
     .createSign("RSA-SHA256")
@@ -128,20 +138,11 @@ async function googleFetch<T>(
   return data;
 }
 
-const Q = {
-  fullName: "Full name",
-  email: "Email",
-  phone: "Phone",
-  city: "City",
-  location: "Current area / address (for location match)",
-  experience: "Years of experience",
-  title: "Current / last job title",
-  cover: "Cover note / why you are a fit",
-  resume: "Resume link (Google Drive / Dropbox PDF link)",
-} as const;
-
-/** Create a public Google Form for a job. Returns docs.google.com URL — no HRM URL. */
-export async function createGoogleFormForJob(job: JobOpening): Promise<{
+/** Create a public Google Form for a job from builder fields. */
+export async function createGoogleFormForJob(
+  job: JobOpening,
+  fields?: JobFormField[],
+): Promise<{
   formId: string;
   formUrl: string;
   editUrl: string;
@@ -162,6 +163,7 @@ export async function createGoogleFormForJob(job: JobOpening): Promise<{
   if (!formId) throw new Error("Google Forms create returned no formId");
 
   const description = [
+    job.brand_tagline || "",
     `Location: ${job.location}`,
     `Experience: ${job.min_experience_years}+ years`,
     job.employment_type ? `Type: ${job.employment_type}` : "",
@@ -180,6 +182,9 @@ export async function createGoogleFormForJob(job: JobOpening): Promise<{
     },
   });
 
+  const fieldList =
+    fields && fields.length > 0 ? fields : defaultFieldsForNewJob();
+
   await googleFetch(`https://forms.googleapis.com/v1/forms/${formId}:batchUpdate`, {
     method: "POST",
     token,
@@ -191,25 +196,19 @@ export async function createGoogleFormForJob(job: JobOpening): Promise<{
             updateMask: "description",
           },
         },
-        ...[
-          [Q.fullName, true, false],
-          [Q.email, true, false],
-          [Q.phone, false, false],
-          [Q.city, true, false],
-          [Q.location, true, false],
-          [Q.experience, true, false],
-          [Q.title, false, false],
-          [Q.cover, false, true],
-          [Q.resume, true, false],
-        ].map(([qTitle, required, paragraph], index) => ({
-          createItem: {
-            item: {
-              title: qTitle,
-              questionItem: textQ(Boolean(required), Boolean(paragraph)),
+        ...fieldList.map((f, index) => {
+          const qTitle = googleLabelForField(f);
+          const paragraph = f.field_type === "paragraph";
+          return {
+            createItem: {
+              item: {
+                title: qTitle,
+                questionItem: textQ(Boolean(f.required), paragraph),
+              },
+              location: { index },
             },
-            location: { index },
-          },
-        })),
+          };
+        }),
       ],
     }),
   });
@@ -293,18 +292,19 @@ export async function listGoogleFormResponses(
   const listed = await googleFetch<{
     responses?: Array<{
       responseId?: string;
-      answers?: ParsedGoogleResponse extends never ? never : any;
+      answers?: any;
     }>;
   }>(`https://forms.googleapis.com/v1/forms/${formId}/responses`, { token });
 
+  const Q = SYSTEM_FIELD_LABELS;
   const out: ParsedGoogleResponse[] = [];
   for (const r of listed.responses || []) {
     const id = String(r.responseId || "").trim();
     if (!id) continue;
-    const full_name = answerText(r, questionIdByTitle, Q.fullName);
+    const full_name = answerText(r, questionIdByTitle, Q.full_name);
     const email = answerText(r, questionIdByTitle, Q.email);
     if (!full_name || !email) continue;
-    const expRaw = answerText(r, questionIdByTitle, Q.experience);
+    const expRaw = answerText(r, questionIdByTitle, Q.experience_years);
     const expNum = Number(String(expRaw).replace(/[^\d.]/g, ""));
     out.push({
       external_response_id: id,
@@ -313,12 +313,14 @@ export async function listGoogleFormResponses(
       phone: answerText(r, questionIdByTitle, Q.phone),
       city: answerText(r, questionIdByTitle, Q.city),
       location_text:
-        answerText(r, questionIdByTitle, Q.location) ||
+        answerText(r, questionIdByTitle, Q.location_text) ||
         answerText(r, questionIdByTitle, Q.city),
       experience_years: Number.isFinite(expNum) ? expNum : null,
-      current_title: answerText(r, questionIdByTitle, Q.title),
-      cover_note: answerText(r, questionIdByTitle, Q.cover),
-      resume_url: answerText(r, questionIdByTitle, Q.resume),
+      current_title: answerText(r, questionIdByTitle, Q.current_title),
+      cover_note: answerText(r, questionIdByTitle, Q.cover_note),
+      resume_url:
+        answerText(r, questionIdByTitle, Q.resume_link) ||
+        answerText(r, questionIdByTitle, Q.resume),
     });
   }
   return out;

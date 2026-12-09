@@ -4,9 +4,11 @@ import fs from "fs/promises";
 import { v4 as uuidv4 } from "uuid";
 import {
   createApplication,
+  ensureJobFormFields,
   getJobBySlug,
   scoreApplicationMatch,
 } from "@/lib/recruitment";
+import { extractTextFromResumeFile } from "@/lib/resume-match";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +32,7 @@ export async function GET(req: NextRequest) {
         { status: 404 },
       );
     }
+    const fields = await ensureJobFormFields(job.id);
     return NextResponse.json({
       success: true,
       job: {
@@ -43,7 +46,18 @@ export async function GET(req: NextRequest) {
         min_experience_years: job.min_experience_years,
         description: job.description,
         requirements: job.requirements,
+        cover_image_url: job.cover_image_url || null,
+        brand_tagline: job.brand_tagline || null,
+        apply_token: job.apply_token,
       },
+      fields: fields.map((f) => ({
+        field_key: f.field_key,
+        label: f.label,
+        field_type: f.field_type,
+        required: f.required,
+        sort_order: f.sort_order,
+        is_system: f.is_system,
+      })),
     });
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : "Failed to load job";
@@ -55,31 +69,9 @@ export async function POST(req: NextRequest) {
   try {
     const form = await req.formData();
     const slug = String(form.get("slug") || "").trim();
-    const fullName = String(form.get("full_name") || "").trim();
-    const email = String(form.get("email") || "").trim();
-    const phone = String(form.get("phone") || "").trim();
-    const city = String(form.get("city") || "").trim();
-    const locationText = String(form.get("location_text") || city || "").trim();
-    const currentTitle = String(form.get("current_title") || "").trim();
-    const coverNote = String(form.get("cover_note") || "").trim();
-    const expRaw = String(form.get("experience_years") || "").trim();
-    const experienceYears = expRaw === "" ? null : Number(expRaw);
-
-    if (!slug || !fullName || !email) {
+    if (!slug) {
       return NextResponse.json(
-        { success: false, error: "Name, email, and job are required" },
-        { status: 400 },
-      );
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return NextResponse.json(
-        { success: false, error: "Valid email required" },
-        { status: 400 },
-      );
-    }
-    if (!locationText) {
-      return NextResponse.json(
-        { success: false, error: "City / location is required for matching" },
+        { success: false, error: "Job is required" },
         { status: 400 },
       );
     }
@@ -92,10 +84,63 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const fields = await ensureJobFormFields(job.id);
+    const answers: Record<string, string> = {};
+    for (const f of fields) {
+      if (f.field_type === "file") continue;
+      answers[f.field_key] = String(form.get(f.field_key) || "").trim();
+    }
+
+    const fullName =
+      answers.full_name || String(form.get("full_name") || "").trim();
+    const email = answers.email || String(form.get("email") || "").trim();
+    const phone = answers.phone || String(form.get("phone") || "").trim();
+    const city = answers.city || String(form.get("city") || "").trim();
+    const locationText =
+      answers.location_text ||
+      String(form.get("location_text") || "").trim() ||
+      city;
+    const currentTitle =
+      answers.current_title ||
+      String(form.get("current_title") || "").trim();
+    const coverNote =
+      answers.cover_note || String(form.get("cover_note") || "").trim();
+    const expRaw =
+      answers.experience_years ||
+      String(form.get("experience_years") || "").trim();
+    const experienceYears = expRaw === "" ? null : Number(expRaw);
+
+    for (const f of fields) {
+      if (!f.required || f.field_type === "file") continue;
+      if (!answers[f.field_key]) {
+        return NextResponse.json(
+          { success: false, error: `${f.label} is required` },
+          { status: 400 },
+        );
+      }
+    }
+
+    if (!fullName || !email) {
+      return NextResponse.json(
+        { success: false, error: "Name and email are required" },
+        { status: 400 },
+      );
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return NextResponse.json(
+        { success: false, error: "Valid email required" },
+        { status: 400 },
+      );
+    }
+
+    const resumeField = fields.find(
+      (f) => f.field_key === "resume" || f.field_type === "file",
+    );
     let resume_file_name: string | null = null;
     let resume_path: string | null = null;
     let resume_size: number | null = null;
-    const resume = form.get("resume");
+    let resumeAbs: string | null = null;
+    const resume = form.get("resume") || (resumeField ? form.get(resumeField.field_key) : null);
     if (resume && resume instanceof File && resume.size > 0) {
       if (resume.size > MAX_RESUME_BYTES) {
         return NextResponse.json(
@@ -118,11 +163,21 @@ export async function POST(req: NextRequest) {
       resume_file_name = resume.name || uniqueName;
       resume_path = `/uploads/recruitment/${uniqueName}`;
       resume_size = resume.size;
-    } else {
+      resumeAbs = filePath;
+    } else if (resumeField?.required) {
       return NextResponse.json(
-        { success: false, error: "Resume PDF is required" },
+        { success: false, error: "Resume / CV is required" },
         { status: 400 },
       );
+    }
+
+    let resumeText = "";
+    if (resumeAbs) {
+      try {
+        resumeText = await extractTextFromResumeFile(resumeAbs);
+      } catch {
+        resumeText = "";
+      }
     }
 
     const match = scoreApplicationMatch({
@@ -135,6 +190,13 @@ export async function POST(req: NextRequest) {
       jobLocation: job.location,
       locationKeywords: job.location_keywords,
       minExperienceYears: Number(job.min_experience_years) || 0,
+      jobTitle: job.title,
+      jobDescription: job.description,
+      jobRequirements: job.requirements,
+      resumeText,
+      candidateTitle: currentTitle,
+      coverNote,
+      resumeThreshold: Number(job.match_resume_threshold) || 80,
     });
 
     const ip =
@@ -142,24 +204,36 @@ export async function POST(req: NextRequest) {
       req.headers.get("x-real-ip") ||
       null;
 
+    const customAnswers: Record<string, string> = {};
+    for (const f of fields) {
+      if (f.is_system || f.field_type === "file") continue;
+      if (answers[f.field_key]) customAnswers[f.field_key] = answers[f.field_key];
+    }
+
     const id = await createApplication({
       job_id: job.id,
       full_name: fullName,
       email,
       phone: phone || null,
       city: city || null,
-      location_text: locationText,
+      location_text: locationText || null,
       experience_years:
         experienceYears != null && Number.isFinite(experienceYears)
           ? experienceYears
           : null,
       current_title: currentTitle || null,
       cover_note: coverNote || null,
+      answers_json:
+        Object.keys(customAnswers).length > 0
+          ? JSON.stringify(customAnswers)
+          : null,
       resume_file_name,
       resume_path,
       resume_size,
       match_status: match.match_status,
       match_score: match.match_score,
+      resume_match_score: match.resume_match_score,
+      resume_title_snippet: match.resume_title_snippet,
       match_notes: match.match_notes,
       source: "public_apply",
       ip_address: ip,
@@ -169,6 +243,7 @@ export async function POST(req: NextRequest) {
       success: true,
       id,
       match_status: match.match_status,
+      resume_match_score: match.resume_match_score,
       message:
         match.match_status === "best_match"
           ? "Application received. Our team will review matching profiles."

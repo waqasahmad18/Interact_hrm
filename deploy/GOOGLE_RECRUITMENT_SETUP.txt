@@ -1,9 +1,8 @@
-Google Forms for Recruitment (no HRM URL on LinkedIn)
+Google Forms for Recruitment (optional LinkedIn link)
 ======================================================
 
-Goal: each job gets a docs.google.com / forms.gle apply link.
-Candidates never see 192.168.10.6 or hrm.ig.com apply URLs.
-HRM pulls responses with "Sync responses → HRM".
+Primary candidate path: /careers/apply/{slug} (Post builder fields + CV upload).
+Google Form is optional when you need a docs.google.com link without an HRM host URL.
 
 1) Google Cloud project
    - Enable: Google Forms API, Google Drive API
@@ -16,8 +15,12 @@ HRM pulls responses with "Sync responses → HRM".
 
 3) Restart PM2 after env change.
 
-4) In HRM → Recruitment → Create Google Form → Copy Google link → paste on LinkedIn.
-5) Click Sync responses → HRM to import Best match / Discarded.
+4) HRM → Recruitment → Post builder → save job & fields.
+5) Copy careers apply link for candidates.
+6) Optional: Create Google Form → Copy Google link for LinkedIn.
+7) Share Google Form as editor with the service account email shown on the page
+   (needed for Sync responses → HRM).
+8) Sync responses → HRM imports Best match / Discarded.
 
-Resume field on the Google Form is a Drive/Dropbox link (service accounts
-cannot reliably host public file-upload folders without Shared Drive).
+Matching: resume title+JD similarity (default ≥80%) AND location keywords → Best match.
+Resume field on Google Form is a Drive/Dropbox link (file upload parse works on careers form).

@@ -1,14 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAdminLoginId } from "@/lib/admin-settings";
 import { googleRecruitmentCredsStatus } from "@/lib/google-recruitment-forms";
+import { FIELD_PRESETS, type JobFormField } from "@/lib/recruitment-fields";
 import {
+  createJobOpening,
   ensureGoogleFormForJob,
+  ensureJobFormFields,
   ensureNetworkAdminJob,
   getJobById,
   listApplications,
+  listJobFormFields,
   listJobOpenings,
   syncGoogleFormApplications,
+  uniqueJobSlug,
   updateApplicationMatchStatus,
+  updateJobOpening,
   viewerRecruitmentAccess,
 } from "@/lib/recruitment";
 
@@ -40,6 +46,21 @@ function isAdminPortalRequest(
   return Boolean(loginId && isAdminLoginId(loginId));
 }
 
+function parseFields(raw: unknown): JobFormField[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw
+    .map((f: any, i: number) => ({
+      field_key: String(f.field_key || "").trim(),
+      label: String(f.label || "").trim(),
+      field_type: String(f.field_type || "short_text").trim() as JobFormField["field_type"],
+      required: Boolean(f.required),
+      sort_order: Number(f.sort_order) || i,
+      is_system: Boolean(f.is_system),
+      options_json: f.options_json ? String(f.options_json) : null,
+    }))
+    .filter((f) => f.field_key && f.label);
+}
+
 export async function GET(req: NextRequest) {
   try {
     const viewerId = viewerIdFrom(req);
@@ -53,7 +74,6 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // Ensure Phase-1 seed job exists for Interact Global.
     await ensureNetworkAdminJob();
 
     const { searchParams } = req.nextUrl;
@@ -63,6 +83,36 @@ export async function GET(req: NextRequest) {
     const q = String(searchParams.get("q") || "").trim();
 
     const jobs = await listJobOpenings();
+    const google = googleRecruitmentCredsStatus();
+
+    if (view === "presets") {
+      return NextResponse.json({
+        success: true,
+        presets: FIELD_PRESETS,
+        canManage: access.canManage,
+      });
+    }
+
+    if (view === "job" && jobId) {
+      const job = await getJobById(jobId);
+      if (!job) {
+        return NextResponse.json(
+          { success: false, error: "Job not found" },
+          { status: 404 },
+        );
+      }
+      const fields = await ensureJobFormFields(job.id);
+      return NextResponse.json({
+        success: true,
+        job,
+        fields,
+        presets: FIELD_PRESETS,
+        canManage: access.canManage,
+        googleConfigured: google.configured,
+        googleServiceEmail: google.clientEmail || null,
+      });
+    }
+
     if (view === "jobs") {
       return NextResponse.json({
         success: true,
@@ -87,15 +137,22 @@ export async function GET(req: NextRequest) {
         .length,
     };
 
-    const google = googleRecruitmentCredsStatus();
+    let fields: JobFormField[] = [];
+    if (jobId) {
+      fields = await listJobFormFields(jobId);
+    }
+
     return NextResponse.json({
       success: true,
       jobs,
       applications,
       summary,
+      fields,
+      presets: FIELD_PRESETS,
       canManage: access.canManage,
       googleConfigured: google.configured,
       googleError: google.configured ? null : google.error || null,
+      googleServiceEmail: google.clientEmail || null,
     });
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : "Failed to load recruitment";
@@ -118,6 +175,106 @@ export async function POST(req: NextRequest) {
     }
 
     const action = String(body.action || "").trim();
+
+    if (action === "create_job") {
+      const title = String(body.title || "").trim();
+      const location = String(body.location || "").trim();
+      if (!title || !location) {
+        return NextResponse.json(
+          { success: false, error: "title and location required" },
+          { status: 400 },
+        );
+      }
+      const slug =
+        String(body.slug || "").trim() || (await uniqueJobSlug(title));
+      const fields = parseFields(body.fields);
+      const id = await createJobOpening({
+        slug,
+        title,
+        department: String(body.department || "").trim() || null,
+        company: String(body.company || "Interact Global").trim(),
+        location,
+        location_keywords:
+          String(body.location_keywords || "").trim() || null,
+        employment_type: String(body.employment_type || "Full-time").trim(),
+        min_experience_years: Number(body.min_experience_years) || 0,
+        description: String(body.description || "").trim() || null,
+        requirements: String(body.requirements || "").trim() || null,
+        status: String(body.status || "open").trim() || "open",
+        cover_image_url: String(body.cover_image_url || "").trim() || null,
+        brand_tagline: String(body.brand_tagline || "").trim() || null,
+        match_resume_threshold: Number(body.match_resume_threshold) || 80,
+        created_by_employee_id: /^\d+$/.test(viewerId) ? Number(viewerId) : null,
+        fields,
+      });
+      const job = await getJobById(id);
+      const jobFields = await listJobFormFields(id);
+      return NextResponse.json({ success: true, job, fields: jobFields });
+    }
+
+    if (action === "update_job") {
+      const jobId = Number(body.job_id || 0);
+      if (!jobId) {
+        return NextResponse.json(
+          { success: false, error: "job_id required" },
+          { status: 400 },
+        );
+      }
+      const fields = parseFields(body.fields);
+      const ok = await updateJobOpening(jobId, {
+        title: body.title != null ? String(body.title) : undefined,
+        department:
+          body.department !== undefined
+            ? String(body.department || "").trim() || null
+            : undefined,
+        company: body.company != null ? String(body.company) : undefined,
+        location: body.location != null ? String(body.location) : undefined,
+        location_keywords:
+          body.location_keywords !== undefined
+            ? String(body.location_keywords || "").trim() || null
+            : undefined,
+        employment_type:
+          body.employment_type != null
+            ? String(body.employment_type)
+            : undefined,
+        min_experience_years:
+          body.min_experience_years != null
+            ? Number(body.min_experience_years)
+            : undefined,
+        description:
+          body.description !== undefined
+            ? String(body.description || "").trim() || null
+            : undefined,
+        requirements:
+          body.requirements !== undefined
+            ? String(body.requirements || "").trim() || null
+            : undefined,
+        status: body.status != null ? String(body.status) : undefined,
+        cover_image_url:
+          body.cover_image_url !== undefined
+            ? String(body.cover_image_url || "").trim() || null
+            : undefined,
+        brand_tagline:
+          body.brand_tagline !== undefined
+            ? String(body.brand_tagline || "").trim() || null
+            : undefined,
+        match_resume_threshold:
+          body.match_resume_threshold != null
+            ? Number(body.match_resume_threshold)
+            : undefined,
+        fields,
+      });
+      if (!ok) {
+        return NextResponse.json(
+          { success: false, error: "Job not found" },
+          { status: 404 },
+        );
+      }
+      const job = await getJobById(jobId);
+      const jobFields = await listJobFormFields(jobId);
+      return NextResponse.json({ success: true, job, fields: jobFields });
+    }
+
     const jobId = Number(body.job_id || 0);
     if (!jobId) {
       return NextResponse.json(
@@ -134,7 +291,10 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "create_google_form") {
-      const result = await ensureGoogleFormForJob(job);
+      const force = Boolean(body.force);
+      const result = await ensureGoogleFormForJob(job, {
+        forceRecreate: force,
+      });
       if (result.error && !result.job.google_form_url) {
         return NextResponse.json(
           { success: false, error: result.error },
@@ -146,6 +306,8 @@ export async function POST(req: NextRequest) {
         created: result.created,
         job: result.job,
         google_form_url: result.job.google_form_url,
+        google_form_edit_url: result.job.google_form_edit_url,
+        googleServiceEmail: googleRecruitmentCredsStatus().clientEmail || null,
       });
     }
 
@@ -204,7 +366,10 @@ export async function PATCH(req: NextRequest) {
     const matchStatus = String(body.match_status || "").trim();
     if (!id || !["best_match", "discarded"].includes(matchStatus)) {
       return NextResponse.json(
-        { success: false, error: "id and match_status (best_match|discarded) required" },
+        {
+          success: false,
+          error: "id and match_status (best_match|discarded) required",
+        },
         { status: 400 },
       );
     }

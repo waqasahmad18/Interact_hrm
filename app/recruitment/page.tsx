@@ -11,19 +11,37 @@ type JobRow = {
   slug: string;
   title: string;
   company: string;
+  department?: string | null;
   location: string;
+  location_keywords?: string | null;
+  employment_type?: string;
   min_experience_years: number;
   status: string;
   description?: string | null;
   requirements?: string | null;
+  apply_token?: string;
   google_form_id?: string | null;
   google_form_url?: string | null;
   google_form_edit_url?: string | null;
   google_last_sync_at?: string | null;
+  cover_image_url?: string | null;
+  brand_tagline?: string | null;
+  match_resume_threshold?: number | null;
   applications_total?: number;
   applications_best?: number;
   applications_discarded?: number;
 };
+
+type FieldRow = {
+  field_key: string;
+  label: string;
+  field_type: string;
+  required: boolean;
+  sort_order: number;
+  is_system: boolean;
+};
+
+type Preset = FieldRow & { google_label?: string };
 
 type AppRow = {
   id: number;
@@ -40,12 +58,14 @@ type AppRow = {
   resume_file_name?: string | null;
   match_status: string;
   match_score: number;
+  resume_match_score?: number | null;
+  resume_title_snippet?: string | null;
   match_notes?: string | null;
   created_at?: string;
   job_title?: string;
 };
 
-type TabId = "best_match" | "discarded" | "all" | "job";
+type TabId = "best_match" | "discarded" | "all" | "job" | "builder";
 
 function viewerHeaders(): HeadersInit {
   if (typeof window === "undefined") return {};
@@ -67,6 +87,25 @@ function viewerId(): string {
   return /^\d+$/.test(id) ? id : "";
 }
 
+function emptyBuilder() {
+  return {
+    job_id: 0,
+    title: "",
+    company: "Interact Global",
+    department: "",
+    location: "",
+    location_keywords: "",
+    employment_type: "Full-time",
+    min_experience_years: 3,
+    description: "",
+    requirements: "",
+    status: "open",
+    cover_image_url: "",
+    brand_tagline: "",
+    match_resume_threshold: 80,
+  };
+}
+
 export default function RecruitmentPage() {
   const [tab, setTab] = useState<TabId>("best_match");
   const [loading, setLoading] = useState(true);
@@ -74,6 +113,8 @@ export default function RecruitmentPage() {
   const [canManage, setCanManage] = useState(false);
   const [jobs, setJobs] = useState<JobRow[]>([]);
   const [applications, setApplications] = useState<AppRow[]>([]);
+  const [presets, setPresets] = useState<Preset[]>([]);
+  const [fields, setFields] = useState<FieldRow[]>([]);
   const [summary, setSummary] = useState({
     jobs_open: 0,
     applications: 0,
@@ -84,14 +125,29 @@ export default function RecruitmentPage() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [googleConfigured, setGoogleConfigured] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
-  const [formBusy, setFormBusy] = useState(false);
-
-  const primaryJob = useMemo(
-    () => jobs.find((j) => j.slug === "it-network-administrator") || jobs[0],
-    [jobs],
+  const [googleServiceEmail, setGoogleServiceEmail] = useState<string | null>(
+    null,
   );
+  const [formBusy, setFormBusy] = useState(false);
+  const [builder, setBuilder] = useState(emptyBuilder());
+  const [customLabel, setCustomLabel] = useState("");
+  const [customType, setCustomType] = useState("short_text");
+  const [selectedJobId, setSelectedJobId] = useState<number>(0);
+
+  const primaryJob = useMemo(() => {
+    if (selectedJobId) {
+      return jobs.find((j) => j.id === selectedJobId) || jobs[0];
+    }
+    return jobs.find((j) => j.slug === "it-network-administrator") || jobs[0];
+  }, [jobs, selectedJobId]);
 
   const googleApplyUrl = primaryJob?.google_form_url || "";
+  const careersUrl =
+    typeof window !== "undefined" && primaryJob
+      ? `${window.location.origin}/careers/apply/${primaryJob.slug}`
+      : primaryJob
+        ? `/careers/apply/${primaryJob.slug}`
+        : "";
 
   const load = useCallback(async () => {
     setError("");
@@ -114,8 +170,12 @@ export default function RecruitmentPage() {
       setCanManage(Boolean(data.canManage));
       setGoogleConfigured(Boolean(data.googleConfigured));
       setGoogleError(data.googleError ? String(data.googleError) : null);
+      setGoogleServiceEmail(
+        data.googleServiceEmail ? String(data.googleServiceEmail) : null,
+      );
       setJobs(Array.isArray(data.jobs) ? data.jobs : []);
       setApplications(Array.isArray(data.applications) ? data.applications : []);
+      setPresets(Array.isArray(data.presets) ? data.presets : []);
       setSummary({
         jobs_open: data.summary?.jobs_open || 0,
         applications: data.summary?.applications || 0,
@@ -129,9 +189,55 @@ export default function RecruitmentPage() {
     }
   }, [q]);
 
+  const loadJobBuilder = useCallback(async (jobId: number) => {
+    if (!jobId) return;
+    try {
+      const params = new URLSearchParams({
+        view: "job",
+        job_id: String(jobId),
+      });
+      const vid = viewerId();
+      if (vid) params.set("viewerId", vid);
+      const res = await fetch(`/api/recruitment?${params}`, {
+        cache: "no-store",
+        headers: viewerHeaders(),
+      });
+      const data = await res.json();
+      if (!data.success || !data.job) return;
+      const j = data.job as JobRow;
+      setBuilder({
+        job_id: j.id,
+        title: j.title || "",
+        company: j.company || "Interact Global",
+        department: j.department || "",
+        location: j.location || "",
+        location_keywords: j.location_keywords || "",
+        employment_type: j.employment_type || "Full-time",
+        min_experience_years: Number(j.min_experience_years) || 0,
+        description: j.description || "",
+        requirements: j.requirements || "",
+        status: j.status || "open",
+        cover_image_url: j.cover_image_url || "",
+        brand_tagline: j.brand_tagline || "",
+        match_resume_threshold: Number(j.match_resume_threshold) || 80,
+      });
+      setFields(Array.isArray(data.fields) ? data.fields : []);
+      if (Array.isArray(data.presets)) setPresets(data.presets);
+      setSelectedJobId(j.id);
+    } catch {
+      toastError("Could not load job for builder");
+    }
+  }, []);
+
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (tab === "builder" && primaryJob?.id && builder.job_id !== primaryJob.id) {
+      void loadJobBuilder(primaryJob.id);
+    }
+  }, [tab, primaryJob?.id, builder.job_id, loadJobBuilder]);
 
   const filtered = useMemo(() => {
     if (tab === "best_match") {
@@ -172,20 +278,20 @@ export default function RecruitmentPage() {
     }
   }
 
-  async function copyGoogleLink() {
-    if (!googleApplyUrl) {
-      toastError("Google Form URL not ready yet");
+  async function copyText(text: string, okMsg: string) {
+    if (!text) {
+      toastError("Nothing to copy");
       return;
     }
     try {
-      await navigator.clipboard.writeText(googleApplyUrl);
-      toastSuccess("Google Form link copied");
+      await navigator.clipboard.writeText(text);
+      toastSuccess(okMsg);
     } catch {
       toastError("Copy failed — select the link manually");
     }
   }
 
-  async function createGoogleForm() {
+  async function createGoogleForm(force = false) {
     if (!primaryJob || formBusy) return;
     setFormBusy(true);
     try {
@@ -198,6 +304,7 @@ export default function RecruitmentPage() {
         body: JSON.stringify({
           action: "create_google_form",
           job_id: primaryJob.id,
+          force,
           viewerId: viewerId() || undefined,
         }),
       });
@@ -206,7 +313,7 @@ export default function RecruitmentPage() {
         toastError(data.error || "Google Form create failed");
         return;
       }
-        toastSuccess(
+      toastSuccess(
         data.created ? "Google Form created" : "Google Form already linked",
       );
       await load();
@@ -249,6 +356,124 @@ export default function RecruitmentPage() {
     }
   }
 
+  function addPreset(p: Preset) {
+    if (fields.some((f) => f.field_key === p.field_key)) {
+      toastError("Field already added");
+      return;
+    }
+    setFields((prev) => [
+      ...prev,
+      {
+        field_key: p.field_key,
+        label: p.label,
+        field_type: p.field_type,
+        required: p.required,
+        sort_order: prev.length,
+        is_system: p.is_system,
+      },
+    ]);
+  }
+
+  function addCustomField() {
+    const label = customLabel.trim();
+    if (!label) {
+      toastError("Custom field label required");
+      return;
+    }
+    const key = `custom_${label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_|_$/g, "")
+      .slice(0, 40)}_${Date.now().toString(36).slice(-4)}`;
+    setFields((prev) => [
+      ...prev,
+      {
+        field_key: key,
+        label,
+        field_type: customType,
+        required: false,
+        sort_order: prev.length,
+        is_system: false,
+      },
+    ]);
+    setCustomLabel("");
+  }
+
+  function moveField(index: number, dir: -1 | 1) {
+    setFields((prev) => {
+      const next = [...prev];
+      const j = index + dir;
+      if (j < 0 || j >= next.length) return prev;
+      const t = next[index];
+      next[index] = next[j];
+      next[j] = t;
+      return next.map((f, i) => ({ ...f, sort_order: i }));
+    });
+  }
+
+  async function saveBuilder(asNew: boolean) {
+    if (!canManage || formBusy) return;
+    if (!builder.title.trim() || !builder.location.trim()) {
+      toastError("Title and location are required");
+      return;
+    }
+    if (fields.length === 0) {
+      toastError("Add at least one form field");
+      return;
+    }
+    setFormBusy(true);
+    try {
+      const action = asNew || !builder.job_id ? "create_job" : "update_job";
+      const res = await fetch("/api/recruitment", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...viewerHeaders(),
+        },
+        body: JSON.stringify({
+          action,
+          ...builder,
+          job_id: builder.job_id || undefined,
+          fields,
+          viewerId: viewerId() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        toastError(data.error || "Save failed");
+        return;
+      }
+      toastSuccess(asNew || !builder.job_id ? "Job created" : "Job saved");
+      await load();
+      if (data.job?.id) {
+        setSelectedJobId(data.job.id);
+        await loadJobBuilder(data.job.id);
+      }
+    } catch {
+      toastError("Save failed");
+    } finally {
+      setFormBusy(false);
+    }
+  }
+
+  function startNewJob() {
+    setBuilder(emptyBuilder());
+    setFields(
+      presets.length
+        ? presets.map((p, i) => ({
+            field_key: p.field_key,
+            label: p.label,
+            field_type: p.field_type,
+            required: p.required,
+            sort_order: i,
+            is_system: p.is_system,
+          }))
+        : [],
+    );
+    setSelectedJobId(0);
+    setTab("builder");
+  }
+
   return (
     <OptionalAdminShell>
       <div className={styles.page}>
@@ -257,7 +482,8 @@ export default function RecruitmentPage() {
             <p className={styles.eyebrow}>People · Hiring</p>
             <h1 className={styles.title}>Recruitment</h1>
             <p className={styles.subtitle}>
-              Job openings and candidate inbox — Best match vs Discarded.
+              Post builder, professional apply form, and Best match inbox
+              (resume ≥80% + location).
             </p>
           </div>
         </header>
@@ -284,16 +510,57 @@ export default function RecruitmentPage() {
 
           {error ? <p className={styles.error}>{error}</p> : null}
 
-          {primaryJob ? (
+          {primaryJob && tab !== "builder" ? (
             <div className={styles.card}>
-              <h2 className={styles.cardTitle}>{primaryJob.title}</h2>
-              <p className={styles.muted}>
-                {primaryJob.company} · {primaryJob.location} ·{" "}
-                {primaryJob.min_experience_years}+ years · {primaryJob.status}
-              </p>
+              <div className={styles.cardHead}>
+                <div>
+                  <h2 className={styles.cardTitle}>{primaryJob.title}</h2>
+                  <p className={styles.muted}>
+                    {primaryJob.company} · {primaryJob.location} ·{" "}
+                    {primaryJob.min_experience_years}+ years ·{" "}
+                    {primaryJob.status}
+                  </p>
+                </div>
+                {canManage ? (
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnPrimary}`}
+                    onClick={() => startNewJob()}
+                  >
+                    New job post
+                  </button>
+                ) : null}
+              </div>
 
               <p className={styles.muted} style={{ marginTop: 10 }}>
-                <b>Google Form apply link</b>
+                <b>Careers apply link</b> (candidates fill this form)
+              </p>
+              <div className={styles.applyBox}>
+                <input
+                  className={styles.applyInput}
+                  readOnly
+                  value={careersUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.btnPrimary}`}
+                  onClick={() => void copyText(careersUrl, "Apply link copied")}
+                >
+                  Copy apply link
+                </button>
+                <a
+                  className={`${styles.btn} ${styles.btnGhost}`}
+                  href={careersUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open form
+                </a>
+              </div>
+
+              <p className={styles.muted} style={{ marginTop: 12 }}>
+                <b>Google Form</b> (optional — LinkedIn without HRM host URL)
               </p>
               <div className={styles.applyBox}>
                 <input
@@ -301,28 +568,20 @@ export default function RecruitmentPage() {
                   readOnly
                   value={
                     googleApplyUrl ||
-                    "(Google Form not created yet — click Create Google Form)"
+                    "(Not created — use Create Google Form after saving fields)"
                   }
                   onFocus={(e) => e.currentTarget.select()}
                 />
                 <button
                   type="button"
-                  className={`${styles.btn} ${styles.btnPrimary}`}
+                  className={`${styles.btn} ${styles.btnGhost}`}
                   disabled={!googleApplyUrl}
-                  onClick={() => void copyGoogleLink()}
+                  onClick={() =>
+                    void copyText(googleApplyUrl, "Google Form link copied")
+                  }
                 >
                   Copy Google link
                 </button>
-                {googleApplyUrl ? (
-                  <a
-                    className={`${styles.btn} ${styles.btnGhost}`}
-                    href={googleApplyUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Open Google Form
-                  </a>
-                ) : null}
               </div>
 
               {canManage ? (
@@ -330,13 +589,13 @@ export default function RecruitmentPage() {
                   <button
                     type="button"
                     className={`${styles.btn} ${styles.btnPrimary}`}
-                    disabled={formBusy || Boolean(googleApplyUrl)}
-                    onClick={() => void createGoogleForm()}
+                    disabled={formBusy}
+                    onClick={() => void createGoogleForm(Boolean(googleApplyUrl))}
                   >
                     {formBusy
                       ? "Working…"
                       : googleApplyUrl
-                        ? "Google Form ready"
+                        ? "Recreate Google Form"
                         : "Create Google Form"}
                   </button>
                   <button
@@ -347,20 +606,31 @@ export default function RecruitmentPage() {
                   >
                     Sync responses → HRM
                   </button>
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnGhost}`}
+                    onClick={() => {
+                      setTab("builder");
+                      if (primaryJob) void loadJobBuilder(primaryJob.id);
+                    }}
+                  >
+                    Edit in Post builder
+                  </button>
                 </div>
+              ) : null}
+
+              {googleServiceEmail ? (
+                <p className={styles.muted} style={{ marginTop: 8 }}>
+                  Share Google Form as editor with:{" "}
+                  <code>{googleServiceEmail}</code>
+                </p>
               ) : null}
 
               {!googleConfigured ? (
                 <p className={styles.error} style={{ marginTop: 10 }}>
-                  Google API credentials staging pe set nahi.{" "}
+                  Google API credentials not set.{" "}
                   {googleError ||
-                    "GOOGLE_RECRUITMENT_CREDENTIALS_JSON / _FILE add karein (Forms API service account)."}
-                </p>
-              ) : null}
-
-              {primaryJob.google_last_sync_at ? (
-                <p className={styles.muted} style={{ marginTop: 8 }}>
-                  Last sync: {String(primaryJob.google_last_sync_at).slice(0, 19)}
+                    "Set GOOGLE_RECRUITMENT_CREDENTIALS_JSON / _FILE."}
                 </p>
               ) : null}
             </div>
@@ -373,6 +643,7 @@ export default function RecruitmentPage() {
                 ["discarded", "Discarded"],
                 ["all", "All applications"],
                 ["job", "Job details"],
+                ["builder", "Post builder"],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -393,7 +664,7 @@ export default function RecruitmentPage() {
             </button>
           </div>
 
-          {tab !== "job" ? (
+          {tab !== "job" && tab !== "builder" ? (
             <div className={styles.toolbar}>
               <input
                 className={styles.search}
@@ -401,10 +672,345 @@ export default function RecruitmentPage() {
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
               />
+              {jobs.length > 1 ? (
+                <select
+                  className={styles.search}
+                  style={{ maxWidth: 260 }}
+                  value={selectedJobId || primaryJob?.id || ""}
+                  onChange={(e) => setSelectedJobId(Number(e.target.value) || 0)}
+                >
+                  {jobs.map((j) => (
+                    <option key={j.id} value={j.id}>
+                      {j.title}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
             </div>
           ) : null}
 
           {loading ? <div className={styles.empty}>Loading…</div> : null}
+
+          {!loading && tab === "builder" && canManage ? (
+            <div className={styles.builder}>
+              <div className={styles.card}>
+                <div className={styles.cardHead}>
+                  <h2 className={styles.cardTitle}>
+                    {builder.job_id ? "Edit job post" : "Create job post"}
+                  </h2>
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnGhost}`}
+                    onClick={() => startNewJob()}
+                  >
+                    Reset / new
+                  </button>
+                </div>
+
+                <div className={styles.formGrid}>
+                  <label className={styles.label}>
+                    Job title
+                    <input
+                      className={styles.input}
+                      value={builder.title}
+                      onChange={(e) =>
+                        setBuilder((b) => ({ ...b, title: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <label className={styles.label}>
+                    Company
+                    <input
+                      className={styles.input}
+                      value={builder.company}
+                      onChange={(e) =>
+                        setBuilder((b) => ({ ...b, company: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <label className={styles.label}>
+                    Department
+                    <input
+                      className={styles.input}
+                      value={builder.department}
+                      onChange={(e) =>
+                        setBuilder((b) => ({
+                          ...b,
+                          department: e.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label className={styles.label}>
+                    Location
+                    <input
+                      className={styles.input}
+                      value={builder.location}
+                      onChange={(e) =>
+                        setBuilder((b) => ({ ...b, location: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <label className={styles.label}>
+                    Location keywords (comma-separated)
+                    <input
+                      className={styles.input}
+                      value={builder.location_keywords}
+                      onChange={(e) =>
+                        setBuilder((b) => ({
+                          ...b,
+                          location_keywords: e.target.value,
+                        }))
+                      }
+                      placeholder="lahore, wapda town, phase 1"
+                    />
+                  </label>
+                  <label className={styles.label}>
+                    Employment type
+                    <input
+                      className={styles.input}
+                      value={builder.employment_type}
+                      onChange={(e) =>
+                        setBuilder((b) => ({
+                          ...b,
+                          employment_type: e.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label className={styles.label}>
+                    Min experience (years)
+                    <input
+                      className={styles.input}
+                      type="number"
+                      min={0}
+                      value={builder.min_experience_years}
+                      onChange={(e) =>
+                        setBuilder((b) => ({
+                          ...b,
+                          min_experience_years: Number(e.target.value) || 0,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label className={styles.label}>
+                    Resume match threshold (%)
+                    <input
+                      className={styles.input}
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={builder.match_resume_threshold}
+                      onChange={(e) =>
+                        setBuilder((b) => ({
+                          ...b,
+                          match_resume_threshold: Number(e.target.value) || 80,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label className={styles.label}>
+                    Brand tagline
+                    <input
+                      className={styles.input}
+                      value={builder.brand_tagline}
+                      onChange={(e) =>
+                        setBuilder((b) => ({
+                          ...b,
+                          brand_tagline: e.target.value,
+                        }))
+                      }
+                      placeholder="On-site · Lahore · Full-time"
+                    />
+                  </label>
+                  <label className={styles.label}>
+                    Cover image URL (optional)
+                    <input
+                      className={styles.input}
+                      value={builder.cover_image_url}
+                      onChange={(e) =>
+                        setBuilder((b) => ({
+                          ...b,
+                          cover_image_url: e.target.value,
+                        }))
+                      }
+                      placeholder="https://…"
+                    />
+                  </label>
+                  <label className={styles.label} style={{ gridColumn: "1 / -1" }}>
+                    Description
+                    <textarea
+                      className={styles.textarea}
+                      rows={5}
+                      value={builder.description}
+                      onChange={(e) =>
+                        setBuilder((b) => ({
+                          ...b,
+                          description: e.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label className={styles.label} style={{ gridColumn: "1 / -1" }}>
+                    Requirements
+                    <textarea
+                      className={styles.textarea}
+                      rows={4}
+                      value={builder.requirements}
+                      onChange={(e) =>
+                        setBuilder((b) => ({
+                          ...b,
+                          requirements: e.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className={styles.card}>
+                <h2 className={styles.cardTitle}>Form fields</h2>
+                <p className={styles.muted}>
+                  Select JD presets or add custom fields. Toggle Required per
+                  field. Selected fields appear on the careers apply form (and
+                  Google Form when created).
+                </p>
+
+                <div className={styles.presetRow}>
+                  {presets.map((p) => (
+                    <button
+                      key={p.field_key}
+                      type="button"
+                      className={styles.chip}
+                      onClick={() => addPreset(p)}
+                      disabled={fields.some((f) => f.field_key === p.field_key)}
+                    >
+                      + {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className={styles.customAdd}>
+                  <input
+                    className={styles.input}
+                    placeholder="Custom field label"
+                    value={customLabel}
+                    onChange={(e) => setCustomLabel(e.target.value)}
+                  />
+                  <select
+                    className={styles.input}
+                    value={customType}
+                    onChange={(e) => setCustomType(e.target.value)}
+                  >
+                    <option value="short_text">Short text</option>
+                    <option value="paragraph">Paragraph</option>
+                    <option value="number">Number</option>
+                    <option value="email">Email</option>
+                    <option value="phone">Phone</option>
+                    <option value="url">URL</option>
+                  </select>
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnGhost}`}
+                    onClick={() => addCustomField()}
+                  >
+                    Add custom
+                  </button>
+                </div>
+
+                <div className={styles.fieldList}>
+                  {fields.map((f, i) => (
+                    <div key={f.field_key} className={styles.fieldRow}>
+                      <div className={styles.fieldMeta}>
+                        <b>{f.label}</b>
+                        <span className={styles.muted}>
+                          {f.field_type}
+                          {f.is_system ? " · system" : " · custom"}
+                        </span>
+                      </div>
+                      <label className={styles.reqToggle}>
+                        <input
+                          type="checkbox"
+                          checked={f.required}
+                          onChange={(e) =>
+                            setFields((prev) =>
+                              prev.map((x, idx) =>
+                                idx === i
+                                  ? { ...x, required: e.target.checked }
+                                  : x,
+                              ),
+                            )
+                          }
+                        />
+                        Required
+                      </label>
+                      <div className={styles.fieldActions}>
+                        <button
+                          type="button"
+                          className={styles.miniBtn}
+                          onClick={() => moveField(i, -1)}
+                        >
+                          Up
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.miniBtn}
+                          onClick={() => moveField(i, 1)}
+                        >
+                          Down
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.miniBtn}
+                          onClick={() =>
+                            setFields((prev) =>
+                              prev
+                                .filter((_, idx) => idx !== i)
+                                .map((x, idx) => ({ ...x, sort_order: idx })),
+                            )
+                          }
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {fields.length === 0 ? (
+                    <div className={styles.empty}>
+                      No fields yet — pick presets above.
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className={styles.applyBox} style={{ marginTop: 16 }}>
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnPrimary}`}
+                    disabled={formBusy}
+                    onClick={() => void saveBuilder(false)}
+                  >
+                    {formBusy ? "Saving…" : "Save job & fields"}
+                  </button>
+                  {builder.job_id ? (
+                    <a
+                      className={`${styles.btn} ${styles.btnGhost}`}
+                      href={`/careers/apply/${primaryJob?.slug || ""}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Preview apply form
+                    </a>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {!loading && tab === "builder" && !canManage ? (
+            <div className={styles.empty}>
+              Post builder requires recruitment manage permission.
+            </div>
+          ) : null}
 
           {!loading && tab === "job" && primaryJob ? (
             <div className={styles.card}>
@@ -417,7 +1023,7 @@ export default function RecruitmentPage() {
             </div>
           ) : null}
 
-          {!loading && tab !== "job" ? (
+          {!loading && tab !== "job" && tab !== "builder" ? (
             <div className={styles.card} style={{ padding: 0 }}>
               <div className={styles.tableWrap}>
                 {filtered.length === 0 ? (
@@ -445,6 +1051,11 @@ export default function RecruitmentPage() {
                               {a.phone || "—"}
                               {a.current_title ? ` · ${a.current_title}` : ""}
                             </div>
+                            {a.resume_title_snippet ? (
+                              <div className={styles.muted}>
+                                CV: {a.resume_title_snippet}
+                              </div>
+                            ) : null}
                           </td>
                           <td>
                             {a.location_text || a.city || "—"}
@@ -469,6 +1080,9 @@ export default function RecruitmentPage() {
                             </span>
                             <div className={styles.muted}>
                               score {a.match_score}
+                              {a.resume_match_score != null
+                                ? ` · resume ${a.resume_match_score}%`
+                                : ""}
                               {a.match_notes ? ` · ${a.match_notes}` : ""}
                             </div>
                           </td>

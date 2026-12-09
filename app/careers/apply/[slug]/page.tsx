@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import styles from "./apply.module.css";
 
@@ -15,26 +15,29 @@ type PublicJob = {
   min_experience_years: number;
   description?: string | null;
   requirements?: string | null;
+  cover_image_url?: string | null;
+  brand_tagline?: string | null;
+};
+
+type FormField = {
+  field_key: string;
+  label: string;
+  field_type: string;
+  required: boolean;
+  sort_order: number;
+  is_system: boolean;
 };
 
 export default function PublicApplyPage() {
   const params = useParams();
   const slug = String(params?.slug || "").trim();
   const [job, setJob] = useState<PublicJob | null>(null);
+  const [fields, setFields] = useState<FormField[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({
-    full_name: "",
-    email: "",
-    phone: "",
-    city: "",
-    location_text: "",
-    experience_years: "",
-    current_title: "",
-    cover_note: "",
-  });
+  const [values, setValues] = useState<Record<string, string>>({});
   const [resume, setResume] = useState<File | null>(null);
 
   useEffect(() => {
@@ -53,9 +56,17 @@ export default function PublicApplyPage() {
         if (!data.success) {
           setError(data.error || "Job not found");
           setJob(null);
+          setFields([]);
           return;
         }
         setJob(data.job);
+        const fl: FormField[] = Array.isArray(data.fields) ? data.fields : [];
+        setFields(fl);
+        const init: Record<string, string> = {};
+        for (const f of fl) {
+          if (f.field_type !== "file") init[f.field_key] = "";
+        }
+        setValues(init);
       } catch {
         if (!cancelled) setError("Could not load job");
       } finally {
@@ -67,6 +78,20 @@ export default function PublicApplyPage() {
     };
   }, [slug]);
 
+  const sortedFields = useMemo(
+    () => [...fields].sort((a, b) => a.sort_order - b.sort_order),
+    [fields],
+  );
+
+  const coverStyle = useMemo(() => {
+    if (job?.cover_image_url) {
+      return {
+        backgroundImage: `linear-gradient(180deg, rgba(11,18,32,0.55), rgba(11,18,32,0.72)), url(${job.cover_image_url})`,
+      } as React.CSSProperties;
+    }
+    return undefined;
+  }, [job?.cover_image_url]);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!job || busy) return;
@@ -76,15 +101,20 @@ export default function PublicApplyPage() {
     try {
       const fd = new FormData();
       fd.set("slug", job.slug);
-      fd.set("full_name", form.full_name);
-      fd.set("email", form.email);
-      fd.set("phone", form.phone);
-      fd.set("city", form.city);
-      fd.set("location_text", form.location_text || form.city);
-      fd.set("experience_years", form.experience_years);
-      fd.set("current_title", form.current_title);
-      fd.set("cover_note", form.cover_note);
-      if (resume) fd.set("resume", resume);
+      for (const f of sortedFields) {
+        if (f.field_type === "file") continue;
+        fd.set(f.field_key, values[f.field_key] || "");
+      }
+      // Back-compat keys for older parsers
+      if (values.full_name) fd.set("full_name", values.full_name);
+      if (values.email) fd.set("email", values.email);
+      if (resume) {
+        fd.set("resume", resume);
+        const resumeKey =
+          sortedFields.find((f) => f.field_type === "file")?.field_key ||
+          "resume";
+        fd.set(resumeKey, resume);
+      }
       const res = await fetch("/api/recruitment/apply", {
         method: "POST",
         body: fd,
@@ -95,16 +125,11 @@ export default function PublicApplyPage() {
         return;
       }
       setDone(data.message || "Application submitted.");
-      setForm({
-        full_name: "",
-        email: "",
-        phone: "",
-        city: "",
-        location_text: "",
-        experience_years: "",
-        current_title: "",
-        cover_note: "",
-      });
+      const cleared: Record<string, string> = {};
+      for (const f of sortedFields) {
+        if (f.field_type !== "file") cleared[f.field_key] = "";
+      }
+      setValues(cleared);
       setResume(null);
     } catch {
       setError("Network error — try again");
@@ -113,17 +138,70 @@ export default function PublicApplyPage() {
     }
   }
 
+  function renderInput(f: FormField) {
+    if (f.field_type === "file") {
+      return (
+        <input
+          className={styles.input}
+          type="file"
+          accept=".pdf,.doc,.docx,application/pdf"
+          required={f.required}
+          onChange={(e) => setResume(e.target.files?.[0] || null)}
+        />
+      );
+    }
+    if (f.field_type === "paragraph") {
+      return (
+        <textarea
+          className={styles.textarea}
+          rows={4}
+          required={f.required}
+          value={values[f.field_key] || ""}
+          onChange={(e) =>
+            setValues((v) => ({ ...v, [f.field_key]: e.target.value }))
+          }
+        />
+      );
+    }
+    const type =
+      f.field_type === "email"
+        ? "email"
+        : f.field_type === "number"
+          ? "number"
+          : f.field_type === "url"
+            ? "url"
+            : f.field_type === "phone"
+              ? "tel"
+              : "text";
+    return (
+      <input
+        className={styles.input}
+        type={type}
+        required={f.required}
+        min={f.field_type === "number" ? 0 : undefined}
+        step={f.field_type === "number" ? 0.5 : undefined}
+        value={values[f.field_key] || ""}
+        onChange={(e) =>
+          setValues((v) => ({ ...v, [f.field_key]: e.target.value }))
+        }
+      />
+    );
+  }
+
   return (
     <div className={styles.page}>
-      <div className={styles.shell}>
-        <header className={styles.header}>
+      <div className={styles.hero} style={coverStyle}>
+        <div className={styles.heroInner}>
           <p className={styles.eyebrow}>Careers</p>
-          <h1 className={styles.brand}>Interact Global</h1>
+          <h1 className={styles.brand}>{job?.company || "Interact Global"}</h1>
           <p className={styles.tagline}>
-            Apply online — your details go to our hiring team.
+            {job?.brand_tagline ||
+              "Apply online — your details go to our hiring team."}
           </p>
-        </header>
+        </div>
+      </div>
 
+      <div className={styles.shell}>
         {loading ? <p className={styles.muted}>Loading role…</p> : null}
         {error ? <p className={styles.error}>{error}</p> : null}
         {done ? <p className={styles.success}>{done}</p> : null}
@@ -160,117 +238,15 @@ export default function PublicApplyPage() {
             </section>
 
             <form className={styles.formCard} onSubmit={(e) => void submit(e)}>
-              <h3 className={styles.formTitle}>Application form</h3>
-              <label className={styles.label}>
-                Full name *
-                <input
-                  className={styles.input}
-                  required
-                  value={form.full_name}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, full_name: e.target.value }))
-                  }
-                />
-              </label>
-              <label className={styles.label}>
-                Email *
-                <input
-                  className={styles.input}
-                  type="email"
-                  required
-                  value={form.email}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, email: e.target.value }))
-                  }
-                />
-              </label>
-              <label className={styles.label}>
-                Phone
-                <input
-                  className={styles.input}
-                  value={form.phone}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, phone: e.target.value }))
-                  }
-                />
-              </label>
-              <label className={styles.label}>
-                City *
-                <input
-                  className={styles.input}
-                  required
-                  placeholder="e.g. Lahore"
-                  value={form.city}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, city: e.target.value }))
-                  }
-                />
-              </label>
-              <label className={styles.label}>
-                Current area / address (for location match) *
-                <input
-                  className={styles.input}
-                  required
-                  placeholder="e.g. WAPDA Town Phase 1, Lahore"
-                  value={form.location_text}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, location_text: e.target.value }))
-                  }
-                />
-              </label>
-              <label className={styles.label}>
-                Years of experience *
-                <input
-                  className={styles.input}
-                  type="number"
-                  min={0}
-                  step={0.5}
-                  required
-                  value={form.experience_years}
-                  onChange={(e) =>
-                    setForm((f) => ({
-                      ...f,
-                      experience_years: e.target.value,
-                    }))
-                  }
-                />
-              </label>
-              <label className={styles.label}>
-                Current / last title
-                <input
-                  className={styles.input}
-                  value={form.current_title}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, current_title: e.target.value }))
-                  }
-                />
-              </label>
-              <label className={styles.label}>
-                Cover note
-                <textarea
-                  className={styles.textarea}
-                  rows={4}
-                  value={form.cover_note}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, cover_note: e.target.value }))
-                  }
-                />
-              </label>
-              <label className={styles.label}>
-                Resume (PDF / DOC) *
-                <input
-                  className={styles.input}
-                  type="file"
-                  accept=".pdf,.doc,.docx,application/pdf"
-                  required
-                  onChange={(e) => setResume(e.target.files?.[0] || null)}
-                />
-              </label>
-              <button
-                type="submit"
-                className={styles.submit}
-                disabled={busy}
-              >
+              <h3 className={styles.formTitle}>Application</h3>
+              {sortedFields.map((f) => (
+                <label key={f.field_key} className={styles.label}>
+                  {f.label}
+                  {f.required ? " *" : ""}
+                  {renderInput(f)}
+                </label>
+              ))}
+              <button type="submit" className={styles.submit} disabled={busy}>
                 {busy ? "Submitting…" : "Submit application"}
               </button>
             </form>

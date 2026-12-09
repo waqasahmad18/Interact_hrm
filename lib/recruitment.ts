@@ -2,6 +2,11 @@ import crypto from "crypto";
 import { pool, query } from "@/lib/db";
 import { getEmployeeAccessPayload } from "@/lib/access-control/store";
 import { permissionSetHas } from "@/lib/access-control/permission-scope";
+import {
+  defaultFieldsForNewJob,
+  type JobFormField,
+} from "@/lib/recruitment-fields";
+import { scoreResumeAgainstJob } from "@/lib/resume-match";
 
 export const RECRUITMENT_VIEW_PERM = "people.recruitment.view";
 export const RECRUITMENT_MANAGE_PERM = "people.recruitment.manage";
@@ -24,6 +29,10 @@ export type JobOpening = {
   google_form_url?: string | null;
   google_form_edit_url?: string | null;
   google_last_sync_at?: string | null;
+  cover_image_url?: string | null;
+  brand_tagline?: string | null;
+  match_resume_threshold?: number | null;
+  form_fields_version?: number | null;
   applications_total?: number;
   applications_best?: number;
   applications_discarded?: number;
@@ -40,6 +49,7 @@ export type JobApplication = {
   experience_years: number | null;
   current_title: string | null;
   cover_note: string | null;
+  answers_json?: string | null;
   resume_file_name: string | null;
   resume_path: string | null;
   resume_size: number | null;
@@ -47,6 +57,8 @@ export type JobApplication = {
   external_response_id?: string | null;
   match_status: string;
   match_score: number;
+  resume_match_score?: number | null;
+  resume_title_snippet?: string | null;
   match_notes: string | null;
   source: string;
   created_at?: string;
@@ -111,7 +123,20 @@ export function scoreApplicationMatch(input: {
   jobLocation: string;
   locationKeywords: string | null;
   minExperienceYears: number;
-}): { match_status: "best_match" | "discarded"; match_score: number; match_notes: string } {
+  jobTitle: string;
+  jobDescription?: string | null;
+  jobRequirements?: string | null;
+  resumeText?: string | null;
+  candidateTitle?: string | null;
+  coverNote?: string | null;
+  resumeThreshold?: number | null;
+}): {
+  match_status: "best_match" | "discarded";
+  match_score: number;
+  match_notes: string;
+  resume_match_score: number;
+  resume_title_snippet: string;
+} {
   const hay = `${input.locationText} ${input.city}`.toLowerCase();
   const keywords = String(input.locationKeywords || input.jobLocation || "")
     .split(/[,|;/]+/)
@@ -124,16 +149,34 @@ export function scoreApplicationMatch(input: {
       ? false
       : Number(input.experienceYears) >= Number(input.minExperienceYears || 0);
 
+  const resume = scoreResumeAgainstJob({
+    resumeText: String(input.resumeText || ""),
+    jobTitle: input.jobTitle,
+    jobDescription: input.jobDescription,
+    jobRequirements: input.jobRequirements,
+    candidateTitle: input.candidateTitle,
+    coverNote: input.coverNote,
+  });
+  const threshold = Math.min(
+    100,
+    Math.max(1, Number(input.resumeThreshold) || 80),
+  );
+  const resumeOk = resume.resume_score >= threshold;
+
   let score = 0;
   const notes: string[] = [];
+  if (resume.title_snippet) {
+    notes.push(`CV title: ${resume.title_snippet}`);
+  }
+  notes.push(`Resume match ${resume.resume_score}% (need ≥${threshold}%)`);
   if (locationHit) {
-    score += 70;
+    score += 35;
     notes.push("Location matched");
   } else {
     notes.push("Location did not match job requirement");
   }
   if (expOk) {
-    score += 30;
+    score += 15;
     notes.push(`Experience OK (≥ ${input.minExperienceYears} yrs)`);
   } else if (input.experienceYears != null) {
     notes.push(
@@ -142,10 +185,19 @@ export function scoreApplicationMatch(input: {
   } else {
     notes.push("Experience not provided");
   }
+  score += Math.round(resume.resume_score * 0.5);
 
-  // Primary rule from product discussion: location drives Best vs Discarded.
-  const match_status = locationHit ? "best_match" : "discarded";
-  return { match_status, match_score: score, match_notes: notes.join("; ") };
+  // Best match requires resume/JD similarity at threshold AND location.
+  const match_status =
+    resumeOk && locationHit ? "best_match" : "discarded";
+  if (!resumeOk) notes.push("Below resume similarity threshold");
+  return {
+    match_status,
+    match_score: Math.min(100, score),
+    match_notes: notes.join("; "),
+    resume_match_score: resume.resume_score,
+    resume_title_snippet: resume.title_snippet,
+  };
 }
 
 export async function listJobOpenings(opts?: {
@@ -234,14 +286,19 @@ export async function createJobOpening(input: {
   description?: string | null;
   requirements?: string | null;
   status?: string;
+  cover_image_url?: string | null;
+  brand_tagline?: string | null;
+  match_resume_threshold?: number | null;
   created_by_employee_id?: number | null;
+  fields?: JobFormField[];
 }): Promise<number> {
   const token = newToken();
   const [result] = (await pool.execute(
     `INSERT INTO job_openings
       (slug, title, department, company, location, location_keywords, employment_type,
-       min_experience_years, description, requirements, status, apply_token, created_by_employee_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       min_experience_years, description, requirements, status, apply_token, created_by_employee_id,
+       cover_image_url, brand_tagline, match_resume_threshold, form_fields_version)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     [
       input.slug,
       input.title,
@@ -256,9 +313,166 @@ export async function createJobOpening(input: {
       input.status || "open",
       token,
       input.created_by_employee_id ?? null,
+      input.cover_image_url || null,
+      input.brand_tagline || null,
+      Math.min(100, Math.max(1, Number(input.match_resume_threshold) || 80)),
     ],
   )) as any;
-  return Number(result?.insertId) || 0;
+  const id = Number(result?.insertId) || 0;
+  if (id) {
+    await replaceJobFormFields(id, input.fields || defaultFieldsForNewJob());
+  }
+  return id;
+}
+
+export async function updateJobOpening(
+  jobId: number,
+  input: {
+    title?: string;
+    department?: string | null;
+    company?: string;
+    location?: string;
+    location_keywords?: string | null;
+    employment_type?: string;
+    min_experience_years?: number;
+    description?: string | null;
+    requirements?: string | null;
+    status?: string;
+    cover_image_url?: string | null;
+    brand_tagline?: string | null;
+    match_resume_threshold?: number | null;
+    fields?: JobFormField[];
+  },
+): Promise<boolean> {
+  const existing = await getJobById(jobId);
+  if (!existing) return false;
+  await pool.execute(
+    `UPDATE job_openings SET
+      title = ?, department = ?, company = ?, location = ?, location_keywords = ?,
+      employment_type = ?, min_experience_years = ?, description = ?, requirements = ?,
+      status = ?, cover_image_url = ?, brand_tagline = ?, match_resume_threshold = ?,
+      form_fields_version = form_fields_version + 1
+     WHERE id = ?`,
+    [
+      input.title ?? existing.title,
+      input.department !== undefined ? input.department : existing.department,
+      input.company ?? existing.company,
+      input.location ?? existing.location,
+      input.location_keywords !== undefined
+        ? input.location_keywords
+        : existing.location_keywords,
+      input.employment_type ?? existing.employment_type,
+      input.min_experience_years !== undefined
+        ? Number(input.min_experience_years) || 0
+        : existing.min_experience_years,
+      input.description !== undefined ? input.description : existing.description,
+      input.requirements !== undefined
+        ? input.requirements
+        : existing.requirements,
+      input.status ?? existing.status,
+      input.cover_image_url !== undefined
+        ? input.cover_image_url
+        : existing.cover_image_url || null,
+      input.brand_tagline !== undefined
+        ? input.brand_tagline
+        : existing.brand_tagline || null,
+      input.match_resume_threshold !== undefined
+        ? Math.min(100, Math.max(1, Number(input.match_resume_threshold) || 80))
+        : Number(existing.match_resume_threshold) || 80,
+      jobId,
+    ],
+  );
+  if (input.fields) {
+    await replaceJobFormFields(jobId, input.fields);
+  }
+  return true;
+}
+
+export async function listJobFormFields(jobId: number): Promise<JobFormField[]> {
+  const [rows] = (await query(
+    `SELECT id, job_id, field_key, label, field_type, required, sort_order, is_system, options_json
+     FROM job_form_fields WHERE job_id = ? ORDER BY sort_order ASC, id ASC`,
+    [jobId],
+  )) as any;
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return defaultFieldsForNewJob();
+  }
+  return rows.map((r: any) => ({
+    id: Number(r.id),
+    job_id: Number(r.job_id),
+    field_key: String(r.field_key),
+    label: String(r.label),
+    field_type: String(r.field_type) as JobFormField["field_type"],
+    required: Boolean(Number(r.required)),
+    sort_order: Number(r.sort_order) || 0,
+    is_system: Boolean(Number(r.is_system)),
+    options_json: r.options_json ?? null,
+  }));
+}
+
+export async function replaceJobFormFields(
+  jobId: number,
+  fields: JobFormField[],
+): Promise<void> {
+  await pool.execute(`DELETE FROM job_form_fields WHERE job_id = ?`, [jobId]);
+  const list = (fields || []).length ? fields : defaultFieldsForNewJob();
+  let order = 0;
+  for (const f of list) {
+    const key = String(f.field_key || "").trim().slice(0, 80);
+    const label = String(f.label || "").trim().slice(0, 255);
+    if (!key || !label) continue;
+    await pool.execute(
+      `INSERT INTO job_form_fields
+        (job_id, field_key, label, field_type, required, sort_order, is_system, options_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        jobId,
+        key,
+        label,
+        String(f.field_type || "short_text").slice(0, 40),
+        f.required ? 1 : 0,
+        order++,
+        f.is_system ? 1 : 0,
+        f.options_json || null,
+      ],
+    );
+  }
+}
+
+export async function ensureJobFormFields(jobId: number): Promise<JobFormField[]> {
+  const existing = await listJobFormFields(jobId);
+  const [countRows] = (await query(
+    `SELECT COUNT(*) AS c FROM job_form_fields WHERE job_id = ?`,
+    [jobId],
+  )) as any;
+  const c = Number(countRows?.[0]?.c || 0);
+  if (c === 0) {
+    await replaceJobFormFields(jobId, defaultFieldsForNewJob());
+    return listJobFormFields(jobId);
+  }
+  return existing;
+}
+
+function slugFromTitle(title: string): string {
+  const base = String(title || "job")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 80);
+  return base || `job-${Date.now().toString(36)}`;
+}
+
+export async function uniqueJobSlug(title: string): Promise<string> {
+  let slug = slugFromTitle(title);
+  let n = 0;
+  while (await getJobBySlug(n ? `${slug}-${n}` : slug)) {
+    n += 1;
+    if (n > 50) {
+      slug = `${slugFromTitle(title)}-${newToken().slice(0, 6)}`;
+      break;
+    }
+  }
+  return n ? `${slug}-${n}` : slug;
 }
 
 export async function createApplication(input: {
@@ -271,6 +485,7 @@ export async function createApplication(input: {
   experience_years?: number | null;
   current_title?: string | null;
   cover_note?: string | null;
+  answers_json?: string | null;
   resume_file_name?: string | null;
   resume_path?: string | null;
   resume_size?: number | null;
@@ -278,6 +493,8 @@ export async function createApplication(input: {
   external_response_id?: string | null;
   match_status: string;
   match_score: number;
+  resume_match_score?: number | null;
+  resume_title_snippet?: string | null;
   match_notes?: string | null;
   source?: string;
   ip_address?: string | null;
@@ -285,9 +502,9 @@ export async function createApplication(input: {
   const [result] = (await pool.execute(
     `INSERT INTO job_applications
       (job_id, full_name, email, phone, city, location_text, experience_years, current_title,
-       cover_note, resume_file_name, resume_path, resume_size, resume_url, external_response_id,
-       match_status, match_score, match_notes, source, ip_address)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       cover_note, answers_json, resume_file_name, resume_path, resume_size, resume_url, external_response_id,
+       match_status, match_score, resume_match_score, resume_title_snippet, match_notes, source, ip_address)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       input.job_id,
       input.full_name,
@@ -298,6 +515,7 @@ export async function createApplication(input: {
       input.experience_years ?? null,
       input.current_title || null,
       input.cover_note || null,
+      input.answers_json || null,
       input.resume_file_name || null,
       input.resume_path || null,
       input.resume_size ?? null,
@@ -305,6 +523,8 @@ export async function createApplication(input: {
       input.external_response_id || null,
       input.match_status,
       input.match_score,
+      input.resume_match_score ?? null,
+      input.resume_title_snippet || null,
       input.match_notes || null,
       input.source || "public_apply",
       input.ip_address || null,
@@ -348,15 +568,17 @@ export async function applicationExistsByExternal(
 /** Create Google Form for job if missing; returns updated job. */
 export async function ensureGoogleFormForJob(
   job: JobOpening,
+  opts?: { forceRecreate?: boolean },
 ): Promise<{ job: JobOpening; created: boolean; error?: string }> {
-  if (job.google_form_id && job.google_form_url) {
+  if (job.google_form_id && job.google_form_url && !opts?.forceRecreate) {
     return { job, created: false };
   }
   try {
+    const fields = await ensureJobFormFields(job.id);
     const { createGoogleFormForJob } = await import(
       "@/lib/google-recruitment-forms"
     );
-    const created = await createGoogleFormForJob(job);
+    const created = await createGoogleFormForJob(job, fields);
     await attachGoogleFormToJob(job.id, {
       formId: created.formId,
       formUrl: created.formUrl,
@@ -396,6 +618,13 @@ export async function syncGoogleFormApplications(
         jobLocation: job.location,
         locationKeywords: job.location_keywords,
         minExperienceYears: Number(job.min_experience_years) || 0,
+        jobTitle: job.title,
+        jobDescription: job.description,
+        jobRequirements: job.requirements,
+        resumeText: "",
+        candidateTitle: r.current_title,
+        coverNote: r.cover_note,
+        resumeThreshold: Number(job.match_resume_threshold) || 80,
       });
       await createApplication({
         job_id: job.id,
@@ -413,6 +642,8 @@ export async function syncGoogleFormApplications(
         external_response_id: r.external_response_id,
         match_status: match.match_status,
         match_score: match.match_score,
+        resume_match_score: match.resume_match_score,
+        resume_title_snippet: match.resume_title_snippet,
         match_notes: match.match_notes,
         source: "google_form",
       });
@@ -455,7 +686,10 @@ export async function getApplicationById(
 export async function ensureNetworkAdminJob(): Promise<JobOpening | null> {
   const slug = "it-network-administrator";
   const existing = await getJobBySlug(slug);
-  if (existing) return existing;
+  if (existing) {
+    await ensureJobFormFields(existing.id);
+    return existing;
+  }
 
   const description = `Interact Global is hiring an IT Network Administrator for our Lahore office (WAPDA Town Phase 1).
 
@@ -492,6 +726,10 @@ Key responsibilities:
     description,
     requirements,
     status: "open",
+    brand_tagline: "On-site · WAPDA Town Phase 1, Lahore · 3+ years",
+    match_resume_threshold: 80,
   });
-  return getJobBySlug(slug);
+  const created = await getJobBySlug(slug);
+  if (created) await ensureJobFormFields(created.id);
+  return created;
 }
