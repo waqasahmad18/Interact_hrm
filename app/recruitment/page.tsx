@@ -179,7 +179,7 @@ export default function RecruitmentPage() {
     }
     try {
       await navigator.clipboard.writeText(googleApplyUrl);
-      toastSuccess("Google Form link copied (safe for LinkedIn)");
+      toastSuccess("Google Form link copied");
     } catch {
       toastError("Copy failed — select the link manually");
     }
@@ -206,10 +206,8 @@ export default function RecruitmentPage() {
         toastError(data.error || "Google Form create failed");
         return;
       }
-      toastSuccess(
-        data.created
-          ? "Google Form created — copy link for LinkedIn"
-          : "Google Form already linked",
+        toastSuccess(
+        data.created ? "Google Form created" : "Google Form already linked",
       );
       await load();
     } catch {
@@ -259,8 +257,7 @@ export default function RecruitmentPage() {
             <p className={styles.eyebrow}>People · Hiring</p>
             <h1 className={styles.title}>Recruitment</h1>
             <p className={styles.subtitle}>
-              LinkedIn pe Google Form URL lagao (HRM/staging URL expose nahi).
-              Sync se applications yahan Best match / Discarded mein aati hain.
+              Job openings and candidate inbox — Best match vs Discarded.
             </p>
           </div>
         </header>
@@ -296,8 +293,7 @@ export default function RecruitmentPage() {
               </p>
 
               <p className={styles.muted} style={{ marginTop: 10 }}>
-                <b>Public apply (Google Form only)</b> — LinkedIn / careers pe
-                sirf yeh URL. Staging/HRM IP expose nahi hota.
+                <b>Google Form apply link</b>
               </p>
               <div className={styles.applyBox}>
                 <input
