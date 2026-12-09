@@ -439,6 +439,19 @@ export async function replaceJobFormFields(
   }
 }
 
+/** Hard-delete job, its form fields, and applications. */
+export async function deleteJobOpening(jobId: number): Promise<boolean> {
+  const existing = await getJobById(jobId);
+  if (!existing) return false;
+  await pool.execute(`DELETE FROM job_applications WHERE job_id = ?`, [jobId]);
+  await pool.execute(`DELETE FROM job_form_fields WHERE job_id = ?`, [jobId]);
+  const [result] = (await pool.execute(
+    `DELETE FROM job_openings WHERE id = ?`,
+    [jobId],
+  )) as any;
+  return Number(result?.affectedRows || 0) > 0;
+}
+
 export async function ensureJobFormFields(jobId: number): Promise<JobFormField[]> {
   const existing = await listJobFormFields(jobId);
   const [countRows] = (await query(

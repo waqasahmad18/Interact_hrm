@@ -4,6 +4,7 @@ import { googleRecruitmentCredsStatus } from "@/lib/google-recruitment-forms";
 import { FIELD_PRESETS, type JobFormField } from "@/lib/recruitment-fields";
 import {
   createJobOpening,
+  deleteJobOpening,
   ensureGoogleFormForJob,
   ensureJobFormFields,
   ensureNetworkAdminJob,
@@ -288,6 +289,17 @@ export async function POST(req: NextRequest) {
         { success: false, error: "Job not found" },
         { status: 404 },
       );
+    }
+
+    if (action === "delete_job") {
+      const ok = await deleteJobOpening(jobId);
+      if (!ok) {
+        return NextResponse.json(
+          { success: false, error: "Job not found" },
+          { status: 404 },
+        );
+      }
+      return NextResponse.json({ success: true, deleted: jobId });
     }
 
     if (action === "create_google_form") {

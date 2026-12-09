@@ -115,6 +115,16 @@
   background: #f8fafc;
 }
 
+.btnDanger {
+  background: #fff;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.btnDanger:hover {
+  background: #fef2f2;
+}
+
 .card {
   background: var(--r-surface);
   border: 1px solid var(--r-line);

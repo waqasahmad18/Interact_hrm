@@ -364,6 +364,44 @@ export default function RecruitmentPage() {
     }
   }
 
+  async function deleteJobPost() {
+    if (!primaryJob || formBusy || !canManage) return;
+    const ok = window.confirm(
+      `Delete job post "${primaryJob.title}"?\n\nThis removes the job, form fields, and all applications. This cannot be undone.`,
+    );
+    if (!ok) return;
+    setFormBusy(true);
+    try {
+      const res = await fetch("/api/recruitment", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...viewerHeaders(),
+        },
+        body: JSON.stringify({
+          action: "delete_job",
+          job_id: primaryJob.id,
+          viewerId: viewerId() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        toastError(data.error || "Delete failed");
+        return;
+      }
+      toastSuccess("Job post deleted");
+      setSelectedJobId(0);
+      setBuilder(emptyBuilder());
+      setFields([]);
+      setTab("best_match");
+      await load();
+    } catch {
+      toastError("Delete failed");
+    } finally {
+      setFormBusy(false);
+    }
+  }
+
   function addPreset(p: Preset) {
     if (fields.some((f) => f.field_key === p.field_key)) {
       toastError("Field already added");
@@ -566,18 +604,68 @@ export default function RecruitmentPage() {
                   </p>
                 </div>
                 {canManage ? (
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnPrimary}`}
-                    onClick={() => startNewJob()}
-                  >
-                    New job post
-                  </button>
+                  <div className={styles.applyBox}>
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnPrimary}`}
+                      onClick={() => startNewJob()}
+                    >
+                      New job post
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnDanger}`}
+                      disabled={formBusy}
+                      onClick={() => void deleteJobPost()}
+                    >
+                      Delete job post
+                    </button>
+                  </div>
                 ) : null}
               </div>
 
               <p className={styles.muted} style={{ marginTop: 10 }}>
-                <b>Careers apply link</b> (candidates fill this form)
+                <b>Share with candidates / LinkedIn</b> — Google Form link only
+                (docs.google.com). Staging/HRM URL nahi jayegi.
+              </p>
+              <div className={styles.applyBox}>
+                <input
+                  className={styles.applyInput}
+                  readOnly
+                  value={
+                    googleApplyUrl ||
+                    "(Create Google Form first — then copy this for LinkedIn)"
+                  }
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.btnPrimary}`}
+                  disabled={!googleApplyUrl}
+                  onClick={() =>
+                    void copyText(
+                      googleApplyUrl,
+                      "Candidate / LinkedIn link copied",
+                    )
+                  }
+                >
+                  Copy share link
+                </button>
+                {googleApplyUrl ? (
+                  <a
+                    className={`${styles.btn} ${styles.btnGhost}`}
+                    href={googleApplyUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open Google Form
+                  </a>
+                ) : null}
+              </div>
+
+              <p className={styles.muted} style={{ marginTop: 12 }}>
+                <b>Internal preview only</b> — staging careers page (HR testing).
+                Is link ko LinkedIn pe mat lagao.
               </p>
               <div className={styles.applyBox}>
                 <input
@@ -586,46 +674,14 @@ export default function RecruitmentPage() {
                   value={careersUrl}
                   onFocus={(e) => e.currentTarget.select()}
                 />
-                <button
-                  type="button"
-                  className={`${styles.btn} ${styles.btnPrimary}`}
-                  onClick={() => void copyText(careersUrl, "Apply link copied")}
-                >
-                  Copy apply link
-                </button>
                 <a
                   className={`${styles.btn} ${styles.btnGhost}`}
                   href={careersUrl}
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Open form
+                  Preview form
                 </a>
-              </div>
-
-              <p className={styles.muted} style={{ marginTop: 12 }}>
-                <b>Google Form</b> (optional — LinkedIn without HRM host URL)
-              </p>
-              <div className={styles.applyBox}>
-                <input
-                  className={styles.applyInput}
-                  readOnly
-                  value={
-                    googleApplyUrl ||
-                    "(Not created — use Create Google Form after saving fields)"
-                  }
-                  onFocus={(e) => e.currentTarget.select()}
-                />
-                <button
-                  type="button"
-                  className={`${styles.btn} ${styles.btnGhost}`}
-                  disabled={!googleApplyUrl}
-                  onClick={() =>
-                    void copyText(googleApplyUrl, "Google Form link copied")
-                  }
-                >
-                  Copy Google link
-                </button>
               </div>
 
               {canManage ? (
@@ -1148,6 +1204,16 @@ export default function RecruitmentPage() {
                     >
                       Preview apply form
                     </a>
+                  ) : null}
+                  {builder.job_id ? (
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnDanger}`}
+                      disabled={formBusy}
+                      onClick={() => void deleteJobPost()}
+                    >
+                      Delete job post
+                    </button>
                   ) : null}
                 </div>
               </div>
