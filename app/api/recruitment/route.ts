@@ -398,6 +398,7 @@ export async function POST(req: NextRequest) {
         success: true,
         imported: sync.imported,
         skipped: sync.skipped,
+        updated: sync.updated || 0,
         google_form_url: working.google_form_url,
       });
     }

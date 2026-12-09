@@ -348,7 +348,7 @@ export default function RecruitmentPage() {
         return;
       }
       toastSuccess(
-        `Synced: ${data.imported || 0} new, ${data.skipped || 0} already imported`,
+        `Synced: ${data.imported || 0} new, ${data.updated || 0} resumes filled, ${data.skipped || 0} already imported`,
       );
       await load();
     } catch {
@@ -1312,13 +1312,33 @@ export default function RecruitmentPage() {
                           </td>
                           <td>
                             {a.resume_url || a.resume_path ? (
-                              <a
-                                href={a.resume_url || a.resume_path || "#"}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                {a.resume_file_name || "Resume"}
-                              </a>
+                              <div className={styles.actions}>
+                                <a
+                                  className={styles.miniBtn}
+                                  href={`/api/recruitment/resume?id=${a.id}${
+                                    viewerId()
+                                      ? `&viewerId=${encodeURIComponent(viewerId())}`
+                                      : ""
+                                  }`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  View
+                                </a>
+                                <a
+                                  className={styles.miniBtn}
+                                  href={`/api/recruitment/resume?id=${a.id}&download=1${
+                                    viewerId()
+                                      ? `&viewerId=${encodeURIComponent(viewerId())}`
+                                      : ""
+                                  }`}
+                                >
+                                  Download
+                                </a>
+                                <div className={styles.muted}>
+                                  {a.resume_file_name || "Resume"}
+                                </div>
+                              </div>
                             ) : (
                               "—"
                             )}

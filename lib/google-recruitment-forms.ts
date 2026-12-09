@@ -80,14 +80,14 @@ function b64url(input: Buffer | string) {
 }
 
 /** Prefer Node https over undici fetch — staging IPv6 to Google times out. */
-function httpsJson<T>(
+function httpsRequest(
   urlStr: string,
   init?: {
     method?: string;
     headers?: Record<string, string>;
     body?: string;
   },
-): Promise<{ ok: boolean; status: number; data: T }> {
+): Promise<{ ok: boolean; status: number; headers: Record<string, string>; buffer: Buffer }> {
   return new Promise((resolve, reject) => {
     const u = new URL(urlStr);
     const method = init?.method || "GET";
@@ -114,17 +114,16 @@ function httpsJson<T>(
         const chunks: Buffer[] = [];
         res.on("data", (c) => chunks.push(c));
         res.on("end", () => {
-          const raw = Buffer.concat(chunks).toString("utf8");
-          let data: T;
-          try {
-            data = (raw ? JSON.parse(raw) : {}) as T;
-          } catch {
-            data = { raw } as T;
+          const outHeaders: Record<string, string> = {};
+          for (const [k, v] of Object.entries(res.headers)) {
+            if (typeof v === "string") outHeaders[k.toLowerCase()] = v;
+            else if (Array.isArray(v) && v[0]) outHeaders[k.toLowerCase()] = v[0];
           }
           resolve({
             ok: (res.statusCode || 0) >= 200 && (res.statusCode || 0) < 300,
             status: res.statusCode || 0,
-            data,
+            headers: outHeaders,
+            buffer: Buffer.concat(chunks),
           });
         });
       },
@@ -135,6 +134,26 @@ function httpsJson<T>(
     req.on("error", reject);
     if (body != null) req.write(body);
     req.end();
+  });
+}
+
+function httpsJson<T>(
+  urlStr: string,
+  init?: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+  },
+): Promise<{ ok: boolean; status: number; data: T }> {
+  return httpsRequest(urlStr, init).then((res) => {
+    const raw = res.buffer.toString("utf8");
+    let data: T;
+    try {
+      data = (raw ? JSON.parse(raw) : {}) as T;
+    } catch {
+      data = { raw } as T;
+    }
+    return { ok: res.ok, status: res.status, data };
   });
 }
 
@@ -596,11 +615,31 @@ function answerText(
   return "";
 }
 
-function answerFileUrl(
+export type GoogleResumeFile = {
+  fileId: string;
+  fileName: string;
+  url: string;
+};
+
+function fileFromAnswers(
+  files: Array<{ fileId?: string | null; fileName?: string | null }> | null | undefined,
+): GoogleResumeFile | null {
+  const fileId = String(files?.[0]?.fileId || "").trim();
+  if (!fileId) return null;
+  const fileName = String(files?.[0]?.fileName || "").trim() || "Resume.pdf";
+  return {
+    fileId,
+    fileName,
+    url: `https://drive.google.com/file/d/${fileId}/view`,
+  };
+}
+
+/** Resolve File upload answer by title, then any fileUploadAnswers (empty titles). */
+function answerFileMeta(
   response: { answers?: Record<string, GoogleAnswerBag> | null },
   questionIdByTitle: Record<string, string>,
   titles: string[],
-): string {
+): GoogleResumeFile | null {
   for (const title of titles) {
     const qid =
       questionIdByTitle[title] ||
@@ -608,11 +647,51 @@ function answerFileUrl(
         ([k]) => k.trim().toLowerCase() === title.trim().toLowerCase(),
       )?.[1];
     if (!qid || !response.answers?.[qid]) continue;
-    const files = response.answers[qid].fileUploadAnswers?.answers || [];
-    const fileId = String(files[0]?.fileId || "").trim();
-    if (fileId) return `https://drive.google.com/file/d/${fileId}/view`;
+    const hit = fileFromAnswers(response.answers[qid].fileUploadAnswers?.answers);
+    if (hit) return hit;
   }
-  return "";
+  // File upload questions often have blank titles in the Forms editor.
+  for (const ans of Object.values(response.answers || {})) {
+    const hit = fileFromAnswers(ans.fileUploadAnswers?.answers);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** Download a Drive file the service account can read (Forms upload folder). */
+export async function downloadGoogleDriveFile(
+  fileId: string,
+): Promise<{ buffer: Buffer; mimeType: string; name: string }> {
+  const token = await getAccessToken();
+  const meta = await googleFetch<{ name?: string; mimeType?: string }>(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true&fields=name,mimeType`,
+    { token },
+  );
+  const res = await httpsRequest(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
+    { method: "GET", headers: { Authorization: `Bearer ${token}` } },
+  );
+  if (!res.ok || !res.buffer.length) {
+    throw new Error(`Drive download failed (${res.status}) for ${fileId}`);
+  }
+  return {
+    buffer: res.buffer,
+    mimeType:
+      meta.mimeType ||
+      res.headers["content-type"] ||
+      "application/pdf",
+    name: String(meta.name || "Resume.pdf").trim() || "Resume.pdf",
+  };
+}
+
+export function driveFileIdFromUrl(url: string): string {
+  const raw = String(url || "").trim();
+  if (!raw) return "";
+  const m =
+    raw.match(/\/file\/d\/([^/]+)/) ||
+    raw.match(/[?&]id=([^&]+)/) ||
+    raw.match(/^([a-zA-Z0-9_-]{20,})$/);
+  return m ? decodeURIComponent(m[1]) : "";
 }
 
 function labelForKey(fields: JobFormField[], key: string, fallback: string): string[] {
@@ -634,6 +713,8 @@ export type ParsedGoogleResponse = {
   current_title: string;
   cover_note: string;
   resume_url: string;
+  resume_file_id: string;
+  resume_file_name: string;
   answers_json: string | null;
 };
 
@@ -690,16 +771,23 @@ export async function listGoogleFormResponses(
         labelForKey(fieldList, "location_text", Q.location_text).concat(["Address"]),
       ) || city;
 
-    const resume_url =
-      answerFileUrl(r, questionIdByTitle, [
-        "Resume / CV (PDF upload)",
-        Q.resume,
-        "Resume / CV",
-      ]) ||
-      answerText(r, questionIdByTitle, [
-        Q.resume_link,
-        ...labelForKey(fieldList, "resume", Q.resume_link),
-      ]);
+    const fileMeta = answerFileMeta(r, questionIdByTitle, [
+      "Resume / CV (PDF upload)",
+      Q.resume,
+      "Resume / CV",
+      "Resume",
+      "CV",
+      "File upload",
+      "",
+    ]);
+    const pastedLink = answerText(r, questionIdByTitle, [
+      Q.resume_link,
+      ...labelForKey(fieldList, "resume", Q.resume_link),
+    ]);
+    const resume_url = fileMeta?.url || pastedLink || "";
+    const resume_file_id =
+      fileMeta?.fileId || driveFileIdFromUrl(pastedLink) || "";
+    const resume_file_name = fileMeta?.fileName || (resume_url ? "Resume (Google Form)" : "");
 
     const answers: Record<string, string> = {};
     for (const f of fieldList) {
@@ -727,6 +815,8 @@ export async function listGoogleFormResponses(
         labelForKey(fieldList, "cover_note", Q.cover_note),
       ),
       resume_url,
+      resume_file_id,
+      resume_file_name,
       answers_json: Object.keys(answers).length
         ? JSON.stringify(answers)
         : null,

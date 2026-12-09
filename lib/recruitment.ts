@@ -6,7 +6,10 @@ import {
   defaultFieldsForNewJob,
   type JobFormField,
 } from "@/lib/recruitment-fields";
-import { scoreResumeAgainstJob } from "@/lib/resume-match";
+import {
+  extractCurrentAddressFromResume,
+  scoreResumeAgainstJob,
+} from "@/lib/resume-match";
 
 export const RECRUITMENT_VIEW_PERM = "people.recruitment.view";
 export const RECRUITMENT_MANAGE_PERM = "people.recruitment.manage";
@@ -137,13 +140,32 @@ export function scoreApplicationMatch(input: {
   resume_match_score: number;
   resume_title_snippet: string;
 } {
-  const hay = `${input.locationText} ${input.city}`.toLowerCase();
+  // Location uses CURRENT address only (form current area/city, else CV current block).
+  // Permanent address in another city must never discard when current is relevant.
+  const formCurrent = `${input.locationText || ""} ${input.city || ""}`
+    .trim()
+    .toLowerCase();
+  const resumeCurrent = extractCurrentAddressFromResume(
+    String(input.resumeText || ""),
+  ).toLowerCase();
   const keywords = String(input.locationKeywords || input.jobLocation || "")
     .split(/[,|;/]+/)
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 
-  const locationHit = keywords.some((k) => k.length >= 3 && hay.includes(k));
+  const keywordHit = (hay: string) =>
+    keywords.some((k) => k.length >= 3 && hay.includes(k));
+
+  let locationHit = false;
+  let locationNote = "Location did not match job requirement";
+  if (formCurrent && keywordHit(formCurrent)) {
+    locationHit = true;
+    locationNote = "Location matched (current address)";
+  } else if (resumeCurrent && keywordHit(resumeCurrent)) {
+    locationHit = true;
+    locationNote = "Location matched via current address on CV";
+  }
+
   const expOk =
     input.experienceYears == null
       ? false
@@ -171,9 +193,9 @@ export function scoreApplicationMatch(input: {
   notes.push(`Resume match ${resume.resume_score}% (need ≥${threshold}%)`);
   if (locationHit) {
     score += 35;
-    notes.push("Location matched");
+    notes.push(locationNote);
   } else {
-    notes.push("Location did not match job requirement");
+    notes.push(locationNote);
   }
   if (expOk) {
     score += 15;
@@ -609,6 +631,58 @@ export async function applicationExistsByExternal(
   return Array.isArray(rows) && rows.length > 0;
 }
 
+export async function getApplicationByExternal(
+  jobId: number,
+  externalResponseId: string,
+): Promise<JobApplication | null> {
+  const [rows] = (await query(
+    `SELECT * FROM job_applications
+     WHERE job_id = ? AND external_response_id = ?
+     LIMIT 1`,
+    [jobId, externalResponseId],
+  )) as any;
+  return Array.isArray(rows) && rows[0] ? (rows[0] as JobApplication) : null;
+}
+
+export async function updateApplicationResume(
+  id: number,
+  input: {
+    resume_file_name?: string | null;
+    resume_path?: string | null;
+    resume_size?: number | null;
+    resume_url?: string | null;
+    resume_match_score?: number | null;
+    resume_title_snippet?: string | null;
+    match_status?: string | null;
+    match_score?: number | null;
+    match_notes?: string | null;
+  },
+): Promise<boolean> {
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  const put = (col: string, val: unknown) => {
+    if (val === undefined) return;
+    sets.push(`${col} = ?`);
+    params.push(val);
+  };
+  put("resume_file_name", input.resume_file_name);
+  put("resume_path", input.resume_path);
+  put("resume_size", input.resume_size);
+  put("resume_url", input.resume_url);
+  put("resume_match_score", input.resume_match_score);
+  put("resume_title_snippet", input.resume_title_snippet);
+  put("match_status", input.match_status);
+  put("match_score", input.match_score);
+  put("match_notes", input.match_notes);
+  if (!sets.length) return false;
+  params.push(id);
+  const [result] = (await pool.execute(
+    `UPDATE job_applications SET ${sets.join(", ")} WHERE id = ?`,
+    params,
+  )) as any;
+  return Number(result?.affectedRows || 0) > 0;
+}
+
 /** Create Google Form for job if missing; returns updated job. */
 export async function ensureGoogleFormForJob(
   job: JobOpening,
@@ -647,12 +721,76 @@ export async function ensureGoogleFormForJob(
   }
 }
 
+async function materializeGoogleResume(input: {
+  resume_file_id?: string;
+  resume_url?: string;
+  resume_file_name?: string;
+}): Promise<{
+  resume_url: string | null;
+  resume_file_name: string | null;
+  resume_path: string | null;
+  resume_size: number | null;
+  resumeText: string;
+}> {
+  const empty = {
+    resume_url: input.resume_url || null,
+    resume_file_name: input.resume_file_name || (input.resume_url ? "Resume (Google Form)" : null),
+    resume_path: input.resume_url || null,
+    resume_size: null as number | null,
+    resumeText: "",
+  };
+  const fileId = String(input.resume_file_id || "").trim();
+  if (!fileId) return empty;
+
+  try {
+    const fs = await import("fs/promises");
+    const path = await import("path");
+    const {
+      downloadGoogleDriveFile,
+    } = await import("@/lib/google-recruitment-forms");
+    const { extractTextFromResumeFile } = await import("@/lib/resume-match");
+
+    const downloaded = await downloadGoogleDriveFile(fileId);
+    const ext =
+      path.extname(downloaded.name || "").toLowerCase() ||
+      (downloaded.mimeType.includes("pdf") ? ".pdf" : ".bin");
+    const uniqueName = `gform-${fileId.slice(0, 12)}-${Date.now()}${ext}`;
+    const dir = path.join(process.cwd(), "public", "uploads", "recruitment");
+    await fs.mkdir(dir, { recursive: true });
+    const abs = path.join(dir, uniqueName);
+    await fs.writeFile(abs, downloaded.buffer);
+
+    let resumeText = "";
+    try {
+      resumeText = await extractTextFromResumeFile(abs);
+    } catch {
+      resumeText = "";
+    }
+
+    const localPath = `/uploads/recruitment/${uniqueName}`;
+    return {
+      resume_url: `https://drive.google.com/file/d/${fileId}/view`,
+      resume_file_name: downloaded.name || input.resume_file_name || "Resume.pdf",
+      resume_path: localPath,
+      resume_size: downloaded.buffer.length,
+      resumeText,
+    };
+  } catch {
+    return empty;
+  }
+}
+
 /** Pull Google Form responses into job_applications (Best/Discarded). */
 export async function syncGoogleFormApplications(
   job: JobOpening,
-): Promise<{ imported: number; skipped: number; error?: string }> {
+): Promise<{ imported: number; skipped: number; updated: number; error?: string }> {
   if (!job.google_form_id) {
-    return { imported: 0, skipped: 0, error: "No Google Form linked to this job" };
+    return {
+      imported: 0,
+      skipped: 0,
+      updated: 0,
+      error: "No Google Form linked to this job",
+    };
   }
   try {
     const { listGoogleFormResponses } = await import(
@@ -662,11 +800,73 @@ export async function syncGoogleFormApplications(
     const rows = await listGoogleFormResponses(job.google_form_id, fields);
     let imported = 0;
     let skipped = 0;
+    let updated = 0;
     for (const r of rows) {
-      if (await applicationExistsByExternal(job.id, r.external_response_id)) {
+      const existing = await getApplicationByExternal(
+        job.id,
+        r.external_response_id,
+      );
+
+      if (existing) {
+        const missingResume = !(
+          (existing.resume_path &&
+            String(existing.resume_path).startsWith("/uploads/")) ||
+          existing.resume_url
+        );
+        const hasGoogleFile = Boolean(
+          r.resume_file_id || r.resume_url,
+        );
+        if (missingResume && hasGoogleFile) {
+          const materialized = await materializeGoogleResume({
+            resume_file_id: r.resume_file_id,
+            resume_url: r.resume_url,
+            resume_file_name: r.resume_file_name,
+          });
+          if (materialized.resume_path || materialized.resume_url) {
+            const rematch = scoreApplicationMatch({
+              locationText: r.location_text || existing.location_text || "",
+              city: r.city || existing.city || "",
+              experienceYears:
+                r.experience_years ?? existing.experience_years ?? null,
+              jobLocation: job.location,
+              locationKeywords: job.location_keywords,
+              minExperienceYears: Number(job.min_experience_years) || 0,
+              jobTitle: job.title,
+              jobDescription: job.description,
+              jobRequirements: job.requirements,
+              resumeText: materialized.resumeText,
+              candidateTitle: r.current_title || existing.current_title,
+              coverNote: r.cover_note || existing.cover_note,
+              resumeThreshold: Number(job.match_resume_threshold) || 80,
+            });
+            await updateApplicationResume(existing.id, {
+              resume_file_name: materialized.resume_file_name,
+              resume_path: materialized.resume_path,
+              resume_size: materialized.resume_size,
+              resume_url: materialized.resume_url,
+              resume_match_score: rematch.resume_match_score,
+              resume_title_snippet: rematch.resume_title_snippet,
+              // Only auto-promote when resume+location now qualify; never auto-discard.
+              match_status:
+                rematch.match_status === "best_match"
+                  ? "best_match"
+                  : existing.match_status,
+              match_score: rematch.match_score,
+              match_notes: rematch.match_notes,
+            });
+            updated += 1;
+            continue;
+          }
+        }
         skipped += 1;
         continue;
       }
+
+      const materialized = await materializeGoogleResume({
+        resume_file_id: r.resume_file_id,
+        resume_url: r.resume_url,
+        resume_file_name: r.resume_file_name,
+      });
       const match = scoreApplicationMatch({
         locationText: r.location_text,
         city: r.city,
@@ -677,7 +877,7 @@ export async function syncGoogleFormApplications(
         jobTitle: job.title,
         jobDescription: job.description,
         jobRequirements: job.requirements,
-        resumeText: "",
+        resumeText: materialized.resumeText,
         candidateTitle: r.current_title,
         coverNote: r.cover_note,
         resumeThreshold: Number(job.match_resume_threshold) || 80,
@@ -693,9 +893,10 @@ export async function syncGoogleFormApplications(
         current_title: r.current_title || null,
         cover_note: r.cover_note || null,
         answers_json: r.answers_json || null,
-        resume_url: r.resume_url || null,
-        resume_file_name: r.resume_url ? "Resume (Google Form)" : null,
-        resume_path: r.resume_url || null,
+        resume_url: materialized.resume_url,
+        resume_file_name: materialized.resume_file_name,
+        resume_path: materialized.resume_path,
+        resume_size: materialized.resume_size,
         external_response_id: r.external_response_id,
         match_status: match.match_status,
         match_score: match.match_score,
@@ -707,10 +908,10 @@ export async function syncGoogleFormApplications(
       imported += 1;
     }
     await markJobGoogleSynced(job.id);
-    return { imported, skipped };
+    return { imported, skipped, updated };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : "Google sync failed";
-    return { imported: 0, skipped: 0, error: msg };
+    return { imported: 0, skipped: 0, updated: 0, error: msg };
   }
 }
 

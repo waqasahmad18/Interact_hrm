@@ -80,6 +80,38 @@ export function extractResumeTitle(text: string): string {
   return lines[0]?.slice(0, 160) || "";
 }
 
+/**
+ * Prefer "Current / Present address" blocks on a CV.
+ * Permanent / home / domicile addresses must not drive location discard when
+ * a current address is present (even if permanent is another city).
+ */
+export function extractCurrentAddressFromResume(text: string): string {
+  const raw = String(text || "");
+  if (!raw.trim()) return "";
+  const lines = raw.split(/\r?\n/).map((l) => l.trim());
+  const currentRe =
+    /current\s*(address|location|residence|city)|present\s*(address|location)|currently\s*(living|based|residing)|address\s*\(current\)/i;
+  const permanentRe =
+    /permanent\s*(address|residence|city)|home\s*address|domicile|address\s*\(permanent\)/i;
+
+  const currentIdx = lines.findIndex((l) => currentRe.test(l));
+  if (currentIdx >= 0) {
+    const block: string[] = [];
+    for (let i = currentIdx; i < Math.min(lines.length, currentIdx + 5); i += 1) {
+      if (i > currentIdx && permanentRe.test(lines[i])) break;
+      if (lines[i]) block.push(lines[i]);
+    }
+    return block.join(" ").slice(0, 400);
+  }
+
+  // No explicit current block — drop permanent sections so they never veto location.
+  return raw
+    .replace(/permanent\s*(address|residence|city)[\s\S]{0,220}/gi, " ")
+    .replace(/home\s*address[\s\S]{0,220}/gi, " ")
+    .replace(/domicile[\s\S]{0,120}/gi, " ")
+    .slice(0, 500);
+}
+
 export async function extractTextFromResumeFile(
   absolutePath: string,
 ): Promise<string> {
