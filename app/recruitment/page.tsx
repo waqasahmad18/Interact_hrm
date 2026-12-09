@@ -279,6 +279,10 @@ export default function RecruitmentPage() {
   const hiringOpen = String(primaryJob?.status || "").toLowerCase() === "open";
 
   const googleApplyUrl = primaryJob?.google_form_url || "";
+  const careersHubUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/careers`
+      : "/careers";
   const careersUrl =
     typeof window !== "undefined" && primaryJob
       ? `${window.location.origin}/careers/apply/${primaryJob.slug}`
@@ -894,66 +898,102 @@ export default function RecruitmentPage() {
               </div>
 
               <p className={styles.muted} style={{ marginTop: 10 }}>
-                <b>Share with candidates / LinkedIn</b> — Google Form link
-                (docs.google.com). Flow: New job / Save fields → form + link
-                auto generate. Fields edit + Save → Google questions auto
-                update. Staging URL LinkedIn pe mat lagao.
+                <b>Share with candidates / LinkedIn</b> — public Careers page
+                (HRM). Nayi job post create + Hiring open → yahan list mein aa
+                jati hai. Candidate Apply pe form fill karke submit karta hai.
+              </p>
+              <div className={styles.applyBox}>
+                <input
+                  className={styles.applyInput}
+                  readOnly
+                  value={careersHubUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.btnPrimary}`}
+                  onClick={() =>
+                    void copyText(
+                      careersHubUrl,
+                      "Careers page link copied (LinkedIn)",
+                    )
+                  }
+                >
+                  Copy careers link
+                </button>
+                <a
+                  className={`${styles.btn} ${styles.btnGhost}`}
+                  href={careersHubUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open careers
+                </a>
+              </div>
+
+              <p className={styles.muted} style={{ marginTop: 12 }}>
+                <b>This job apply link</b> — LinkedIn pe is role ke liye direct
+                form (slug). Pause pe candidate ko Job Closed dikhega.
               </p>
               <div className={styles.applyBox}>
                 <input
                   className={styles.applyInput}
                   readOnly
                   value={
-                    googleApplyUrl ||
-                    "(Save job & fields — Google Form link yahan auto aayega)"
+                    careersUrl ||
+                    "(Select / save a job post to get apply link)"
                   }
                   onFocus={(e) => e.currentTarget.select()}
                 />
                 <button
                   type="button"
                   className={`${styles.btn} ${styles.btnPrimary}`}
-                  disabled={!googleApplyUrl}
+                  disabled={!careersUrl}
                   onClick={() =>
                     void copyText(
-                      googleApplyUrl,
-                      "Candidate / LinkedIn link copied",
+                      careersUrl,
+                      "This job apply link copied",
                     )
                   }
                 >
-                  Copy share link
+                  Copy apply link
                 </button>
-                {googleApplyUrl ? (
+                {careersUrl ? (
                   <a
                     className={`${styles.btn} ${styles.btnGhost}`}
-                    href={googleApplyUrl}
+                    href={careersUrl}
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Open Google Form
+                    Open apply page
                   </a>
                 ) : null}
               </div>
 
-              <p className={styles.muted} style={{ marginTop: 12 }}>
-                <b>Internal preview only</b> — staging careers page (HR testing).
-                Is link ko LinkedIn pe mat lagao.
-              </p>
-              <div className={styles.applyBox}>
-                <input
-                  className={styles.applyInput}
-                  readOnly
-                  value={careersUrl}
-                  onFocus={(e) => e.currentTarget.select()}
-                />
-                <a
-                  className={`${styles.btn} ${styles.btnGhost}`}
-                  href={careersUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Preview form
-                </a>
-              </div>
+              {googleApplyUrl ? (
+                <>
+                  <p className={styles.muted} style={{ marginTop: 12 }}>
+                    <b>Optional Google Form</b> — backup / sync only (not for
+                    LinkedIn).
+                  </p>
+                  <div className={styles.applyBox}>
+                    <input
+                      className={styles.applyInput}
+                      readOnly
+                      value={googleApplyUrl}
+                      onFocus={(e) => e.currentTarget.select()}
+                    />
+                    <a
+                      className={`${styles.btn} ${styles.btnGhost}`}
+                      href={googleApplyUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open Google Form
+                    </a>
+                  </div>
+                </>
+              ) : null}
 
               {canManage ? (
                 <div className={styles.applyBox} style={{ marginTop: 10 }}>

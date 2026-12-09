@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import styles from "./apply.module.css";
 
@@ -208,7 +209,11 @@ export default function PublicApplyPage() {
     <div className={styles.page}>
       <div className={styles.hero} style={coverStyle}>
         <div className={styles.heroInner}>
-          <p className={styles.eyebrow}>Careers</p>
+          <p className={styles.eyebrow}>
+            <Link href="/careers" style={{ color: "inherit", textDecoration: "none" }}>
+              Careers
+            </Link>
+          </p>
           <h1 className={styles.brand}>{job?.company || "Interact Global"}</h1>
           <p className={styles.tagline}>
             {job?.brand_tagline ||

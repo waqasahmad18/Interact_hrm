@@ -6,6 +6,7 @@ import {
   createApplication,
   ensureJobFormFields,
   getJobBySlug,
+  listJobOpenings,
   scoreApplicationMatch,
 } from "@/lib/recruitment";
 import { extractTextFromResumeFile } from "@/lib/resume-match";
@@ -18,6 +19,27 @@ const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads", "recruitment");
 
 export async function GET(req: NextRequest) {
   try {
+    const list = String(req.nextUrl.searchParams.get("list") || "").trim();
+    if (list === "open" || list === "1") {
+      const jobs = await listJobOpenings({ status: "open" });
+      return NextResponse.json({
+        success: true,
+        jobs: jobs.map((j) => ({
+          id: j.id,
+          slug: j.slug,
+          title: j.title,
+          company: j.company,
+          department: j.department,
+          location: j.location,
+          employment_type: j.employment_type,
+          min_experience_years: j.min_experience_years,
+          brand_tagline: j.brand_tagline || null,
+          cover_image_url: j.cover_image_url || null,
+          description: String(j.description || "").slice(0, 280),
+        })),
+      });
+    }
+
     const slug = String(req.nextUrl.searchParams.get("slug") || "").trim();
     if (!slug) {
       return NextResponse.json(

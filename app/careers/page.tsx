@@ -1,0 +1,116 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import styles from "./careers.module.css";
+
+type PublicJob = {
+  id: number;
+  slug: string;
+  title: string;
+  company: string;
+  department?: string | null;
+  location: string;
+  employment_type?: string;
+  min_experience_years: number;
+  brand_tagline?: string | null;
+  description?: string | null;
+};
+
+export default function CareersHubPage() {
+  const [jobs, setJobs] = useState<PublicJob[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setLoading(true);
+      setError("");
+      try {
+        const res = await fetch("/api/recruitment/apply?list=open", {
+          cache: "no-store",
+        });
+        const data = await res.json();
+        if (cancelled) return;
+        if (!data.success) {
+          setError(data.error || "Could not load open roles");
+          setJobs([]);
+          return;
+        }
+        setJobs(Array.isArray(data.jobs) ? data.jobs : []);
+      } catch {
+        if (!cancelled) setError("Could not load open roles");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const company = jobs[0]?.company || "Interact Global";
+
+  return (
+    <div className={styles.page}>
+      <div className={styles.hero}>
+        <div className={styles.heroInner}>
+          <p className={styles.eyebrow}>Careers</p>
+          <h1 className={styles.brand}>{company}</h1>
+          <p className={styles.tagline}>
+            Open roles — pick a position, fill the form, and submit your CV.
+            New job posts appear here when hiring is open.
+          </p>
+        </div>
+      </div>
+
+      <div className={styles.shell}>
+        {loading ? <p className={styles.muted}>Loading open roles…</p> : null}
+        {error ? <p className={styles.error}>{error}</p> : null}
+        {!loading && !error && !jobs.length ? (
+          <p className={styles.empty}>
+            No open positions right now. Please check back soon.
+          </p>
+        ) : null}
+
+        {!loading && jobs.length ? (
+          <div className={styles.list}>
+            {jobs.map((j) => (
+              <Link
+                key={j.id}
+                href={`/careers/apply/${encodeURIComponent(j.slug)}`}
+                className={styles.card}
+              >
+                <h2 className={styles.cardTitle}>{j.title}</h2>
+                <p className={styles.meta}>
+                  {j.company}
+                  {j.department ? ` · ${j.department}` : ""}
+                  {j.brand_tagline ? ` · ${j.brand_tagline}` : ""}
+                </p>
+                <div className={styles.chips}>
+                  {j.location ? (
+                    <span className={styles.chip}>{j.location}</span>
+                  ) : null}
+                  <span className={styles.chip}>
+                    {j.min_experience_years}+ years
+                  </span>
+                  {j.employment_type ? (
+                    <span className={styles.chip}>{j.employment_type}</span>
+                  ) : null}
+                </div>
+                {j.description ? (
+                  <p className={styles.blurb}>
+                    {j.description}
+                    {j.description.length >= 280 ? "…" : ""}
+                  </p>
+                ) : null}
+                <p className={styles.cta}>Apply now →</p>
+              </Link>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
