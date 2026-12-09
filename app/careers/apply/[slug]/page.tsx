@@ -96,7 +96,9 @@ export default function PublicApplyPage() {
   const coverStyle = useMemo(() => {
     if (job?.cover_image_url) {
       return {
-        backgroundImage: `linear-gradient(180deg, rgba(11,18,32,0.55), rgba(11,18,32,0.72)), url(${job.cover_image_url})`,
+        backgroundImage: `linear-gradient(180deg, rgba(255,255,255,0.88), rgba(230,249,252,0.92)), url(${job.cover_image_url})`,
+        backgroundSize: "cover",
+        backgroundPosition: "center",
       } as React.CSSProperties;
     }
     return undefined;
@@ -209,6 +211,12 @@ export default function PublicApplyPage() {
     <div className={styles.page}>
       <div className={styles.hero} style={coverStyle}>
         <div className={styles.heroInner}>
+          <Link href="/careers" className={styles.backLink}>
+            <span className={styles.backArrow} aria-hidden>
+              ←
+            </span>
+            Back to Careers
+          </Link>
           <div className={styles.brandRow}>
             <div className={styles.logoWrap}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -216,20 +224,13 @@ export default function PublicApplyPage() {
                 className={styles.logo}
                 src="/interact-globe-logo.png"
                 alt={job?.company || "Interact Global"}
-                width={58}
-                height={58}
+                width={54}
+                height={54}
                 draggable={false}
               />
             </div>
             <div className={styles.brandText}>
-              <p className={styles.eyebrow}>
-                <Link
-                  href="/careers"
-                  style={{ color: "inherit", textDecoration: "none" }}
-                >
-                  Careers
-                </Link>
-              </p>
+              <p className={styles.eyebrow}>Careers</p>
               <h1 className={styles.brand}>
                 {job?.company || "Interact Global"}
               </h1>
