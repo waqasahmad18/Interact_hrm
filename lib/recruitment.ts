@@ -515,10 +515,29 @@ export async function replaceJobFormFields(
   }
 }
 
-/** Hard-delete job, its form fields, and applications. */
+/** Hard-delete job, its form fields, applications, and local CV files. */
 export async function deleteJobOpening(jobId: number): Promise<boolean> {
   const existing = await getJobById(jobId);
   if (!existing) return false;
+
+  const apps = await listApplications({ jobId, limit: 300 });
+  try {
+    const path = await import("path");
+    const fs = await import("fs/promises");
+    for (const app of apps) {
+      const rel = String(app.resume_path || "");
+      if (!rel.startsWith("/uploads/recruitment/")) continue;
+      const abs = path.join(process.cwd(), "public", rel.replace(/^\//, ""));
+      try {
+        await fs.unlink(abs);
+      } catch {
+        /* file may already be gone */
+      }
+    }
+  } catch {
+    /* keep DB delete even if disk cleanup fails */
+  }
+
   await pool.execute(`DELETE FROM job_applications WHERE job_id = ?`, [jobId]);
   await pool.execute(`DELETE FROM job_form_fields WHERE job_id = ?`, [jobId]);
   const [result] = (await pool.execute(
@@ -526,6 +545,11 @@ export async function deleteJobOpening(jobId: number): Promise<boolean> {
     [jobId],
   )) as any;
   return Number(result?.affectedRows || 0) > 0;
+}
+
+/** Hiring = open (fetch CVs). Pause fetching = paused (no sync / no new apply). */
+export function isJobHiringOpen(job: { status?: string | null }): boolean {
+  return String(job?.status || "").toLowerCase() === "open";
 }
 
 export async function ensureJobFormFields(jobId: number): Promise<JobFormField[]> {

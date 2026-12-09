@@ -407,7 +407,37 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    if (action === "set_hiring_state") {
+      const next =
+        String(body.state || body.status || "").toLowerCase() === "paused"
+          ? "paused"
+          : "open";
+      const ok = await updateJobOpening(jobId, { status: next });
+      if (!ok) {
+        return NextResponse.json(
+          { success: false, error: "Job not found" },
+          { status: 404 },
+        );
+      }
+      const updated = await getJobById(jobId);
+      return NextResponse.json({
+        success: true,
+        job: updated,
+        status: next,
+      });
+    }
+
     if (action === "sync_google_form") {
+      if (String(job.status || "").toLowerCase() !== "open") {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              "Hiring is paused for this job — resume Hiring to sync new CVs",
+          },
+          { status: 400 },
+        );
+      }
       let working = job;
       if (!working.google_form_id) {
         const created = await ensureGoogleFormForJob(job);

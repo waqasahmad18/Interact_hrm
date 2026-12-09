@@ -200,6 +200,42 @@ function emptyBuilder() {
   };
 }
 
+/** Sample JD for creating / testing a Software Engineer post. */
+function softwareEngineerBuilderDraft() {
+  return {
+    ...emptyBuilder(),
+    title: "Software Engineer",
+    department: "Engineering",
+    location: "WAPDA Town Phase 1, Lahore",
+    location_keywords: "lahore,wapda,wapda town,phase 1,phase-1",
+    employment_type: "Full-time",
+    min_experience_years: 2,
+    brand_tagline: "On-site · Lahore · Full-stack · 2+ years",
+    match_resume_threshold: 80,
+    description: `Interact Global is hiring a Software Engineer for our Lahore office (WAPDA Town Phase 1).
+
+You will build and maintain production web applications used across our operations — from internal HR / ops tools to customer-facing features. You will work with product and senior engineers to ship reliable features, fix bugs, and improve performance.
+
+Key responsibilities:
+• Design, develop, and maintain full-stack features (frontend + backend APIs).
+• Write clean, testable code in modern JavaScript/TypeScript and/or PHP (Laravel).
+• Integrate REST APIs, databases, and third-party services.
+• Participate in code reviews, debugging, and production incident resolution.
+• Improve UI/UX quality, accessibility, and page performance.
+• Collaborate with QA and stakeholders to clarify requirements and ship on time.
+• Document technical decisions and keep pull requests review-ready.`,
+    requirements: `Requirements:
+• Bachelor's in Computer Science / Software Engineering (or equivalent practical experience).
+• Minimum 2 years professional experience as a Software Engineer / Full Stack Developer.
+• Strong with at least one modern frontend stack (React.js / Next.js) and JavaScript/TypeScript.
+• Backend experience with Node.js and/or Laravel (PHP); solid SQL / relational DB skills.
+• Comfortable with Git, REST APIs, debugging, and basic testing.
+• Good communication and ownership of assigned features end-to-end.
+• Preferred: Tailwind CSS, MongoDB/MySQL, Docker, CI basics.
+• Must be able to work on-site at WAPDA Town Phase 1, Lahore.`,
+  };
+}
+
 export default function RecruitmentPage() {
   const [tab, setTab] = useState<TabId>("best_match");
   const [loading, setLoading] = useState(true);
@@ -235,10 +271,12 @@ export default function RecruitmentPage() {
 
   const primaryJob = useMemo(() => {
     if (selectedJobId) {
-      return jobs.find((j) => j.id === selectedJobId) || jobs[0];
+      return jobs.find((j) => j.id === selectedJobId) || null;
     }
-    return jobs.find((j) => j.slug === "it-network-administrator") || jobs[0];
+    return null;
   }, [jobs, selectedJobId]);
+
+  const hiringOpen = String(primaryJob?.status || "").toLowerCase() === "open";
 
   const googleApplyUrl = primaryJob?.google_form_url || "";
   const careersUrl =
@@ -255,6 +293,8 @@ export default function RecruitmentPage() {
       const vid = viewerId();
       if (vid) params.set("viewerId", vid);
       if (q.trim()) params.set("q", q.trim());
+      // Always scope CVs to the selected job post (never mix all jobs).
+      if (selectedJobId > 0) params.set("job_id", String(selectedJobId));
       const res = await fetch(`/api/recruitment?${params}`, {
         cache: "no-store",
         headers: viewerHeaders(),
@@ -266,24 +306,42 @@ export default function RecruitmentPage() {
         setApplications([]);
         return;
       }
+      const nextJobs: JobRow[] = Array.isArray(data.jobs) ? data.jobs : [];
       setCanManage(Boolean(data.canManage));
       setGoogleConfigured(Boolean(data.googleConfigured));
       setGoogleError(data.googleError ? String(data.googleError) : null);
-      setJobs(Array.isArray(data.jobs) ? data.jobs : []);
-      setApplications(Array.isArray(data.applications) ? data.applications : []);
+      setJobs(nextJobs);
       setPresets(Array.isArray(data.presets) ? data.presets : []);
+
+      let activeId = selectedJobId;
+      if (!activeId || !nextJobs.some((j) => j.id === activeId)) {
+        activeId = nextJobs[0]?.id || 0;
+        if (activeId !== selectedJobId) setSelectedJobId(activeId);
+      }
+
+      let apps: AppRow[] = Array.isArray(data.applications)
+        ? data.applications
+        : [];
+      if (activeId) {
+        apps = apps.filter((a) => Number(a.job_id) === activeId);
+      } else {
+        apps = [];
+      }
+      setApplications(apps);
       setSummary({
-        jobs_open: data.summary?.jobs_open || 0,
-        applications: data.summary?.applications || 0,
-        best_match: data.summary?.best_match || 0,
-        discarded: data.summary?.discarded || 0,
+        jobs_open: nextJobs.filter(
+          (j) => String(j.status || "").toLowerCase() === "open",
+        ).length,
+        applications: apps.length,
+        best_match: apps.filter((a) => a.match_status === "best_match").length,
+        discarded: apps.filter((a) => a.match_status === "discarded").length,
       });
     } catch {
       setError("Network error loading recruitment");
     } finally {
       setLoading(false);
     }
-  }, [q]);
+  }, [q, selectedJobId]);
 
   const loadJobBuilder = useCallback(async (jobId: number) => {
     if (!jobId) return;
@@ -422,6 +480,10 @@ export default function RecruitmentPage() {
 
   async function syncGoogleForm() {
     if (!primaryJob || formBusy) return;
+    if (!hiringOpen) {
+      toastError("Hiring is paused — press Hiring to fetch new CVs");
+      return;
+    }
     setFormBusy(true);
     try {
       const res = await fetch("/api/recruitment", {
@@ -452,10 +514,46 @@ export default function RecruitmentPage() {
     }
   }
 
+  async function toggleHiringState() {
+    if (!primaryJob || formBusy || !canManage) return;
+    const next = hiringOpen ? "paused" : "open";
+    setFormBusy(true);
+    try {
+      const res = await fetch("/api/recruitment", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...viewerHeaders(),
+        },
+        body: JSON.stringify({
+          action: "set_hiring_state",
+          job_id: primaryJob.id,
+          state: next,
+          viewerId: viewerId() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        toastError(data.error || "Could not update hiring state");
+        return;
+      }
+      toastSuccess(
+        next === "paused"
+          ? "Paused fetching — new CVs will not sync"
+          : "Hiring resumed — you can sync new CVs",
+      );
+      await load();
+    } catch {
+      toastError("Could not update hiring state");
+    } finally {
+      setFormBusy(false);
+    }
+  }
+
   async function deleteJobPost() {
     if (!primaryJob || formBusy || !canManage) return;
     const ok = window.confirm(
-      `Delete job post "${primaryJob.title}"?\n\nThis removes the job, form fields, and all applications. This cannot be undone.`,
+      `Delete job post "${primaryJob.title}"?\n\nThis removes the job, form fields, all CVs/applications for this post, and local resume files. This cannot be undone.`,
     );
     if (!ok) return;
     setFormBusy(true);
@@ -696,6 +794,59 @@ export default function RecruitmentPage() {
 
           {error ? <p className={styles.error}>{error}</p> : null}
 
+          {tab !== "builder" ? (
+            <div className={styles.card}>
+              <div className={styles.cardHead}>
+                <div>
+                  <h2 className={styles.cardTitle}>Job posts</h2>
+                  <p className={styles.muted}>
+                    Click a job to see only that post&apos;s CVs below.
+                  </p>
+                </div>
+                {canManage ? (
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnPrimary}`}
+                    onClick={() => startNewJob()}
+                  >
+                    New job post
+                  </button>
+                ) : null}
+              </div>
+              {jobs.length ? (
+                <div className={styles.jobPicker}>
+                  {jobs.map((j) => {
+                    const on = j.id === (primaryJob?.id || selectedJobId);
+                    const open =
+                      String(j.status || "").toLowerCase() === "open";
+                    return (
+                      <button
+                        key={j.id}
+                        type="button"
+                        className={`${styles.jobPick}${on ? ` ${styles.jobPickOn}` : ""}`}
+                        onClick={() => setSelectedJobId(j.id)}
+                      >
+                        <span className={styles.jobPickTitle}>{j.title}</span>
+                        <span className={styles.jobPickMeta}>
+                          {j.location} · {j.applications_total ?? 0} CVs
+                        </span>
+                        <span
+                          className={`${styles.jobPickState}${
+                            open ? ` ${styles.jobPickHiring}` : ` ${styles.jobPickPaused}`
+                          }`}
+                        >
+                          {open ? "Hiring" : "Pause fetching"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className={styles.muted}>No job posts yet.</p>
+              )}
+            </div>
+          ) : null}
+
           {primaryJob && tab !== "builder" ? (
             <div className={styles.card}>
               <div className={styles.cardHead}>
@@ -704,17 +855,25 @@ export default function RecruitmentPage() {
                   <p className={styles.muted}>
                     {primaryJob.company} · {primaryJob.location} ·{" "}
                     {primaryJob.min_experience_years}+ years ·{" "}
-                    {primaryJob.status}
+                    {hiringOpen ? "Hiring" : "Pause fetching"}
                   </p>
                 </div>
                 {canManage ? (
                   <div className={styles.applyBox}>
                     <button
                       type="button"
-                      className={`${styles.btn} ${styles.btnPrimary}`}
-                      onClick={() => startNewJob()}
+                      className={`${styles.btn} ${
+                        hiringOpen ? styles.btnWarn : styles.btnPrimary
+                      }`}
+                      disabled={formBusy}
+                      onClick={() => void toggleHiringState()}
+                      title={
+                        hiringOpen
+                          ? "Stop syncing new CVs for this job"
+                          : "Resume hiring and allow CV sync"
+                      }
                     >
-                      New job post
+                      {hiringOpen ? "Pause fetching" : "Hiring"}
                     </button>
                     <button
                       type="button"
@@ -808,11 +967,21 @@ export default function RecruitmentPage() {
                   <button
                     type="button"
                     className={`${styles.btn} ${styles.btnGhost}`}
-                    disabled={formBusy || !googleApplyUrl}
+                    disabled={formBusy || !googleApplyUrl || !hiringOpen}
                     onClick={() => void syncGoogleForm()}
+                    title={
+                      hiringOpen
+                        ? "Pull new Google Form responses into this job"
+                        : "Paused — resume Hiring to sync"
+                    }
                   >
                     Sync responses → HRM
                   </button>
+                  {!hiringOpen ? (
+                    <span className={styles.muted}>
+                      Pause fetching is on — new CVs will not sync for this job.
+                    </span>
+                  ) : null}
                   <button
                     type="button"
                     className={`${styles.btn} ${styles.btnGhost}`}
@@ -868,24 +1037,14 @@ export default function RecruitmentPage() {
             <div className={styles.toolbar}>
               <input
                 className={styles.search}
-                placeholder="Search name, email, phone, city…"
+                placeholder={
+                  primaryJob
+                    ? `Search in “${primaryJob.title}”…`
+                    : "Search name, email, phone, city…"
+                }
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
               />
-              {jobs.length > 1 ? (
-                <select
-                  className={styles.search}
-                  style={{ maxWidth: 260 }}
-                  value={selectedJobId || primaryJob?.id || ""}
-                  onChange={(e) => setSelectedJobId(Number(e.target.value) || 0)}
-                >
-                  {jobs.map((j) => (
-                    <option key={j.id} value={j.id}>
-                      {j.title}
-                    </option>
-                  ))}
-                </select>
-              ) : null}
             </div>
           ) : null}
 
@@ -898,13 +1057,31 @@ export default function RecruitmentPage() {
                   <h2 className={styles.cardTitle}>
                     {builder.job_id ? "Edit job post" : "Create job post"}
                   </h2>
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnGhost}`}
-                    onClick={() => startNewJob()}
-                  >
-                    Reset / new
-                  </button>
+                  <div className={styles.applyBox}>
+                    {!builder.job_id ? (
+                      <button
+                        type="button"
+                        className={`${styles.btn} ${styles.btnGhost}`}
+                        onClick={() => {
+                          setBuilder(softwareEngineerBuilderDraft());
+                          setFields([]);
+                          setSelectedJobId(0);
+                          toastSuccess(
+                            "Software Engineer JD filled — review & Save job & fields",
+                          );
+                        }}
+                      >
+                        Fill Software Engineer JD
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnGhost}`}
+                      onClick={() => startNewJob()}
+                    >
+                      Reset / new
+                    </button>
+                  </div>
                 </div>
 
                 <div className={styles.formGrid}>
@@ -1345,7 +1522,11 @@ export default function RecruitmentPage() {
             <div className={styles.card} style={{ padding: 0 }}>
               <div className={styles.tableWrap}>
                 {filtered.length === 0 ? (
-                  <div className={styles.empty}>No applications in this view.</div>
+                  <div className={styles.empty}>
+                    {primaryJob
+                      ? `No applications for “${primaryJob.title}” in this view.`
+                      : "Select a job post to see its CVs."}
+                  </div>
                 ) : (
                   <table className={styles.table}>
                     <thead>
