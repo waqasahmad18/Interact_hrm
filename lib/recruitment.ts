@@ -20,6 +20,10 @@ export type JobOpening = {
   requirements: string | null;
   status: string;
   apply_token: string;
+  google_form_id?: string | null;
+  google_form_url?: string | null;
+  google_form_edit_url?: string | null;
+  google_last_sync_at?: string | null;
   applications_total?: number;
   applications_best?: number;
   applications_discarded?: number;
@@ -39,6 +43,8 @@ export type JobApplication = {
   resume_file_name: string | null;
   resume_path: string | null;
   resume_size: number | null;
+  resume_url?: string | null;
+  external_response_id?: string | null;
   match_status: string;
   match_score: number;
   match_notes: string | null;
@@ -268,6 +274,8 @@ export async function createApplication(input: {
   resume_file_name?: string | null;
   resume_path?: string | null;
   resume_size?: number | null;
+  resume_url?: string | null;
+  external_response_id?: string | null;
   match_status: string;
   match_score: number;
   match_notes?: string | null;
@@ -277,9 +285,9 @@ export async function createApplication(input: {
   const [result] = (await pool.execute(
     `INSERT INTO job_applications
       (job_id, full_name, email, phone, city, location_text, experience_years, current_title,
-       cover_note, resume_file_name, resume_path, resume_size, match_status, match_score,
-       match_notes, source, ip_address)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       cover_note, resume_file_name, resume_path, resume_size, resume_url, external_response_id,
+       match_status, match_score, match_notes, source, ip_address)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       input.job_id,
       input.full_name,
@@ -293,6 +301,8 @@ export async function createApplication(input: {
       input.resume_file_name || null,
       input.resume_path || null,
       input.resume_size ?? null,
+      input.resume_url || null,
+      input.external_response_id || null,
       input.match_status,
       input.match_score,
       input.match_notes || null,
@@ -301,6 +311,119 @@ export async function createApplication(input: {
     ],
   )) as any;
   return Number(result?.insertId) || 0;
+}
+
+export async function attachGoogleFormToJob(
+  jobId: number,
+  input: { formId: string; formUrl: string; editUrl: string },
+): Promise<void> {
+  await pool.execute(
+    `UPDATE job_openings
+     SET google_form_id = ?, google_form_url = ?, google_form_edit_url = ?
+     WHERE id = ?`,
+    [input.formId, input.formUrl, input.editUrl, jobId],
+  );
+}
+
+export async function markJobGoogleSynced(jobId: number): Promise<void> {
+  await pool.execute(
+    `UPDATE job_openings SET google_last_sync_at = NOW() WHERE id = ?`,
+    [jobId],
+  );
+}
+
+export async function applicationExistsByExternal(
+  jobId: number,
+  externalResponseId: string,
+): Promise<boolean> {
+  const [rows] = (await query(
+    `SELECT id FROM job_applications
+     WHERE job_id = ? AND external_response_id = ?
+     LIMIT 1`,
+    [jobId, externalResponseId],
+  )) as any;
+  return Array.isArray(rows) && rows.length > 0;
+}
+
+/** Create Google Form for job if missing; returns updated job. */
+export async function ensureGoogleFormForJob(
+  job: JobOpening,
+): Promise<{ job: JobOpening; created: boolean; error?: string }> {
+  if (job.google_form_id && job.google_form_url) {
+    return { job, created: false };
+  }
+  try {
+    const { createGoogleFormForJob } = await import(
+      "@/lib/google-recruitment-forms"
+    );
+    const created = await createGoogleFormForJob(job);
+    await attachGoogleFormToJob(job.id, {
+      formId: created.formId,
+      formUrl: created.formUrl,
+      editUrl: created.editUrl,
+    });
+    const refreshed = await getJobById(job.id);
+    return { job: refreshed || job, created: true };
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : "Google Form create failed";
+    return { job, created: false, error: msg };
+  }
+}
+
+/** Pull Google Form responses into job_applications (Best/Discarded). */
+export async function syncGoogleFormApplications(
+  job: JobOpening,
+): Promise<{ imported: number; skipped: number; error?: string }> {
+  if (!job.google_form_id) {
+    return { imported: 0, skipped: 0, error: "No Google Form linked to this job" };
+  }
+  try {
+    const { listGoogleFormResponses } = await import(
+      "@/lib/google-recruitment-forms"
+    );
+    const rows = await listGoogleFormResponses(job.google_form_id);
+    let imported = 0;
+    let skipped = 0;
+    for (const r of rows) {
+      if (await applicationExistsByExternal(job.id, r.external_response_id)) {
+        skipped += 1;
+        continue;
+      }
+      const match = scoreApplicationMatch({
+        locationText: r.location_text,
+        city: r.city,
+        experienceYears: r.experience_years,
+        jobLocation: job.location,
+        locationKeywords: job.location_keywords,
+        minExperienceYears: Number(job.min_experience_years) || 0,
+      });
+      await createApplication({
+        job_id: job.id,
+        full_name: r.full_name,
+        email: r.email,
+        phone: r.phone || null,
+        city: r.city || null,
+        location_text: r.location_text || null,
+        experience_years: r.experience_years,
+        current_title: r.current_title || null,
+        cover_note: r.cover_note || null,
+        resume_url: r.resume_url || null,
+        resume_file_name: r.resume_url ? "Resume link" : null,
+        resume_path: r.resume_url || null,
+        external_response_id: r.external_response_id,
+        match_status: match.match_status,
+        match_score: match.match_score,
+        match_notes: match.match_notes,
+        source: "google_form",
+      });
+      imported += 1;
+    }
+    await markJobGoogleSynced(job.id);
+    return { imported, skipped };
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : "Google sync failed";
+    return { imported: 0, skipped: 0, error: msg };
+  }
 }
 
 export async function updateApplicationMatchStatus(

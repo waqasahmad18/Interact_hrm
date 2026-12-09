@@ -16,6 +16,10 @@ type JobRow = {
   status: string;
   description?: string | null;
   requirements?: string | null;
+  google_form_id?: string | null;
+  google_form_url?: string | null;
+  google_form_edit_url?: string | null;
+  google_last_sync_at?: string | null;
   applications_total?: number;
   applications_best?: number;
   applications_discarded?: number;
@@ -32,6 +36,7 @@ type AppRow = {
   experience_years?: number | null;
   current_title?: string | null;
   resume_path?: string | null;
+  resume_url?: string | null;
   resume_file_name?: string | null;
   match_status: string;
   match_score: number;
@@ -77,16 +82,16 @@ export default function RecruitmentPage() {
   });
   const [q, setQ] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [googleConfigured, setGoogleConfigured] = useState(false);
+  const [googleError, setGoogleError] = useState<string | null>(null);
+  const [formBusy, setFormBusy] = useState(false);
 
   const primaryJob = useMemo(
     () => jobs.find((j) => j.slug === "it-network-administrator") || jobs[0],
     [jobs],
   );
 
-  const applyUrl = useMemo(() => {
-    if (!primaryJob?.slug || typeof window === "undefined") return "";
-    return `${window.location.origin}/careers/apply/${primaryJob.slug}`;
-  }, [primaryJob]);
+  const googleApplyUrl = primaryJob?.google_form_url || "";
 
   const load = useCallback(async () => {
     setError("");
@@ -107,6 +112,8 @@ export default function RecruitmentPage() {
         return;
       }
       setCanManage(Boolean(data.canManage));
+      setGoogleConfigured(Boolean(data.googleConfigured));
+      setGoogleError(data.googleError ? String(data.googleError) : null);
       setJobs(Array.isArray(data.jobs) ? data.jobs : []);
       setApplications(Array.isArray(data.applications) ? data.applications : []);
       setSummary({
@@ -165,13 +172,82 @@ export default function RecruitmentPage() {
     }
   }
 
-  async function copyApplyLink() {
-    if (!applyUrl) return;
+  async function copyGoogleLink() {
+    if (!googleApplyUrl) {
+      toastError("Google Form URL not ready yet");
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(applyUrl);
-      toastSuccess("Apply link copied");
+      await navigator.clipboard.writeText(googleApplyUrl);
+      toastSuccess("Google Form link copied (safe for LinkedIn)");
     } catch {
       toastError("Copy failed — select the link manually");
+    }
+  }
+
+  async function createGoogleForm() {
+    if (!primaryJob || formBusy) return;
+    setFormBusy(true);
+    try {
+      const res = await fetch("/api/recruitment", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...viewerHeaders(),
+        },
+        body: JSON.stringify({
+          action: "create_google_form",
+          job_id: primaryJob.id,
+          viewerId: viewerId() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        toastError(data.error || "Google Form create failed");
+        return;
+      }
+      toastSuccess(
+        data.created
+          ? "Google Form created — copy link for LinkedIn"
+          : "Google Form already linked",
+      );
+      await load();
+    } catch {
+      toastError("Google Form create failed");
+    } finally {
+      setFormBusy(false);
+    }
+  }
+
+  async function syncGoogleForm() {
+    if (!primaryJob || formBusy) return;
+    setFormBusy(true);
+    try {
+      const res = await fetch("/api/recruitment", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...viewerHeaders(),
+        },
+        body: JSON.stringify({
+          action: "sync_google_form",
+          job_id: primaryJob.id,
+          viewerId: viewerId() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        toastError(data.error || "Sync failed");
+        return;
+      }
+      toastSuccess(
+        `Synced: ${data.imported || 0} new, ${data.skipped || 0} already imported`,
+      );
+      await load();
+    } catch {
+      toastError("Sync failed");
+    } finally {
+      setFormBusy(false);
     }
   }
 
@@ -183,8 +259,8 @@ export default function RecruitmentPage() {
             <p className={styles.eyebrow}>People · Hiring</p>
             <h1 className={styles.title}>Recruitment</h1>
             <p className={styles.subtitle}>
-              Public apply link for LinkedIn / careers — applications land here
-              with location-based Best match vs Discarded.
+              LinkedIn pe Google Form URL lagao (HRM/staging URL expose nahi).
+              Sync se applications yahan Best match / Discarded mein aati hain.
             </p>
           </div>
         </header>
@@ -218,33 +294,79 @@ export default function RecruitmentPage() {
                 {primaryJob.company} · {primaryJob.location} ·{" "}
                 {primaryJob.min_experience_years}+ years · {primaryJob.status}
               </p>
+
+              <p className={styles.muted} style={{ marginTop: 10 }}>
+                <b>Public apply (Google Form only)</b> — LinkedIn / careers pe
+                sirf yeh URL. Staging/HRM IP expose nahi hota.
+              </p>
               <div className={styles.applyBox}>
                 <input
                   className={styles.applyInput}
                   readOnly
-                  value={applyUrl}
+                  value={
+                    googleApplyUrl ||
+                    "(Google Form not created yet — click Create Google Form)"
+                  }
                   onFocus={(e) => e.currentTarget.select()}
                 />
                 <button
                   type="button"
                   className={`${styles.btn} ${styles.btnPrimary}`}
-                  onClick={() => void copyApplyLink()}
+                  disabled={!googleApplyUrl}
+                  onClick={() => void copyGoogleLink()}
                 >
-                  Copy apply link
+                  Copy Google link
                 </button>
-                <a
-                  className={`${styles.btn} ${styles.btnGhost}`}
-                  href={applyUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open form
-                </a>
+                {googleApplyUrl ? (
+                  <a
+                    className={`${styles.btn} ${styles.btnGhost}`}
+                    href={googleApplyUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open Google Form
+                  </a>
+                ) : null}
               </div>
-              <p className={styles.muted} style={{ marginTop: 8 }}>
-                LinkedIn / InteractGlobals careers pe yeh link lagao — candidate
-                form fill karega; data yahan aayega.
-              </p>
+
+              {canManage ? (
+                <div className={styles.applyBox} style={{ marginTop: 10 }}>
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnPrimary}`}
+                    disabled={formBusy || Boolean(googleApplyUrl)}
+                    onClick={() => void createGoogleForm()}
+                  >
+                    {formBusy
+                      ? "Working…"
+                      : googleApplyUrl
+                        ? "Google Form ready"
+                        : "Create Google Form"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnGhost}`}
+                    disabled={formBusy || !googleApplyUrl}
+                    onClick={() => void syncGoogleForm()}
+                  >
+                    Sync responses → HRM
+                  </button>
+                </div>
+              ) : null}
+
+              {!googleConfigured ? (
+                <p className={styles.error} style={{ marginTop: 10 }}>
+                  Google API credentials staging pe set nahi.{" "}
+                  {googleError ||
+                    "GOOGLE_RECRUITMENT_CREDENTIALS_JSON / _FILE add karein (Forms API service account)."}
+                </p>
+              ) : null}
+
+              {primaryJob.google_last_sync_at ? (
+                <p className={styles.muted} style={{ marginTop: 8 }}>
+                  Last sync: {String(primaryJob.google_last_sync_at).slice(0, 19)}
+                </p>
+              ) : null}
             </div>
           ) : null}
 
@@ -355,9 +477,9 @@ export default function RecruitmentPage() {
                             </div>
                           </td>
                           <td>
-                            {a.resume_path ? (
+                            {a.resume_url || a.resume_path ? (
                               <a
-                                href={a.resume_path}
+                                href={a.resume_url || a.resume_path || "#"}
                                 target="_blank"
                                 rel="noreferrer"
                               >

@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAdminLoginId } from "@/lib/admin-settings";
+import { googleRecruitmentCredsStatus } from "@/lib/google-recruitment-forms";
 import {
+  ensureGoogleFormForJob,
   ensureNetworkAdminJob,
+  getJobById,
   listApplications,
   listJobOpenings,
+  syncGoogleFormApplications,
   updateApplicationMatchStatus,
   viewerRecruitmentAccess,
 } from "@/lib/recruitment";
@@ -83,15 +87,101 @@ export async function GET(req: NextRequest) {
         .length,
     };
 
+    const google = googleRecruitmentCredsStatus();
     return NextResponse.json({
       success: true,
       jobs,
       applications,
       summary,
       canManage: access.canManage,
+      googleConfigured: google.configured,
+      googleError: google.configured ? null : google.error || null,
     });
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : "Failed to load recruitment";
+    return NextResponse.json({ success: false, error: msg }, { status: 500 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const viewerId = viewerIdFrom(req, body);
+    const access = await viewerRecruitmentAccess(viewerId, {
+      isAdminPortal: isAdminPortalRequest(req, body),
+    });
+    if (!access.ok || !access.canManage) {
+      return NextResponse.json(
+        { success: false, error: access.error || "Manage permission required" },
+        { status: 403 },
+      );
+    }
+
+    const action = String(body.action || "").trim();
+    const jobId = Number(body.job_id || 0);
+    if (!jobId) {
+      return NextResponse.json(
+        { success: false, error: "job_id required" },
+        { status: 400 },
+      );
+    }
+    const job = await getJobById(jobId);
+    if (!job) {
+      return NextResponse.json(
+        { success: false, error: "Job not found" },
+        { status: 404 },
+      );
+    }
+
+    if (action === "create_google_form") {
+      const result = await ensureGoogleFormForJob(job);
+      if (result.error && !result.job.google_form_url) {
+        return NextResponse.json(
+          { success: false, error: result.error },
+          { status: 400 },
+        );
+      }
+      return NextResponse.json({
+        success: true,
+        created: result.created,
+        job: result.job,
+        google_form_url: result.job.google_form_url,
+      });
+    }
+
+    if (action === "sync_google_form") {
+      let working = job;
+      if (!working.google_form_id) {
+        const created = await ensureGoogleFormForJob(job);
+        if (created.error && !created.job.google_form_id) {
+          return NextResponse.json(
+            { success: false, error: created.error },
+            { status: 400 },
+          );
+        }
+        working = created.job;
+      }
+      const sync = await syncGoogleFormApplications(working);
+      if (sync.error) {
+        return NextResponse.json(
+          { success: false, error: sync.error },
+          { status: 400 },
+        );
+      }
+      return NextResponse.json({
+        success: true,
+        imported: sync.imported,
+        skipped: sync.skipped,
+        google_form_url: working.google_form_url,
+      });
+    }
+
+    return NextResponse.json(
+      { success: false, error: "Unknown action" },
+      { status: 400 },
+    );
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : "Action failed";
     return NextResponse.json({ success: false, error: msg }, { status: 500 });
   }
 }
