@@ -340,20 +340,40 @@ function jobFormDescription(job: JobOpening): string {
     .join("\n");
 }
 
-function buildFieldItemRequests(fieldList: JobFormField[]): unknown[] {
+type FormItem = {
+  itemId?: string;
+  title?: string;
+  questionItem?: {
+    question?: {
+      questionId?: string;
+      fileUploadQuestion?: Record<string, unknown> | null;
+    };
+  };
+};
+
+function isFileUploadItem(item: FormItem): boolean {
+  return Boolean(item.questionItem?.question?.fileUploadQuestion);
+}
+
+function buildFieldItemRequests(
+  fieldList: JobFormField[],
+  opts?: { skipFileFields?: boolean; hasNativeFileUpload?: boolean },
+): unknown[] {
   // Google Forms API cannot CREATE native File upload questions.
-  // Resume/CV is a required Drive PDF share-link field (careers page still has real upload).
+  // If form already has File upload (added once in Form editor), we skip resume text field.
+  // Otherwise temporary Drive-link field until HR enables File upload (preserved forever after).
   const itemRequests: unknown[] = [];
   let index = 0;
   for (const f of fieldList) {
     const isFile = f.field_type === "file" || f.field_key === "resume";
     if (isFile) {
+      if (opts?.skipFileFields || opts?.hasNativeFileUpload) continue;
       itemRequests.push({
         createItem: {
           item: {
-            title: googleLabelForField(f),
+            title: "Resume / CV (temporary link — enable File upload for phone/PC)",
             description:
-              "Upload your CV PDF to Google Drive (or Dropbox), set Anyone with the link → Viewer, then paste the link here.",
+              "Until File upload is enabled: upload PDF to Drive/Dropbox and paste share link. Preferred: HR enables File upload so candidates pick PDF from phone or PC.",
             questionItem: textQuestionItem(Boolean(f.required), false),
           },
           location: { index },
@@ -377,15 +397,21 @@ function buildFieldItemRequests(fieldList: JobFormField[]): unknown[] {
   return itemRequests;
 }
 
+export type GoogleFormSyncResult = {
+  formId: string;
+  formUrl: string;
+  editUrl: string;
+  /** True when form has native File upload (phone/PC PDF picker). */
+  has_file_upload: boolean;
+  /** True when HR still needs to add File upload once in Form editor. */
+  needs_file_upload: boolean;
+};
+
 /** Replace questions on an existing Google Form (keeps LinkedIn share URL stable). */
 export async function syncGoogleFormQuestionsForJob(
   job: JobOpening,
   fields?: JobFormField[],
-): Promise<{
-  formId: string;
-  formUrl: string;
-  editUrl: string;
-}> {
+): Promise<GoogleFormSyncResult> {
   const formId = String(job.google_form_id || "").trim();
   if (!formId) throw new Error("No google_form_id to sync");
 
@@ -394,13 +420,13 @@ export async function syncGoogleFormQuestionsForJob(
     fields && fields.length > 0 ? fields : defaultFieldsForNewJob();
 
   let existing: {
-    items?: Array<{ itemId?: string }>;
+    items?: FormItem[];
     responderUri?: string;
     info?: { title?: string };
   };
   try {
     existing = await googleFetch<{
-      items?: Array<{ itemId?: string }>;
+      items?: FormItem[];
       responderUri?: string;
       info?: { title?: string };
     }>(`https://forms.googleapis.com/v1/forms/${formId}`, { token });
@@ -411,14 +437,18 @@ export async function syncGoogleFormQuestionsForJob(
     );
   }
 
-  // Forms API DeleteItemRequest uses location.index (not itemId).
-  const itemCount = (existing.items || []).length;
+  const items = existing.items || [];
+  // Keep native File upload questions (phone/PC PDF) — API cannot recreate them.
   const deleteRequests: unknown[] = [];
-  for (let i = itemCount - 1; i >= 0; i -= 1) {
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    if (isFileUploadItem(items[i]!)) continue;
     deleteRequests.push({ deleteItem: { location: { index: i } } });
   }
 
-  const createRequests = buildFieldItemRequests(fieldList);
+  const preservedUploads = items.filter(isFileUploadItem).length;
+  const createRequests = buildFieldItemRequests(fieldList, {
+    hasNativeFileUpload: preservedUploads > 0,
+  });
   const title = `${job.company} — ${job.title}`;
 
   try {
@@ -451,10 +481,10 @@ export async function syncGoogleFormQuestionsForJob(
     );
   }
 
-  const got = await googleFetch<{ responderUri?: string }>(
-    `https://forms.googleapis.com/v1/forms/${formId}`,
-    { token },
-  );
+  const got = await googleFetch<{
+    responderUri?: string;
+    items?: FormItem[];
+  }>(`https://forms.googleapis.com/v1/forms/${formId}`, { token });
   const formUrl =
     String(got.responderUri || existing.responderUri || "").trim() ||
     String(job.google_form_url || "").trim() ||
@@ -462,18 +492,21 @@ export async function syncGoogleFormQuestionsForJob(
   const editUrl =
     String(job.google_form_edit_url || "").trim() ||
     `https://docs.google.com/forms/d/${formId}/edit`;
-  return { formId, formUrl, editUrl };
+  const hasFileUpload = (got.items || []).some(isFileUploadItem);
+  return {
+    formId,
+    formUrl,
+    editUrl,
+    has_file_upload: hasFileUpload,
+    needs_file_upload: !hasFileUpload,
+  };
 }
 
 /** Create / refresh a public Google Form from Post Builder fields. */
 export async function createGoogleFormForJob(
   job: JobOpening,
   fields?: JobFormField[],
-): Promise<{
-  formId: string;
-  formUrl: string;
-  editUrl: string;
-}> {
+): Promise<GoogleFormSyncResult> {
   // Prefer updating existing form (stable LinkedIn URL) when SA is editor.
   // Do NOT fall through to create on sync failure — SA has no Drive quota unless
   // Shared Drive / impersonation is configured; that produces a confusing quota error
@@ -521,7 +554,7 @@ export async function createGoogleFormForJob(
     /* responder URI may still work */
   }
 
-  const got = await googleFetch<{ responderUri?: string }>(
+  const got = await googleFetch<{ responderUri?: string; items?: FormItem[] }>(
     `https://forms.googleapis.com/v1/forms/${formId}`,
     { token },
   );
@@ -529,7 +562,14 @@ export async function createGoogleFormForJob(
     String(got.responderUri || "").trim() ||
     `https://docs.google.com/forms/d/${formId}/viewform`;
   const editUrl = `https://docs.google.com/forms/d/${formId}/edit`;
-  return { formId, formUrl, editUrl };
+  const hasFileUpload = (got.items || []).some(isFileUploadItem);
+  return {
+    formId,
+    formUrl,
+    editUrl,
+    has_file_upload: hasFileUpload,
+    needs_file_upload: !hasFileUpload,
+  };
 }
 
 type GoogleAnswerBag = {

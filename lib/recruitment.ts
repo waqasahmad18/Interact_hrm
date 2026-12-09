@@ -613,7 +613,13 @@ export async function applicationExistsByExternal(
 export async function ensureGoogleFormForJob(
   job: JobOpening,
   opts?: { forceRecreate?: boolean },
-): Promise<{ job: JobOpening; created: boolean; error?: string }> {
+): Promise<{
+  job: JobOpening;
+  created: boolean;
+  error?: string;
+  has_file_upload?: boolean;
+  needs_file_upload?: boolean;
+}> {
   if (job.google_form_id && job.google_form_url && !opts?.forceRecreate) {
     return { job, created: false };
   }
@@ -629,7 +635,12 @@ export async function ensureGoogleFormForJob(
       editUrl: created.editUrl,
     });
     const refreshed = await getJobById(job.id);
-    return { job: refreshed || job, created: true };
+    return {
+      job: refreshed || job,
+      created: true,
+      has_file_upload: created.has_file_upload,
+      needs_file_upload: created.needs_file_upload,
+    };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : "Google Form create failed";
     return { job, created: false, error: msg };

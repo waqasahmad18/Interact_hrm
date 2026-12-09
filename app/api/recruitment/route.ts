@@ -290,8 +290,12 @@ export async function POST(req: NextRequest) {
       }
       let job = await getJobById(jobId);
       // Field edits must refresh LinkedIn Google Form — old form kept stale questions.
+      let needsFileUpload: boolean | undefined;
+      let hasFileUpload: boolean | undefined;
       if (job && fields && fields.length > 0) {
         const g = await ensureGoogleFormForJob(job, { forceRecreate: true });
+        needsFileUpload = g.needs_file_upload;
+        hasFileUpload = g.has_file_upload;
         if (g.error && !g.job.google_form_url) {
           // Job+fields saved; surface Google error but don't fail the save.
           const jobFields = await listJobFormFields(jobId);
@@ -301,12 +305,15 @@ export async function POST(req: NextRequest) {
             fields: jobFields,
             google_form_url: g.job.google_form_url || null,
             google_form_warning: g.error,
+            needs_file_upload: true,
           });
         }
         job = g.job;
       } else if (job && !job.google_form_url) {
         const g = await ensureGoogleFormForJob(job);
         job = g.job;
+        needsFileUpload = g.needs_file_upload;
+        hasFileUpload = g.has_file_upload;
       }
       const jobFields = await listJobFormFields(jobId);
       return NextResponse.json({
@@ -314,6 +321,8 @@ export async function POST(req: NextRequest) {
         job,
         fields: jobFields,
         google_form_url: job?.google_form_url || null,
+        needs_file_upload: needsFileUpload,
+        has_file_upload: hasFileUpload,
       });
     }
 
@@ -360,6 +369,8 @@ export async function POST(req: NextRequest) {
         job: result.job,
         google_form_url: result.job.google_form_url,
         google_form_edit_url: result.job.google_form_edit_url,
+        needs_file_upload: result.needs_file_upload,
+        has_file_upload: result.has_file_upload,
         googleServiceEmail: googleRecruitmentCredsStatus().clientEmail || null,
       });
     }

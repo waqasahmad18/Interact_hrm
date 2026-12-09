@@ -128,6 +128,7 @@ export default function RecruitmentPage() {
   const [googleServiceEmail, setGoogleServiceEmail] = useState<string | null>(
     null,
   );
+  const [needsFileUpload, setNeedsFileUpload] = useState(false);
   const [formBusy, setFormBusy] = useState(false);
   const [builder, setBuilder] = useState(emptyBuilder());
   const [customLabel, setCustomLabel] = useState("");
@@ -247,6 +248,13 @@ export default function RecruitmentPage() {
     }
   }, [tab, primaryJob?.id, builder.job_id, loadJobBuilder]);
 
+  useEffect(() => {
+    // Until Save confirms has_file_upload, nudge HR to enable phone/PC PDF once.
+    if (primaryJob?.google_form_url || primaryJob?.google_form_id) {
+      setNeedsFileUpload(true);
+    }
+  }, [primaryJob?.google_form_id, primaryJob?.google_form_url]);
+
   const filtered = useMemo(() => {
     if (tab === "best_match") {
       return applications.filter((a) => a.match_status === "best_match");
@@ -321,6 +329,8 @@ export default function RecruitmentPage() {
         toastError(data.error || "Google Form create failed");
         return;
       }
+      if (data.needs_file_upload) setNeedsFileUpload(true);
+      if (data.has_file_upload) setNeedsFileUpload(false);
       toastSuccess(
         data.created ? "Google Form created" : "Google Form already linked",
       );
@@ -525,6 +535,8 @@ export default function RecruitmentPage() {
         toastError(data.error || "Save failed");
         return;
       }
+      if (data.needs_file_upload) setNeedsFileUpload(true);
+      if (data.has_file_upload) setNeedsFileUpload(false);
       if (data.google_form_warning) {
         toastError(
           `Job saved, but Google Form auto-generate failed: ${data.google_form_warning}`,
@@ -538,7 +550,9 @@ export default function RecruitmentPage() {
       } else {
         toastSuccess(
           data.google_form_url
-            ? "Saved — Google Form fields updated (LinkedIn link ready)"
+            ? data.needs_file_upload
+              ? "Saved — enable File upload once for phone/PC PDF"
+              : "Saved — Google Form updated (PDF upload ready)"
             : "Job & fields saved",
         );
       }
@@ -735,6 +749,49 @@ export default function RecruitmentPage() {
                   >
                     Edit in Post builder
                   </button>
+                </div>
+              ) : null}
+
+              {needsFileUpload &&
+              (primaryJob?.google_form_edit_url ||
+                primaryJob?.google_form_id) ? (
+                <div
+                  className={styles.error}
+                  style={{
+                    marginTop: 12,
+                    background: "#ecfdf5",
+                    borderColor: "#6ee7b7",
+                    color: "#065f46",
+                  }}
+                >
+                  <b>Enable phone/PC PDF upload (one time, 1 minute)</b>
+                  <ol style={{ margin: "8px 0 10px", paddingLeft: 18 }}>
+                    <li>
+                      Open form editor → bottom <b>+</b> →{" "}
+                      <b>File upload</b>
+                    </li>
+                    <li>
+                      Title: <b>Resume / CV</b> · allow <b>PDF</b> · Required
+                    </li>
+                    <li>
+                      Delete old “temporary link” resume question if present
+                    </li>
+                    <li>
+                      Back here → <b>Save job &amp; fields</b> (HRM will keep
+                      File upload forever on future saves)
+                    </li>
+                  </ol>
+                  <a
+                    className={`${styles.btn} ${styles.btnPrimary}`}
+                    href={
+                      primaryJob.google_form_edit_url ||
+                      `https://docs.google.com/forms/d/${primaryJob.google_form_id}/edit`
+                    }
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open form editor — add File upload
+                  </a>
                 </div>
               ) : null}
 

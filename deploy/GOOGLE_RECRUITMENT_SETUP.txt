@@ -37,6 +37,13 @@ Credentials
 GOOGLE_RECRUITMENT_CREDENTIALS_FILE=/path/to/google-recruitment.json
 Enable: Google Forms API + Google Drive API. Restart PM2 after env change.
 
-Note: Google Forms API cannot CREATE native "File upload" questions.
-Resume on Google Form = Drive PDF share link field.
-Careers apply page still has real PDF upload.
+PDF resume from phone / PC (normal flow)
+----------------------------------------
+Google Forms API cannot CREATE native "File upload" questions.
+Do this ONCE per form (then HRM preserves it on every Save):
+  1) Open Google Form editor
+  2) + → File upload → title "Resume / CV" → PDF → Required
+  3) Remove temporary "Drive link" resume question if present
+  4) HRM → Save job & fields again
+
+Careers apply page (/careers/apply/{slug}) always has real PDF upload.
