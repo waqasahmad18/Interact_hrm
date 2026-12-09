@@ -740,8 +740,10 @@ export default function RecruitmentPage() {
 
               {googleServiceEmail ? (
                 <p className={styles.muted} style={{ marginTop: 8 }}>
-                  Share Google Form as editor with:{" "}
-                  <code>{googleServiceEmail}</code>
+                  <b>Required for field sync:</b> Google Form → Share → add{" "}
+                  <code>{googleServiceEmail}</code> as <b>Editor</b>, then
+                  Save job &amp; fields (or Retry). Without Editor access,
+                  Post Builder fields cannot update the live Google Form.
                 </p>
               ) : null}
 

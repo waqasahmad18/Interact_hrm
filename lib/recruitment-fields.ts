@@ -133,7 +133,8 @@ export function slugifyFieldKey(label: string): string {
 
 export function googleLabelForField(field: JobFormField): string {
   if (field.field_key === "resume" || field.field_type === "file") {
-    return "Resume / CV (PDF upload)";
+    // Forms API cannot create native File upload questions — use Drive PDF link.
+    return "Resume / CV (PDF — upload to Drive, paste share link)";
   }
   return field.label;
 }

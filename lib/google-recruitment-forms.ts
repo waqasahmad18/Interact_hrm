@@ -219,42 +219,6 @@ async function googleFetch<T>(
   return res.data;
 }
 
-async function ensureResumeDriveFolder(
-  token: string,
-  job: JobOpening,
-): Promise<string | null> {
-  try {
-    const created = await googleFetch<{ id?: string }>(
-      "https://www.googleapis.com/drive/v3/files",
-      {
-        method: "POST",
-        token,
-        body: JSON.stringify({
-          name: `HRM Recruitment — ${job.slug} — CVs`,
-          mimeType: "application/vnd.google-apps.folder",
-        }),
-      },
-    );
-    const folderId = String(created.id || "").trim();
-    if (!folderId) return null;
-    try {
-      await googleFetch(
-        `https://www.googleapis.com/drive/v3/files/${folderId}/permissions`,
-        {
-          method: "POST",
-          token,
-          body: JSON.stringify({ role: "writer", type: "anyone" }),
-        },
-      );
-    } catch {
-      /* folder still usable by form owner */
-    }
-    return folderId;
-  } catch {
-    return null;
-  }
-}
-
 function textQuestionItem(required: boolean, paragraph: boolean) {
   return {
     question: {
@@ -264,18 +228,98 @@ function textQuestionItem(required: boolean, paragraph: boolean) {
   };
 }
 
-function fileUploadQuestionItem(required: boolean, folderId: string) {
-  return {
-    question: {
-      required,
-      fileUploadQuestion: {
-        folderId,
-        maxFiles: 1,
-        maxFileSize: "10485760",
-        types: ["PDF", "DOCUMENT"],
+function actionableGoogleFormError(detail: string): Error {
+  const sa = loadServiceAccount()?.client_email || "the HRM service account";
+  return new Error(
+    `${detail} Fix: open Google Form → Share → add ${sa} as Editor, then Save job & fields again. ` +
+      `For NEW forms without sharing: set GOOGLE_RECRUITMENT_IMPERSONATE_USER (Workspace) ` +
+      `or GOOGLE_RECRUITMENT_SHARED_DRIVE_ID (Shared Drive where SA is Content manager).`,
+  );
+}
+
+/**
+ * Create empty Google Form.
+ * Plain SA has zero Drive quota → needs Shared Drive parent and/or Workspace impersonation.
+ * Forms API create often returns 500 for SAs.
+ */
+async function createBlankForm(
+  token: string,
+  title: string,
+  documentTitle: string,
+): Promise<string> {
+  try {
+    const created = await googleFetch<{ formId?: string }>(
+      "https://forms.googleapis.com/v1/forms",
+      {
+        method: "POST",
+        token,
+        body: JSON.stringify({
+          info: { title, documentTitle },
+        }),
       },
-    },
+    );
+    const formId = String(created.formId || "").trim();
+    if (formId) return formId;
+  } catch (e) {
+    console.warn(
+      "[google-form] forms.create failed, trying Drive:",
+      e instanceof Error ? e.message : e,
+    );
+  }
+
+  const sharedDriveId = String(
+    process.env.GOOGLE_RECRUITMENT_SHARED_DRIVE_ID || "",
+  ).trim();
+  const body: Record<string, unknown> = {
+    name: documentTitle || title,
+    mimeType: "application/vnd.google-apps.form",
   };
+  if (sharedDriveId) body.parents = [sharedDriveId];
+
+  try {
+    const driveFile = await googleFetch<{ id?: string }>(
+      `https://www.googleapis.com/drive/v3/files?supportsAllDrives=true`,
+      {
+        method: "POST",
+        token,
+        body: JSON.stringify(body),
+      },
+    );
+    const formId = String(driveFile.id || "").trim();
+    if (formId) {
+      try {
+        await googleFetch(
+          `https://forms.googleapis.com/v1/forms/${formId}:batchUpdate`,
+          {
+            method: "POST",
+            token,
+            body: JSON.stringify({
+              requests: [
+                {
+                  updateFormInfo: {
+                    info: { title, documentTitle },
+                    updateMask: "title,documentTitle",
+                  },
+                },
+              ],
+            }),
+          },
+        );
+      } catch {
+        /* title may stay as Drive file name */
+      }
+      return formId;
+    }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    throw actionableGoogleFormError(
+      `Could not create Google Form (${msg}).`,
+    );
+  }
+
+  throw actionableGoogleFormError(
+    "Could not create Google Form (Forms API + Drive failed).",
+  );
 }
 
 function jobFormDescription(job: JobOpening): string {
@@ -296,40 +340,20 @@ function jobFormDescription(job: JobOpening): string {
     .join("\n");
 }
 
-async function buildFieldItemRequests(
-  token: string,
-  job: JobOpening,
-  fieldList: JobFormField[],
-): Promise<unknown[]> {
-  const folderId = await ensureResumeDriveFolder(token, job);
+function buildFieldItemRequests(fieldList: JobFormField[]): unknown[] {
+  // Google Forms API cannot CREATE native File upload questions.
+  // Resume/CV is a required Drive PDF share-link field (careers page still has real upload).
   const itemRequests: unknown[] = [];
   let index = 0;
-  let usedFileUpload = false;
-
   for (const f of fieldList) {
     const isFile = f.field_type === "file" || f.field_key === "resume";
-    if (isFile && folderId) {
+    if (isFile) {
       itemRequests.push({
         createItem: {
           item: {
-            title: "Resume / CV (PDF upload)",
-            description: "Upload your CV as PDF (max 10MB).",
-            questionItem: fileUploadQuestionItem(Boolean(f.required), folderId),
-          },
-          location: { index },
-        },
-      });
-      usedFileUpload = true;
-      index += 1;
-      continue;
-    }
-    if (isFile && !folderId) {
-      itemRequests.push({
-        createItem: {
-          item: {
-            title: SYSTEM_FIELD_LABELS.resume_link,
+            title: googleLabelForField(f),
             description:
-              "Upload PDF to Google Drive/Dropbox and paste a shareable link.",
+              "Upload your CV PDF to Google Drive (or Dropbox), set Anyone with the link → Viewer, then paste the link here.",
             questionItem: textQuestionItem(Boolean(f.required), false),
           },
           location: { index },
@@ -338,7 +362,6 @@ async function buildFieldItemRequests(
       index += 1;
       continue;
     }
-
     const paragraph = f.field_type === "paragraph";
     itemRequests.push({
       createItem: {
@@ -350,19 +373,6 @@ async function buildFieldItemRequests(
       },
     });
     index += 1;
-  }
-
-  if (usedFileUpload) {
-    itemRequests.push({
-      createItem: {
-        item: {
-          title: SYSTEM_FIELD_LABELS.resume_link,
-          description: "Optional — if upload fails, paste a PDF link here.",
-          questionItem: textQuestionItem(false, false),
-        },
-        location: { index },
-      },
-    });
   }
   return itemRequests;
 }
@@ -383,42 +393,61 @@ export async function syncGoogleFormQuestionsForJob(
   const fieldList =
     fields && fields.length > 0 ? fields : defaultFieldsForNewJob();
 
-  const existing = await googleFetch<{
+  let existing: {
     items?: Array<{ itemId?: string }>;
     responderUri?: string;
     info?: { title?: string };
-  }>(`https://forms.googleapis.com/v1/forms/${formId}`, { token });
+  };
+  try {
+    existing = await googleFetch<{
+      items?: Array<{ itemId?: string }>;
+      responderUri?: string;
+      info?: { title?: string };
+    }>(`https://forms.googleapis.com/v1/forms/${formId}`, { token });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    throw actionableGoogleFormError(
+      `Cannot read/update existing Google Form (${msg}).`,
+    );
+  }
 
   const deleteRequests = (existing.items || [])
     .map((it) => String(it.itemId || "").trim())
     .filter(Boolean)
     .map((itemId) => ({ deleteItem: { itemId } }));
 
-  const createRequests = await buildFieldItemRequests(token, job, fieldList);
+  const createRequests = buildFieldItemRequests(fieldList);
   const title = `${job.company} — ${job.title}`;
 
-  await googleFetch(
-    `https://forms.googleapis.com/v1/forms/${formId}:batchUpdate`,
-    {
-      method: "POST",
-      token,
-      body: JSON.stringify({
-        requests: [
-          {
-            updateFormInfo: {
-              info: {
-                title,
-                description: jobFormDescription(job),
+  try {
+    await googleFetch(
+      `https://forms.googleapis.com/v1/forms/${formId}:batchUpdate`,
+      {
+        method: "POST",
+        token,
+        body: JSON.stringify({
+          requests: [
+            {
+              updateFormInfo: {
+                info: {
+                  title,
+                  description: jobFormDescription(job),
+                },
+                updateMask: "title,description",
               },
-              updateMask: "title,description",
             },
-          },
-          ...deleteRequests,
-          ...createRequests,
-        ],
-      }),
-    },
-  );
+            ...deleteRequests,
+            ...createRequests,
+          ],
+        }),
+      },
+    );
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    throw actionableGoogleFormError(
+      `Cannot write questions to Google Form (${msg}).`,
+    );
+  }
 
   const got = await googleFetch<{ responderUri?: string }>(
     `https://forms.googleapis.com/v1/forms/${formId}`,
@@ -434,7 +463,7 @@ export async function syncGoogleFormQuestionsForJob(
   return { formId, formUrl, editUrl };
 }
 
-/** Create a public Google Form for a job from builder fields (incl. PDF CV upload). */
+/** Create / refresh a public Google Form from Post Builder fields. */
 export async function createGoogleFormForJob(
   job: JobOpening,
   fields?: JobFormField[],
@@ -443,15 +472,15 @@ export async function createGoogleFormForJob(
   formUrl: string;
   editUrl: string;
 }> {
-  // Prefer updating an existing form — create often 500s for service accounts,
-  // and LinkedIn share URL should stay stable when fields change.
+  // Prefer updating existing form (stable LinkedIn URL) when SA is editor.
   if (job.google_form_id) {
     try {
       return await syncGoogleFormQuestionsForJob(job, fields);
     } catch (e) {
-      // fall through to create if update fails (e.g. form deleted)
+      // Common: old form shared only as viewer / not owned by SA → 403.
+      // Fall through and create a NEW form the SA owns, then HRM stores the new link.
       console.warn(
-        "[google-form] sync existing failed, creating new:",
+        "[google-form] sync existing failed, creating new owned form:",
         e instanceof Error ? e.message : e,
       );
     }
@@ -459,37 +488,29 @@ export async function createGoogleFormForJob(
 
   const token = await getAccessToken();
   const title = `${job.company} — ${job.title}`;
-  const created = await googleFetch<{ formId?: string }>(
-    "https://forms.googleapis.com/v1/forms",
-    {
-      method: "POST",
-      token,
-      body: JSON.stringify({
-        info: { title, documentTitle: `${job.slug}-apply` },
-      }),
-    },
-  );
-  const formId = String(created.formId || "");
-  if (!formId) throw new Error("Google Forms create returned no formId");
+  const formId = await createBlankForm(token, title, `${job.slug}-apply`);
 
   const fieldList =
     fields && fields.length > 0 ? fields : defaultFieldsForNewJob();
 
-  const itemRequests: unknown[] = [
+  await googleFetch(
+    `https://forms.googleapis.com/v1/forms/${formId}:batchUpdate`,
     {
-      updateFormInfo: {
-        info: { description: jobFormDescription(job) },
-        updateMask: "description",
-      },
+      method: "POST",
+      token,
+      body: JSON.stringify({
+        requests: [
+          {
+            updateFormInfo: {
+              info: { description: jobFormDescription(job) },
+              updateMask: "description",
+            },
+          },
+          ...buildFieldItemRequests(fieldList),
+        ],
+      }),
     },
-    ...(await buildFieldItemRequests(token, job, fieldList)),
-  ];
-
-  await googleFetch(`https://forms.googleapis.com/v1/forms/${formId}:batchUpdate`, {
-    method: "POST",
-    token,
-    body: JSON.stringify({ requests: itemRequests }),
-  });
+  );
 
   try {
     await googleFetch(

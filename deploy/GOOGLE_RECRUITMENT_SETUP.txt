@@ -2,34 +2,41 @@ Google Forms for Recruitment (LinkedIn share link)
 ==================================================
 
 Primary branded candidate path: /careers/apply/{slug}
-  (Post Builder fields + PDF CV upload — professional UI)
+  (Post Builder fields + real PDF CV upload)
 
 Google Form: docs.google.com link for LinkedIn (no HRM/staging IP).
-  Includes PDF CV upload when Drive API works for the service account.
 
-1) Google Cloud project
-   - Enable: Google Forms API, Google Drive API
-   - Create Service Account → JSON key
-   - Optional (recommended for file upload ownership):
-     Domain-wide delegation + GOOGLE_RECRUITMENT_IMPERSONATE_USER=hr@yourdomain.com
+WHY FIELDS DON'T UPDATE (most common)
+-------------------------------------
+Service account is NOT Editor on the existing Google Form → API returns 403.
+Also: service accounts have ZERO Drive storage quota, so they cannot create
+new Forms/files unless you use Shared Drive or Workspace impersonation.
 
-2) On staging server (.env.local in app dir), add ONE of:
-   GOOGLE_RECRUITMENT_CREDENTIALS_FILE=/path/to/google-recruitment.json
-   or
-   GOOGLE_RECRUITMENT_CREDENTIALS_JSON={"type":"service_account",...}
+Fix for CURRENT form (1 minute):
+  1) Open the Google Form → Share
+  2) Add as Editor:
+     hrm-recruitment@xenon-muse-443112-e5.iam.gserviceaccount.com
+  3) HRM → Recruitment → Post builder → Save job & fields
+     (or Retry / refresh Google Form)
+  → Questions replace with Post Builder fields (Address, Salary, etc.)
 
-3) Restart PM2 after env change.
+Auto flow after permission is fixed
+-----------------------------------
+  New job / Save fields → Google Form generate or questions refresh
 
-4) Intended flow (automatic — no manual Create needed):
-   - New job post → Save → Google Form + LinkedIn link auto-generated
-   - Edit / add / remove fields (or JD presets) → Save → Google Form
-     questions auto-update; same share link when possible
-   - Manual "Retry / refresh Google Form" only if auto-generate failed
+Setup options (pick one for creating NEW forms)
+-----------------------------------------------
+A) Share each form as Editor with the service account (simplest)
+B) Workspace: domain-wide delegation + in .env.local:
+   GOOGLE_RECRUITMENT_IMPERSONATE_USER=hr@yourdomain.com
+C) Shared Drive where SA is Content manager + in .env.local:
+   GOOGLE_RECRUITMENT_SHARED_DRIVE_ID=0A....
 
-5) Share Google Form as editor with the service account email shown on the page
-   (needed for Sync responses → HRM).
+Credentials
+-----------
+GOOGLE_RECRUITMENT_CREDENTIALS_FILE=/path/to/google-recruitment.json
+Enable: Google Forms API + Google Drive API. Restart PM2 after env change.
 
-6) Sync responses → HRM imports Best match / Discarded (PDF Drive links included).
-
-Note: Node on some LANs must use IPv4 for Google (HRM uses https + ipv4first).
-Matching: resume title+JD similarity (default ≥80%) AND location → Best match.
+Note: Google Forms API cannot CREATE native "File upload" questions.
+Resume on Google Form = Drive PDF share link field.
+Careers apply page still has real PDF upload.
