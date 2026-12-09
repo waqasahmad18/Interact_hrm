@@ -278,36 +278,13 @@ function fileUploadQuestionItem(required: boolean, folderId: string) {
   };
 }
 
-/** Create a public Google Form for a job from builder fields (incl. PDF CV upload). */
-export async function createGoogleFormForJob(
-  job: JobOpening,
-  fields?: JobFormField[],
-): Promise<{
-  formId: string;
-  formUrl: string;
-  editUrl: string;
-}> {
-  const token = await getAccessToken();
-  const title = `${job.company} — ${job.title}`;
-  const created = await googleFetch<{ formId?: string }>(
-    "https://forms.googleapis.com/v1/forms",
-    {
-      method: "POST",
-      token,
-      body: JSON.stringify({
-        info: { title, documentTitle: `${job.slug}-apply` },
-      }),
-    },
-  );
-  const formId = String(created.formId || "");
-  if (!formId) throw new Error("Google Forms create returned no formId");
-
-  const description = [
+function jobFormDescription(job: JobOpening): string {
+  return [
     job.brand_tagline || "Apply for this role at Interact Global.",
     "",
-    `📍 Location: ${job.location}`,
-    `💼 Experience: ${job.min_experience_years}+ years`,
-    job.employment_type ? `🧾 Type: ${job.employment_type}` : "",
+    `Location: ${job.location}`,
+    `Experience: ${job.min_experience_years}+ years`,
+    job.employment_type ? `Type: ${job.employment_type}` : "",
     "",
     String(job.description || "").slice(0, 1600),
     "",
@@ -317,31 +294,18 @@ export async function createGoogleFormForJob(
   ]
     .filter((line) => line !== undefined)
     .join("\n");
+}
 
-  const fieldList =
-    fields && fields.length > 0 ? fields : defaultFieldsForNewJob();
-
+async function buildFieldItemRequests(
+  token: string,
+  job: JobOpening,
+  fieldList: JobFormField[],
+): Promise<unknown[]> {
   const folderId = await ensureResumeDriveFolder(token, job);
+  const itemRequests: unknown[] = [];
+  let index = 0;
   let usedFileUpload = false;
 
-  const itemRequests: unknown[] = [
-    {
-      updateFormInfo: {
-        info: { description },
-        updateMask: "description",
-      },
-    },
-    {
-      updateSettings: {
-        settings: {
-          emailCollectionType: "VERIFIED",
-        },
-        updateMask: "emailCollectionType",
-      },
-    },
-  ];
-
-  let index = 0;
   for (const f of fieldList) {
     const isFile = f.field_type === "file" || f.field_key === "resume";
     if (isFile && folderId) {
@@ -388,7 +352,6 @@ export async function createGoogleFormForJob(
     index += 1;
   }
 
-  // If file upload was added, also keep an optional link fallback for candidates who prefer Drive links.
   if (usedFileUpload) {
     itemRequests.push({
       createItem: {
@@ -401,6 +364,126 @@ export async function createGoogleFormForJob(
       },
     });
   }
+  return itemRequests;
+}
+
+/** Replace questions on an existing Google Form (keeps LinkedIn share URL stable). */
+export async function syncGoogleFormQuestionsForJob(
+  job: JobOpening,
+  fields?: JobFormField[],
+): Promise<{
+  formId: string;
+  formUrl: string;
+  editUrl: string;
+}> {
+  const formId = String(job.google_form_id || "").trim();
+  if (!formId) throw new Error("No google_form_id to sync");
+
+  const token = await getAccessToken();
+  const fieldList =
+    fields && fields.length > 0 ? fields : defaultFieldsForNewJob();
+
+  const existing = await googleFetch<{
+    items?: Array<{ itemId?: string }>;
+    responderUri?: string;
+    info?: { title?: string };
+  }>(`https://forms.googleapis.com/v1/forms/${formId}`, { token });
+
+  const deleteRequests = (existing.items || [])
+    .map((it) => String(it.itemId || "").trim())
+    .filter(Boolean)
+    .map((itemId) => ({ deleteItem: { itemId } }));
+
+  const createRequests = await buildFieldItemRequests(token, job, fieldList);
+  const title = `${job.company} — ${job.title}`;
+
+  await googleFetch(
+    `https://forms.googleapis.com/v1/forms/${formId}:batchUpdate`,
+    {
+      method: "POST",
+      token,
+      body: JSON.stringify({
+        requests: [
+          {
+            updateFormInfo: {
+              info: {
+                title,
+                description: jobFormDescription(job),
+              },
+              updateMask: "title,description",
+            },
+          },
+          ...deleteRequests,
+          ...createRequests,
+        ],
+      }),
+    },
+  );
+
+  const got = await googleFetch<{ responderUri?: string }>(
+    `https://forms.googleapis.com/v1/forms/${formId}`,
+    { token },
+  );
+  const formUrl =
+    String(got.responderUri || existing.responderUri || "").trim() ||
+    String(job.google_form_url || "").trim() ||
+    `https://docs.google.com/forms/d/${formId}/viewform`;
+  const editUrl =
+    String(job.google_form_edit_url || "").trim() ||
+    `https://docs.google.com/forms/d/${formId}/edit`;
+  return { formId, formUrl, editUrl };
+}
+
+/** Create a public Google Form for a job from builder fields (incl. PDF CV upload). */
+export async function createGoogleFormForJob(
+  job: JobOpening,
+  fields?: JobFormField[],
+): Promise<{
+  formId: string;
+  formUrl: string;
+  editUrl: string;
+}> {
+  // Prefer updating an existing form — create often 500s for service accounts,
+  // and LinkedIn share URL should stay stable when fields change.
+  if (job.google_form_id) {
+    try {
+      return await syncGoogleFormQuestionsForJob(job, fields);
+    } catch (e) {
+      // fall through to create if update fails (e.g. form deleted)
+      console.warn(
+        "[google-form] sync existing failed, creating new:",
+        e instanceof Error ? e.message : e,
+      );
+    }
+  }
+
+  const token = await getAccessToken();
+  const title = `${job.company} — ${job.title}`;
+  const created = await googleFetch<{ formId?: string }>(
+    "https://forms.googleapis.com/v1/forms",
+    {
+      method: "POST",
+      token,
+      body: JSON.stringify({
+        info: { title, documentTitle: `${job.slug}-apply` },
+      }),
+    },
+  );
+  const formId = String(created.formId || "");
+  if (!formId) throw new Error("Google Forms create returned no formId");
+
+  const fieldList =
+    fields && fields.length > 0 ? fields : defaultFieldsForNewJob();
+
+  const itemRequests: unknown[] = [
+    {
+      updateFormInfo: {
+        info: { description: jobFormDescription(job) },
+        updateMask: "description",
+      },
+    },
+    ...(await buildFieldItemRequests(token, job, fieldList)),
+  ];
 
   await googleFetch(`https://forms.googleapis.com/v1/forms/${formId}:batchUpdate`, {
     method: "POST",
