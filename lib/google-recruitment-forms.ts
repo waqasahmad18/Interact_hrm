@@ -826,8 +826,11 @@ export async function listGoogleFormResponses(
 }
 
 /**
- * Pause = stop accepting responses (Google shows closed form) + JOB CLOSED copy.
- * Hiring = accept responses again + restore normal title/description.
+ * Pause / Hiring copy on the Google Form.
+ *
+ * Do NOT set isAcceptingResponses=false — Google then shows its own closed page
+ * ("The form…", "Try contacting the owner…"). Instead keep the form viewable and
+ * start title + description with "JOB CLOSED". HRM still blocks sync while paused.
  */
 export async function setGoogleFormHiringState(
   job: JobOpening,
@@ -839,6 +842,9 @@ export async function setGoogleFormHiringState(
   }
   try {
     const token = await getAccessToken();
+
+    // Always keep published + accepting so candidates never see Google's default
+    // closed page. Pause is communicated only via JOB CLOSED title/description.
     try {
       await googleFetch(
         `https://forms.googleapis.com/v1/forms/${formId}:setPublishSettings`,
@@ -849,30 +855,23 @@ export async function setGoogleFormHiringState(
             publishSettings: {
               publishState: {
                 isPublished: true,
-                isAcceptingResponses: accepting,
+                isAcceptingResponses: true,
               },
             },
             updateMask: "publishState",
           }),
         },
       );
-    } catch (e) {
-      // Older/legacy forms may not support publishSettings — still update copy.
-      const msg = e instanceof Error ? e.message : String(e);
-      if (!/publish|UNSUPPORTED|not support/i.test(msg)) {
-        /* continue to title/description update */
-      }
+    } catch {
+      /* legacy forms may lack publishSettings */
     }
 
     const closedTitle = `JOB CLOSED — ${job.title}`;
     const closedDescription = [
-      "Job Closed",
+      "JOB CLOSED",
       "",
       "This position is no longer accepting applications.",
       "Thank you for your interest in Interact Global.",
-      "",
-      `Role: ${job.title}`,
-      `Location: ${job.location}`,
     ].join("\n");
 
     await googleFetch(

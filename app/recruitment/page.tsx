@@ -539,8 +539,8 @@ export default function RecruitmentPage() {
       }
       toastSuccess(
         next === "paused"
-          ? "Paused — form shows Job Closed; new CVs will not sync"
-          : "Hiring resumed — form open again; you can sync new CVs",
+          ? "Paused — Google Form starts with JOB CLOSED; new CVs will not sync"
+          : "Hiring resumed — form title/description restored; you can sync new CVs",
       );
       if (data.google_form_warning) {
         toastError(String(data.google_form_warning));
