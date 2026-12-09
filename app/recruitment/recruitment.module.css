@@ -228,16 +228,41 @@
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
+  align-items: center;
 }
 
 .miniBtn {
-  border: 1px solid #cbd5e1;
-  background: #f8fafc;
-  border-radius: 8px;
-  padding: 5px 8px;
-  font-size: 12px;
+  height: 26px;
+  border: 1px solid #d1d5db;
+  background: #fff;
+  border-radius: 6px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1;
+  color: #334155;
   cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  font-family: inherit;
+}
+
+.miniBtn:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+}
+
+.miniBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+a.miniBtn {
+  box-sizing: border-box;
 }
 
 .empty,

@@ -1308,9 +1308,8 @@ export default function RecruitmentPage() {
                         <th>Exp</th>
                         <th>Match</th>
                         <th>About / Skills</th>
-                        <th>Resume</th>
-                        <th>When</th>
-                        {canManage ? <th>Action</th> : null}
+                        <th>Applied</th>
+                        <th>Action</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1326,6 +1325,11 @@ export default function RecruitmentPage() {
                             {a.resume_title_snippet ? (
                               <div className={styles.muted}>
                                 CV: {a.resume_title_snippet}
+                              </div>
+                            ) : null}
+                            {a.resume_file_name ? (
+                              <div className={styles.muted}>
+                                {a.resume_file_name}
                               </div>
                             ) : null}
                           </td>
@@ -1387,73 +1391,72 @@ export default function RecruitmentPage() {
                               ) : null}
                             </div>
                           </td>
+                          <td className={styles.muted}>
+                            {a.created_at
+                              ? String(a.created_at)
+                                  .replace("T", " ")
+                                  .slice(0, 16)
+                              : "—"}
+                          </td>
                           <td>
-                            {a.resume_url || a.resume_path ? (
-                              <div className={styles.actions}>
-                                <a
-                                  className={styles.miniBtn}
-                                  href={applicationViewHref(a.id)}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                >
-                                  View
-                                </a>
+                            <div className={styles.actions}>
+                              {a.resume_url || a.resume_path ? (
+                                <>
+                                  <a
+                                    className={styles.miniBtn}
+                                    href={applicationViewHref(a.id)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                  >
+                                    View
+                                  </a>
+                                  <button
+                                    type="button"
+                                    className={styles.miniBtn}
+                                    onClick={() => {
+                                      void downloadResumeFile(a).catch((err) =>
+                                        toastError(
+                                          err instanceof Error
+                                            ? err.message
+                                            : "Download failed",
+                                        ),
+                                      );
+                                    }}
+                                  >
+                                    Download
+                                  </button>
+                                </>
+                              ) : null}
+                              {canManage && a.match_status !== "best_match" ? (
                                 <button
                                   type="button"
                                   className={styles.miniBtn}
-                                  onClick={() => {
-                                    void downloadResumeFile(a).catch((err) =>
-                                      toastError(
-                                        err instanceof Error
-                                          ? err.message
-                                          : "Download failed",
-                                      ),
-                                    );
-                                  }}
+                                  disabled={busyId === a.id}
+                                  onClick={() =>
+                                    void setMatch(a.id, "best_match")
+                                  }
                                 >
-                                  Download
+                                  Best
                                 </button>
-                                <div className={styles.muted}>
-                                  {a.resume_file_name || "Resume"}
-                                </div>
-                              </div>
-                            ) : (
-                              "—"
-                            )}
+                              ) : null}
+                              {canManage && a.match_status !== "discarded" ? (
+                                <button
+                                  type="button"
+                                  className={styles.miniBtn}
+                                  disabled={busyId === a.id}
+                                  onClick={() =>
+                                    void setMatch(a.id, "discarded")
+                                  }
+                                >
+                                  Discard
+                                </button>
+                              ) : null}
+                              {!canManage &&
+                              !(a.resume_url || a.resume_path) ? (
+                                <span className={styles.muted}>—</span>
+                              ) : null}
+                            </div>
                           </td>
-                          <td className={styles.muted}>
-                            {String(a.created_at || "").slice(0, 19)}
-                          </td>
-                          {canManage ? (
-                            <td>
-                              <div className={styles.actions}>
-                                {a.match_status !== "best_match" ? (
-                                  <button
-                                    type="button"
-                                    className={styles.miniBtn}
-                                    disabled={busyId === a.id}
-                                    onClick={() =>
-                                      void setMatch(a.id, "best_match")
-                                    }
-                                  >
-                                    Move to Best
-                                  </button>
-                                ) : null}
-                                {a.match_status !== "discarded" ? (
-                                  <button
-                                    type="button"
-                                    className={styles.miniBtn}
-                                    disabled={busyId === a.id}
-                                    onClick={() =>
-                                      void setMatch(a.id, "discarded")
-                                    }
-                                  >
-                                    Discard
-                                  </button>
-                                ) : null}
-                              </div>
-                            </td>
-                          ) : null}
                         </tr>
                       ))}
                     </tbody>
