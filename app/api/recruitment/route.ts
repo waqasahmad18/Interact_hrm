@@ -209,10 +209,16 @@ export async function POST(req: NextRequest) {
         fields,
       });
       let job = await getJobById(id);
-      // Best-effort: create LinkedIn-ready Google Form for every new job.
-      if (job && !job.google_form_url) {
-        const g = await ensureGoogleFormForJob(job);
+      // Auto: every new job post gets a LinkedIn-ready Google Form from saved fields.
+      let googleFormWarning: string | null = null;
+      if (job) {
+        const g = await ensureGoogleFormForJob(job, {
+          forceRecreate: false,
+        });
         job = g.job;
+        if (g.error && !g.job.google_form_url) {
+          googleFormWarning = g.error;
+        }
       }
       const jobFields = await listJobFormFields(id);
       return NextResponse.json({
@@ -220,6 +226,7 @@ export async function POST(req: NextRequest) {
         job,
         fields: jobFields,
         google_form_url: job?.google_form_url || null,
+        google_form_warning: googleFormWarning,
       });
     }
 

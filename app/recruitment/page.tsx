@@ -527,15 +527,19 @@ export default function RecruitmentPage() {
       }
       if (data.google_form_warning) {
         toastError(
-          `Job saved, but Google Form refresh failed: ${data.google_form_warning}`,
+          `Job saved, but Google Form auto-generate failed: ${data.google_form_warning}`,
+        );
+      } else if (asNew || !builder.job_id) {
+        toastSuccess(
+          data.google_form_url
+            ? "Job created — Google Form link ready for LinkedIn"
+            : "Job created",
         );
       } else {
         toastSuccess(
-          asNew || !builder.job_id
-            ? "Job created"
-            : data.google_form_url
-              ? "Job & Google Form updated (LinkedIn link refreshed)"
-              : "Job saved",
+          data.google_form_url
+            ? "Saved — Google Form fields updated (LinkedIn link ready)"
+            : "Job & fields saved",
         );
       }
       await load();
@@ -637,10 +641,10 @@ export default function RecruitmentPage() {
               </div>
 
               <p className={styles.muted} style={{ marginTop: 10 }}>
-                <b>Share with candidates / LinkedIn</b> — Google Form link only
-                (docs.google.com, PDF CV upload). Post Builder save pe form
-                questions auto-refresh hote hain. Staging URL LinkedIn pe mat
-                lagao.
+                <b>Share with candidates / LinkedIn</b> — Google Form link
+                (docs.google.com). Flow: New job / Save fields → form + link
+                auto generate. Fields edit + Save → Google questions auto
+                update. Staging URL LinkedIn pe mat lagao.
               </p>
               <div className={styles.applyBox}>
                 <input
@@ -648,7 +652,7 @@ export default function RecruitmentPage() {
                   readOnly
                   value={
                     googleApplyUrl ||
-                    "(Create Google Form first — then copy this for LinkedIn)"
+                    "(Save job & fields — Google Form link yahan auto aayega)"
                   }
                   onFocus={(e) => e.currentTarget.select()}
                 />
@@ -702,15 +706,16 @@ export default function RecruitmentPage() {
                 <div className={styles.applyBox} style={{ marginTop: 10 }}>
                   <button
                     type="button"
-                    className={`${styles.btn} ${styles.btnPrimary}`}
+                    className={`${styles.btn} ${styles.btnGhost}`}
                     disabled={formBusy}
                     onClick={() => void createGoogleForm(Boolean(googleApplyUrl))}
+                    title="Only if auto-generate failed — normal flow is Save job & fields"
                   >
                     {formBusy
                       ? "Working…"
                       : googleApplyUrl
-                        ? "Recreate Google Form"
-                        : "Create Google Form"}
+                        ? "Retry / refresh Google Form"
+                        : "Retry Google Form generate"}
                   </button>
                   <button
                     type="button"
@@ -1207,7 +1212,11 @@ export default function RecruitmentPage() {
                     disabled={formBusy}
                     onClick={() => void saveBuilder(false)}
                   >
-                    {formBusy ? "Saving…" : "Save job & fields"}
+                    {formBusy
+                      ? "Saving + Google Form…"
+                      : builder.job_id
+                        ? "Save job & fields (auto-updates Google Form)"
+                        : "Create job (auto-generates Google Form)"}
                   </button>
                   {builder.job_id ? (
                     <a

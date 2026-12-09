@@ -20,8 +20,11 @@ Google Form: docs.google.com link for LinkedIn (no HRM/staging IP).
 
 3) Restart PM2 after env change.
 
-4) HRM → Recruitment → Post builder → edit fields → Save job & fields.
-   Saving fields recreates the Google Form so LinkedIn questions stay in sync.
+4) Intended flow (automatic — no manual Create needed):
+   - New job post → Save → Google Form + LinkedIn link auto-generated
+   - Edit / add / remove fields (or JD presets) → Save → Google Form
+     questions auto-update; same share link when possible
+   - Manual "Retry / refresh Google Form" only if auto-generate failed
 
 5) Share Google Form as editor with the service account email shown on the page
    (needed for Sync responses → HRM).
