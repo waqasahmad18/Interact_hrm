@@ -237,7 +237,7 @@ Key responsibilities:
 }
 
 export default function RecruitmentPage() {
-  const [tab, setTab] = useState<TabId>("best_match");
+  const [tab, setTab] = useState<TabId>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [canManage, setCanManage] = useState(false);
@@ -582,7 +582,7 @@ export default function RecruitmentPage() {
       setSelectedJobId(0);
       setBuilder(emptyBuilder());
       setFields([]);
-      setTab("best_match");
+      setTab("all");
       await load();
     } catch {
       toastError("Delete failed");
@@ -827,7 +827,10 @@ export default function RecruitmentPage() {
                         key={j.id}
                         type="button"
                         className={`${styles.jobPick}${on ? ` ${styles.jobPickOn}` : ""}`}
-                        onClick={() => setSelectedJobId(j.id)}
+                        onClick={() => {
+                          setSelectedJobId(j.id);
+                          setTab("all");
+                        }}
                       >
                         <span className={styles.jobPickTitle}>{j.title}</span>
                         <span className={styles.jobPickMeta}>
