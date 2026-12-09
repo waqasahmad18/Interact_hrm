@@ -411,10 +411,12 @@ export async function syncGoogleFormQuestionsForJob(
     );
   }
 
-  const deleteRequests = (existing.items || [])
-    .map((it) => String(it.itemId || "").trim())
-    .filter(Boolean)
-    .map((itemId) => ({ deleteItem: { itemId } }));
+  // Forms API DeleteItemRequest uses location.index (not itemId).
+  const itemCount = (existing.items || []).length;
+  const deleteRequests: unknown[] = [];
+  for (let i = itemCount - 1; i >= 0; i -= 1) {
+    deleteRequests.push({ deleteItem: { location: { index: i } } });
+  }
 
   const createRequests = buildFieldItemRequests(fieldList);
   const title = `${job.company} — ${job.title}`;
@@ -473,17 +475,11 @@ export async function createGoogleFormForJob(
   editUrl: string;
 }> {
   // Prefer updating existing form (stable LinkedIn URL) when SA is editor.
+  // Do NOT fall through to create on sync failure — SA has no Drive quota unless
+  // Shared Drive / impersonation is configured; that produces a confusing quota error
+  // after the user already shared the form as Editor.
   if (job.google_form_id) {
-    try {
-      return await syncGoogleFormQuestionsForJob(job, fields);
-    } catch (e) {
-      // Common: old form shared only as viewer / not owned by SA → 403.
-      // Fall through and create a NEW form the SA owns, then HRM stores the new link.
-      console.warn(
-        "[google-form] sync existing failed, creating new owned form:",
-        e instanceof Error ? e.message : e,
-      );
-    }
+    return await syncGoogleFormQuestionsForJob(job, fields);
   }
 
   const token = await getAccessToken();
