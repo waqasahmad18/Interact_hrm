@@ -177,6 +177,25 @@ export function importantJobTokens(input: {
   return out;
 }
 
+const SECTION_STOP_RE =
+  /^(work\s+experience|experience|education|projects?|technical\s+skills?|core\s+competenc(?:y|ies)|skills?|technologies|tech\s+stack|certifications?|languages?|contact(\s+info(rmation)?)?|employment|achievements?|awards?)\b/i;
+
+const ABOUT_HEADER_RE =
+  /^(about(\s+me)?|profile(\s+summary)?|professional\s+summary|career\s+summary|summary|objective|career\s+objective|personal\s+statement|overview)\b/i;
+
+const SKILLS_HEADER_RE =
+  /^(skills?|technical\s+skills?|core\s+competenc(?:y|ies)|technologies|tech\s+stack|key\s+skills?|technical\s+proficienc(?:y|ies))\b/i;
+
+function isSectionHeaderLine(line: string): boolean {
+  const t = String(line || "").trim();
+  if (!t || t.length > 80) return false;
+  return (
+    ABOUT_HEADER_RE.test(t) ||
+    SKILLS_HEADER_RE.test(t) ||
+    SECTION_STOP_RE.test(t)
+  );
+}
+
 function sectionFromResume(
   text: string,
   headers: RegExp,
@@ -187,47 +206,77 @@ function sectionFromResume(
   const lines = raw.split("\n").map((l) => l.trim());
   const start = lines.findIndex((l) => headers.test(l));
   if (start < 0) return "";
-  const stopHeader =
-    /^(experience|work\s+experience|education|projects?|skills?|technical\s+skills?|certifications?|languages?|contact|summary|profile|about(\s+me)?|objective|employment)\b/i;
+
   const out: string[] = [];
+  // Same-line body after header: "PROFILE SUMMARY  Full Stack…"
+  const sameLine = lines[start].replace(headers, "").replace(/^[:\-–—\s]+/, "").trim();
+  if (sameLine && sameLine.length >= 20) out.push(sameLine);
+
   for (let i = start + 1; i < lines.length; i += 1) {
     const line = lines[i];
     if (!line) {
       if (out.length) break;
       continue;
     }
-    if (stopHeader.test(line) && !headers.test(line)) break;
+    if (isSectionHeaderLine(line) && !headers.test(line)) break;
     out.push(line);
     if (out.join(" ").length >= maxChars) break;
   }
   return out.join(" ").replace(/\s+/g, " ").trim().slice(0, maxChars);
 }
 
-/** Pull About Me / Summary and Skills blocks from CV text for inbox overview. */
+function fallbackAboutParagraph(text: string): string {
+  const lines = String(text || "")
+    .replace(/\r/g, "\n")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  for (const line of lines.slice(0, 25)) {
+    if (isSectionHeaderLine(line)) continue;
+    if (/@|http|www\.|^\+?\d[\d\s()-]{7,}$/i.test(line)) continue;
+    if (line.length < 60) continue;
+    // Prefer sentences that look like a profile blurb.
+    if (
+      /years?|experience|developer|engineer|proficient|speciali[sz]e|building|applications/i.test(
+        line,
+      )
+    ) {
+      return line.slice(0, 420);
+    }
+  }
+  return "";
+}
+
+function fallbackSkillsFromCategories(text: string): string {
+  const lines = String(text || "")
+    .replace(/\r/g, "\n")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const cats = lines.filter((l) =>
+    /^(frontend|backend|databases?|e-?commerce|cms|tools?|devops|mobile|cloud|frameworks?|libraries)\s*[:|-]/i.test(
+      l,
+    ),
+  );
+  if (cats.length) return cats.slice(0, 6).join(" · ").slice(0, 360);
+  const dense = lines.filter(
+    (l) => (l.match(/[,|/•]/g) || []).length >= 2 && l.length <= 220,
+  );
+  return dense.slice(0, 3).join(" · ").slice(0, 360);
+}
+
+/** Pull About / Profile Summary and Skills blocks from CV text for inbox overview. */
 export function extractAboutAndSkills(resumeText: string): {
   about: string;
   skills: string;
 } {
   const text = String(resumeText || "");
-  const about =
-    sectionFromResume(
-      text,
-      /^(about(\s+me)?|summary|profile|professional\s+summary|objective|career\s+objective)\b/i,
-      420,
-    ) || "";
-  let skills = sectionFromResume(
-    text,
-    /^(skills?|technical\s+skills?|core\s+competenc(y|ies)|technologies|tech\s+stack)\b/i,
-    320,
-  );
-  if (!skills) {
-    // Fallback: comma/pipe heavy lines often list skills.
-    const lines = text
-      .split(/\n/)
-      .map((l) => l.trim())
-      .filter((l) => (l.match(/[,|/•]/g) || []).length >= 2 && l.length <= 220);
-    skills = lines.slice(0, 2).join(" · ").slice(0, 320);
-  }
+  let about = sectionFromResume(text, ABOUT_HEADER_RE, 420);
+  if (!about) about = fallbackAboutParagraph(text);
+
+  let skills = sectionFromResume(text, SKILLS_HEADER_RE, 360);
+  if (!skills) skills = fallbackSkillsFromCategories(text);
+
   return { about, skills };
 }
 

@@ -1392,11 +1392,18 @@ export default function RecruitmentPage() {
                             </div>
                           </td>
                           <td className={styles.muted}>
-                            {a.created_at
-                              ? String(a.created_at)
+                            {(() => {
+                              if (!a.created_at) return "—";
+                              const d = new Date(a.created_at);
+                              if (Number.isNaN(d.getTime())) {
+                                return String(a.created_at)
                                   .replace("T", " ")
-                                  .slice(0, 16)
-                              : "—"}
+                                  .slice(0, 16);
+                              }
+                              const pad = (n: number) =>
+                                String(n).padStart(2, "0");
+                              return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+                            })()}
                           </td>
                           <td>
                             <div className={styles.actions}>

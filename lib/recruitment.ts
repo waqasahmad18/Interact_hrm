@@ -327,7 +327,23 @@ export async function listApplications(opts?: {
      LIMIT ?`,
     params,
   )) as any;
-  return Array.isArray(rows) ? (rows as JobApplication[]) : [];
+  if (!Array.isArray(rows)) return [];
+  return (rows as JobApplication[]).map((row) => {
+    const raw =
+      (row as any).created_at ??
+      (row as any).createdAt ??
+      undefined;
+    let created_at: string | undefined;
+    if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+      created_at = raw.toISOString();
+    } else if (raw != null && String(raw).trim()) {
+      const d = new Date(raw);
+      created_at = Number.isNaN(d.getTime())
+        ? String(raw)
+        : d.toISOString();
+    }
+    return { ...row, created_at: created_at || row.created_at };
+  });
 }
 
 export async function createJobOpening(input: {
@@ -575,13 +591,14 @@ export async function createApplication(input: {
   source?: string;
   ip_address?: string | null;
 }): Promise<number> {
+  const createdAt = new Date();
   const [result] = (await pool.execute(
     `INSERT INTO job_applications
       (job_id, full_name, email, phone, city, location_text, experience_years, current_title,
        cover_note, answers_json, resume_file_name, resume_path, resume_size, resume_url, external_response_id,
        match_status, match_score, resume_match_score, resume_title_snippet, resume_about, resume_skills,
-       match_highlight, match_notes, source, ip_address)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       match_highlight, match_notes, source, ip_address, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       input.job_id,
       input.full_name,
@@ -608,6 +625,7 @@ export async function createApplication(input: {
       input.match_notes || null,
       input.source || "public_apply",
       input.ip_address || null,
+      createdAt,
     ],
   )) as any;
   return Number(result?.insertId) || 0;
@@ -700,6 +718,7 @@ export async function updateApplicationResume(
     match_status?: string | null;
     match_score?: number | null;
     match_notes?: string | null;
+    created_at?: string | Date | null;
   },
 ): Promise<boolean> {
   const sets: string[] = [];
@@ -721,6 +740,7 @@ export async function updateApplicationResume(
   put("match_status", input.match_status);
   put("match_score", input.match_score);
   put("match_notes", input.match_notes);
+  put("created_at", input.created_at);
   if (!sets.length) return false;
   params.push(id);
   const [result] = (await pool.execute(
@@ -862,7 +882,11 @@ export async function syncGoogleFormApplications(
         const needsOverview =
           Number(existing.resume_match_score || 0) <= 0 ||
           !String(existing.resume_about || "").trim() ||
+          !String(existing.resume_skills || "").trim() ||
           !String(existing.match_highlight || "").trim();
+        const missingApplied = !(
+          (existing as any).created_at || (existing as any).createdAt
+        );
         const hasGoogleFile = Boolean(r.resume_file_id || r.resume_url);
 
         let resumeText = "";
@@ -916,10 +940,18 @@ export async function syncGoogleFormApplications(
           };
         }
 
-        if (missingResume || needsOverview) {
+        if (missingResume || needsOverview || missingApplied) {
           if (
+            (missingResume || needsOverview) &&
             !(filePatch.resume_path || filePatch.resume_url || hasLocal || resumeText)
           ) {
+            if (missingApplied) {
+              await updateApplicationResume(existing.id, {
+                created_at: new Date(),
+              });
+              updated += 1;
+              continue;
+            }
             skipped += 1;
             continue;
           }
@@ -952,6 +984,7 @@ export async function syncGoogleFormApplications(
                 : existing.match_status,
             match_score: rematch.match_score,
             match_notes: rematch.match_notes,
+            ...(missingApplied ? { created_at: new Date() } : {}),
           });
           updated += 1;
           continue;
