@@ -56,8 +56,23 @@ export default function CareersHubPage() {
     <div className={styles.page}>
       <div className={styles.hero}>
         <div className={styles.heroInner}>
-          <p className={styles.eyebrow}>Careers</p>
-          <h1 className={styles.brand}>{company}</h1>
+          <div className={styles.brandRow}>
+            <div className={styles.logoWrap}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                className={styles.logo}
+                src="/interact-globe-logo.png"
+                alt={company}
+                width={58}
+                height={58}
+                draggable={false}
+              />
+            </div>
+            <div className={styles.brandText}>
+              <p className={styles.eyebrow}>Careers</p>
+              <h1 className={styles.brand}>{company}</h1>
+            </div>
+          </div>
           <p className={styles.tagline}>
             Open roles — pick a position, fill the form, and submit your CV.
             New job posts appear here when hiring is open.

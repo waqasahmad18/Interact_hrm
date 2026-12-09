@@ -209,12 +209,32 @@ export default function PublicApplyPage() {
     <div className={styles.page}>
       <div className={styles.hero} style={coverStyle}>
         <div className={styles.heroInner}>
-          <p className={styles.eyebrow}>
-            <Link href="/careers" style={{ color: "inherit", textDecoration: "none" }}>
-              Careers
-            </Link>
-          </p>
-          <h1 className={styles.brand}>{job?.company || "Interact Global"}</h1>
+          <div className={styles.brandRow}>
+            <div className={styles.logoWrap}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                className={styles.logo}
+                src="/interact-globe-logo.png"
+                alt={job?.company || "Interact Global"}
+                width={58}
+                height={58}
+                draggable={false}
+              />
+            </div>
+            <div className={styles.brandText}>
+              <p className={styles.eyebrow}>
+                <Link
+                  href="/careers"
+                  style={{ color: "inherit", textDecoration: "none" }}
+                >
+                  Careers
+                </Link>
+              </p>
+              <h1 className={styles.brand}>
+                {job?.company || "Interact Global"}
+              </h1>
+            </div>
+          </div>
           <p className={styles.tagline}>
             {job?.brand_tagline ||
               "Apply online — your details go to our hiring team."}

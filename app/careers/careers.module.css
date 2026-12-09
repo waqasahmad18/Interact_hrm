@@ -11,14 +11,51 @@
 }
 
 .hero {
-  background: linear-gradient(135deg, #0b1220 0%, #134e4a 52%, #0f766e 100%);
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(900px 320px at 92% 8%, rgba(94, 234, 212, 0.22), transparent 55%),
+    radial-gradient(700px 280px at 8% 90%, rgba(15, 118, 110, 0.35), transparent 50%),
+    linear-gradient(135deg, #0b1220 0%, #134e4a 52%, #0f766e 100%);
   color: #f8fafc;
-  padding: 44px 16px 56px;
+  padding: 36px 16px 60px;
 }
 
 .heroInner {
+  position: relative;
+  z-index: 1;
   max-width: 960px;
   margin: 0 auto;
+}
+
+.brandRow {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.logoWrap {
+  flex: 0 0 auto;
+  width: 72px;
+  height: 72px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.logo {
+  width: 58px;
+  height: 58px;
+  object-fit: contain;
+  display: block;
+}
+
+.brandText {
+  min-width: 0;
 }
 
 .eyebrow {
@@ -31,17 +68,17 @@
 }
 
 .brand {
-  margin: 12px 0 0;
+  margin: 6px 0 0;
   font-family: Fraunces, Georgia, serif;
-  font-size: clamp(1.9rem, 3.4vw, 2.55rem);
+  font-size: clamp(1.75rem, 3.2vw, 2.35rem);
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.15;
 }
 
 .tagline {
-  margin: 12px 0 0;
-  max-width: 540px;
+  margin: 14px 0 0;
+  max-width: 560px;
   color: #cbd5e1;
   font-size: 15.5px;
   line-height: 1.5;
