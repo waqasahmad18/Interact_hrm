@@ -7,7 +7,7 @@ import {
   type JobFormField,
 } from "@/lib/recruitment-fields";
 import {
-  extractCurrentAddressFromResume,
+  extractLocationEvidenceFromResume,
   scoreResumeAgainstJob,
 } from "@/lib/resume-match";
 
@@ -140,30 +140,43 @@ export function scoreApplicationMatch(input: {
   resume_match_score: number;
   resume_title_snippet: string;
 } {
-  // Location uses CURRENT address only (form current area/city, else CV current block).
-  // Permanent address in another city must never discard when current is relevant.
-  const formCurrent = `${input.locationText || ""} ${input.city || ""}`
-    .trim()
-    .toLowerCase();
-  const resumeCurrent = extractCurrentAddressFromResume(
+  // Location rules (guidelines):
+  // 1) One address field only → decide accept/discard from that single field.
+  // 2) Current + permanent both present → prefer current; permanent other city must not discard.
+  // 3) Read CV location blocks carefully when form address is empty/weak.
+  const loc = String(input.locationText || "").trim();
+  const city = String(input.city || "").trim();
+  const formParts = [loc, city].filter(Boolean);
+  const formIsSingleField =
+    formParts.length <= 1 ||
+    loc.toLowerCase() === city.toLowerCase() ||
+    (loc && city && loc.toLowerCase().includes(city.toLowerCase()));
+  const formHay = formParts.join(" ").toLowerCase();
+
+  const resumeLoc = extractLocationEvidenceFromResume(
     String(input.resumeText || ""),
-  ).toLowerCase();
+  );
   const keywords = String(input.locationKeywords || input.jobLocation || "")
     .split(/[,|;/]+/)
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 
   const keywordHit = (hay: string) =>
-    keywords.some((k) => k.length >= 3 && hay.includes(k));
+    Boolean(hay) && keywords.some((k) => k.length >= 3 && hay.includes(k));
 
   let locationHit = false;
   let locationNote = "Location did not match job requirement";
-  if (formCurrent && keywordHit(formCurrent)) {
+  if (formHay && keywordHit(formHay)) {
     locationHit = true;
-    locationNote = "Location matched (current address)";
-  } else if (resumeCurrent && keywordHit(resumeCurrent)) {
+    locationNote = formIsSingleField
+      ? "Location matched (address field)"
+      : "Location matched (current address)";
+  } else if (resumeLoc.hay && keywordHit(resumeLoc.hay)) {
     locationHit = true;
-    locationNote = "Location matched via current address on CV";
+    locationNote =
+      resumeLoc.mode === "current"
+        ? "Location matched via current address on CV"
+        : "Location matched via address on CV";
   }
 
   const expOk =

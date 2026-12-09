@@ -80,36 +80,101 @@ export function extractResumeTitle(text: string): string {
   return lines[0]?.slice(0, 160) || "";
 }
 
-/**
- * Prefer "Current / Present address" blocks on a CV.
- * Permanent / home / domicile addresses must not drive location discard when
- * a current address is present (even if permanent is another city).
- */
-export function extractCurrentAddressFromResume(text: string): string {
-  const raw = String(text || "");
-  if (!raw.trim()) return "";
-  const lines = raw.split(/\r?\n/).map((l) => l.trim());
-  const currentRe =
-    /current\s*(address|location|residence|city)|present\s*(address|location)|currently\s*(living|based|residing)|address\s*\(current\)/i;
-  const permanentRe =
-    /permanent\s*(address|residence|city)|home\s*address|domicile|address\s*\(permanent\)/i;
+const CURRENT_ADDR_RE =
+  /current\s*(address|location|residence|city)|present\s*(address|location)|currently\s*(living|based|residing)|address\s*\(current\)/i;
+const PERMANENT_ADDR_RE =
+  /permanent\s*(address|residence|city)|home\s*address|domicile|address\s*\(permanent\)/i;
+const GENERIC_ADDR_RE =
+  /^(address|location|city|based\s+in|residing\s+in)\b/i;
 
-  const currentIdx = lines.findIndex((l) => currentRe.test(l));
+function blockFromLines(
+  lines: string[],
+  startIdx: number,
+  stopRe?: RegExp,
+): string {
+  const block: string[] = [];
+  for (let i = startIdx; i < Math.min(lines.length, startIdx + 5); i += 1) {
+    if (i > startIdx && stopRe && stopRe.test(lines[i])) break;
+    if (lines[i]) block.push(lines[i]);
+  }
+  return block.join(" ").slice(0, 400);
+}
+
+/**
+ * Location evidence from CV:
+ * - Both current + permanent → use current only (permanent other city must not discard).
+ * - Only one address field/block → use that single address as-is for accept/discard.
+ */
+export function extractLocationEvidenceFromResume(text: string): {
+  hay: string;
+  mode: "current" | "single" | "none";
+} {
+  const raw = String(text || "");
+  if (!raw.trim()) return { hay: "", mode: "none" };
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+  const currentIdx = lines.findIndex((l) => CURRENT_ADDR_RE.test(l));
+  const permanentIdx = lines.findIndex((l) => PERMANENT_ADDR_RE.test(l));
+  const genericIdx = lines.findIndex((l) => GENERIC_ADDR_RE.test(l));
+
+  if (currentIdx >= 0 && permanentIdx >= 0) {
+    return {
+      hay: blockFromLines(lines, currentIdx, PERMANENT_ADDR_RE).toLowerCase(),
+      mode: "current",
+    };
+  }
   if (currentIdx >= 0) {
-    const block: string[] = [];
-    for (let i = currentIdx; i < Math.min(lines.length, currentIdx + 5); i += 1) {
-      if (i > currentIdx && permanentRe.test(lines[i])) break;
-      if (lines[i]) block.push(lines[i]);
-    }
-    return block.join(" ").slice(0, 400);
+    return {
+      hay: blockFromLines(lines, currentIdx).toLowerCase(),
+      mode: "single",
+    };
+  }
+  if (permanentIdx >= 0) {
+    return {
+      hay: blockFromLines(lines, permanentIdx).toLowerCase(),
+      mode: "single",
+    };
+  }
+  if (genericIdx >= 0) {
+    return {
+      hay: blockFromLines(lines, genericIdx).toLowerCase(),
+      mode: "single",
+    };
   }
 
-  // No explicit current block — drop permanent sections so they never veto location.
-  return raw
-    .replace(/permanent\s*(address|residence|city)[\s\S]{0,220}/gi, " ")
-    .replace(/home\s*address[\s\S]{0,220}/gi, " ")
-    .replace(/domicile[\s\S]{0,120}/gi, " ")
-    .slice(0, 500);
+  // No labeled address — use header/contact lines (cities often sit near name/phone).
+  const header = lines.slice(0, 10).join(" ").toLowerCase();
+  return { hay: header.slice(0, 500), mode: header.trim() ? "single" : "none" };
+}
+
+/** @deprecated Prefer extractLocationEvidenceFromResume */
+export function extractCurrentAddressFromResume(text: string): string {
+  return extractLocationEvidenceFromResume(text).hay;
+}
+
+/** Share of required tokens found in hay (better for long JDs than Jaccard). */
+export function coveragePercent(needles: Set<string>, hay: Set<string>): number {
+  if (!needles.size) return 0;
+  let hit = 0;
+  for (const t of needles) if (hay.has(t)) hit += 1;
+  return Math.round((100 * hit) / needles.size);
+}
+
+/** Important JD tokens: title always + denser requirement/skill words. */
+export function importantJobTokens(input: {
+  jobTitle: string;
+  jobDescription?: string | null;
+  jobRequirements?: string | null;
+}): Set<string> {
+  const title = tokenize(input.jobTitle);
+  const body = tokenize(
+    `${input.jobRequirements || ""}\n${input.jobDescription || ""}`,
+  );
+  const out = new Set<string>(title);
+  for (const t of body) {
+    if (t.length >= 3) out.add(t);
+  }
+  return out;
 }
 
 export async function extractTextFromResumeFile(
@@ -162,30 +227,52 @@ export function scoreResumeAgainstJob(input: {
   title_score: number;
   body_score: number;
 } {
-  const resumeText = String(input.resumeText || "").trim();
-  const fallbackBlob = [
-    input.candidateTitle || "",
-    input.coverNote || "",
-  ]
+  const resumeText = String(input.resumeText || "")
+    .replace(/\r/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+  const fallbackBlob = [input.candidateTitle || "", input.coverNote || ""]
     .join("\n")
     .trim();
   const source = resumeText || fallbackBlob;
-  const titleSnippet = extractResumeTitle(source) || String(input.candidateTitle || "").trim();
+  const titleSnippet =
+    extractResumeTitle(source) || String(input.candidateTitle || "").trim();
 
   const jobTitleTokens = tokenize(input.jobTitle);
-  const jobBodyTokens = tokenize(
-    `${input.jobTitle}\n${input.jobDescription || ""}\n${input.jobRequirements || ""}`,
-  );
+  const jobImportant = importantJobTokens(input);
   const resumeTitleTokens = tokenize(titleSnippet);
   const resumeBodyTokens = tokenize(source);
+  const resumeAll = new Set<string>([...resumeTitleTokens, ...resumeBodyTokens]);
 
-  const title_score = jaccardPercent(jobTitleTokens, resumeTitleTokens.size ? resumeTitleTokens : resumeBodyTokens);
-  const body_score = jaccardPercent(jobBodyTokens, resumeBodyTokens);
+  // Title: coverage of job-title words in CV title/body (accurate phrase read).
+  const title_score = coveragePercent(
+    jobTitleTokens,
+    resumeTitleTokens.size ? resumeTitleTokens : resumeAll,
+  );
+  // Body: % of important JD/requirement tokens actually present in the CV.
+  const bodyCoverage = coveragePercent(jobImportant, resumeAll);
+  const bodyJaccard = jaccardPercent(jobImportant, resumeAll);
+  const body_score = Math.round(bodyCoverage * 0.7 + bodyJaccard * 0.3);
 
-  // Weight title match higher; body fills the rest.
+  // Exact/near job-title phrase in CV gets a small accuracy boost.
+  const titlePhrase = String(input.jobTitle || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9+#.\s-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const sourceLower = source.toLowerCase();
+  let phraseBoost = 0;
+  if (titlePhrase.length >= 4 && sourceLower.includes(titlePhrase)) {
+    phraseBoost = 12;
+  } else if (title_score >= 80) {
+    phraseBoost = 6;
+  }
+
   const resume_score = Math.min(
     100,
-    Math.round(title_score * 0.45 + body_score * 0.55),
+    Math.round(title_score * 0.4 + body_score * 0.6 + phraseBoost),
   );
 
   return {
