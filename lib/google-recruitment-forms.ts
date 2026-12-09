@@ -355,33 +355,15 @@ function isFileUploadItem(item: FormItem): boolean {
   return Boolean(item.questionItem?.question?.fileUploadQuestion);
 }
 
-function buildFieldItemRequests(
-  fieldList: JobFormField[],
-  opts?: { skipFileFields?: boolean; hasNativeFileUpload?: boolean },
-): unknown[] {
+function buildFieldItemRequests(fieldList: JobFormField[]): unknown[] {
   // Google Forms API cannot CREATE native File upload questions.
-  // If form already has File upload (added once in Form editor), we skip resume text field.
-  // Otherwise temporary Drive-link field until HR enables File upload (preserved forever after).
+  // Never emit a text "paste link" resume field — HR adds File upload once in the
+  // Form editor; sync preserves that question so phone/PC "Add file" keeps working.
   const itemRequests: unknown[] = [];
   let index = 0;
   for (const f of fieldList) {
     const isFile = f.field_type === "file" || f.field_key === "resume";
-    if (isFile) {
-      if (opts?.skipFileFields || opts?.hasNativeFileUpload) continue;
-      itemRequests.push({
-        createItem: {
-          item: {
-            title: "Resume / CV (temporary link — enable File upload for phone/PC)",
-            description:
-              "Until File upload is enabled: upload PDF to Drive/Dropbox and paste share link. Preferred: HR enables File upload so candidates pick PDF from phone or PC.",
-            questionItem: textQuestionItem(Boolean(f.required), false),
-          },
-          location: { index },
-        },
-      });
-      index += 1;
-      continue;
-    }
+    if (isFile) continue;
     const paragraph = f.field_type === "paragraph";
     itemRequests.push({
       createItem: {
@@ -445,10 +427,7 @@ export async function syncGoogleFormQuestionsForJob(
     deleteRequests.push({ deleteItem: { location: { index: i } } });
   }
 
-  const preservedUploads = items.filter(isFileUploadItem).length;
-  const createRequests = buildFieldItemRequests(fieldList, {
-    hasNativeFileUpload: preservedUploads > 0,
-  });
+  const createRequests = buildFieldItemRequests(fieldList);
   const title = `${job.company} — ${job.title}`;
 
   try {

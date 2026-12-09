@@ -764,21 +764,31 @@ export default function RecruitmentPage() {
                     color: "#065f46",
                   }}
                 >
-                  <b>Enable phone/PC PDF upload (one time, 1 minute)</b>
+                  <b>Enable phone/PC PDF upload (one time)</b>
+                  <p style={{ margin: "8px 0" }}>
+                    Viewform pe short text dikhega — woh upload nahi.{" "}
+                    <b>Edit</b> mode mein yeh karo:
+                  </p>
                   <ol style={{ margin: "8px 0 10px", paddingLeft: 18 }}>
                     <li>
-                      Open form editor → bottom <b>+</b> →{" "}
-                      <b>File upload</b>
+                      Link:{" "}
+                      <b>docs.google.com/forms/.../edit</b> (viewform nahi)
                     </li>
                     <li>
-                      Title: <b>Resume / CV</b> · allow <b>PDF</b> · Required
+                      Neeche <b>+</b> → question type dropdown se{" "}
+                      <b>File upload</b> choose karo (Short answer nahi)
                     </li>
                     <li>
-                      Delete old “temporary link” resume question if present
+                      Title: <b>Resume / CV</b> · Allow only <b>PDF</b> ·
+                      Required on · Google sign-in prompt pe Allow
                     </li>
                     <li>
-                      Back here → <b>Save job &amp; fields</b> (HRM will keep
-                      File upload forever on future saves)
+                      Preview: <b>Add file</b> button dikhna chahiye (phone/PC
+                      picker)
+                    </li>
+                    <li>
+                      Yahan <b>Save job &amp; fields</b> — future saves File
+                      upload ko rakhengi
                     </li>
                   </ol>
                   <a
