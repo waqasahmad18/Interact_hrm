@@ -208,9 +208,19 @@ export async function POST(req: NextRequest) {
         created_by_employee_id: /^\d+$/.test(viewerId) ? Number(viewerId) : null,
         fields,
       });
-      const job = await getJobById(id);
+      let job = await getJobById(id);
+      // Best-effort: create LinkedIn-ready Google Form for every new job.
+      if (job && !job.google_form_url) {
+        const g = await ensureGoogleFormForJob(job);
+        job = g.job;
+      }
       const jobFields = await listJobFormFields(id);
-      return NextResponse.json({ success: true, job, fields: jobFields });
+      return NextResponse.json({
+        success: true,
+        job,
+        fields: jobFields,
+        google_form_url: job?.google_form_url || null,
+      });
     }
 
     if (action === "update_job") {
@@ -271,9 +281,18 @@ export async function POST(req: NextRequest) {
           { status: 404 },
         );
       }
-      const job = await getJobById(jobId);
+      let job = await getJobById(jobId);
+      if (job && !job.google_form_url) {
+        const g = await ensureGoogleFormForJob(job);
+        job = g.job;
+      }
       const jobFields = await listJobFormFields(jobId);
-      return NextResponse.json({ success: true, job, fields: jobFields });
+      return NextResponse.json({
+        success: true,
+        job,
+        fields: jobFields,
+        google_form_url: job?.google_form_url || null,
+      });
     }
 
     const jobId = Number(body.job_id || 0);

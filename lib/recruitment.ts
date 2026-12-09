@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { pool, query } from "@/lib/db";
+import { getDbDriver, pool, query } from "@/lib/db";
 import { getEmployeeAccessPayload } from "@/lib/access-control/store";
 import { permissionSetHas } from "@/lib/access-control/permission-scope";
 import {
@@ -550,6 +550,24 @@ export async function attachGoogleFormToJob(
   jobId: number,
   input: { formId: string; formUrl: string; editUrl: string },
 ): Promise<void> {
+  const fields = {
+    google_form_id: input.formId,
+    google_form_url: input.formUrl,
+    google_form_edit_url: input.editUrl,
+  };
+  // Staging (10.6) uses Mongo — write directly so LinkedIn share URL never sticks only in MySQL.
+  if (getDbDriver() === "mongo") {
+    const { getMongoDb } = await import("@/lib/mongo");
+    const db = await getMongoDb();
+    const res = await db.collection("job_openings").updateOne(
+      { $or: [{ id: jobId }, { id: String(jobId) }, { id: Number(jobId) }] },
+      { $set: fields },
+    );
+    if (!res.matchedCount) {
+      throw new Error(`job_openings id=${jobId} not found (Mongo)`);
+    }
+    return;
+  }
   await pool.execute(
     `UPDATE job_openings
      SET google_form_id = ?, google_form_url = ?, google_form_edit_url = ?
@@ -559,6 +577,15 @@ export async function attachGoogleFormToJob(
 }
 
 export async function markJobGoogleSynced(jobId: number): Promise<void> {
+  if (getDbDriver() === "mongo") {
+    const { getMongoDb } = await import("@/lib/mongo");
+    const db = await getMongoDb();
+    await db.collection("job_openings").updateOne(
+      { $or: [{ id: jobId }, { id: String(jobId) }, { id: Number(jobId) }] },
+      { $set: { google_last_sync_at: new Date() } },
+    );
+    return;
+  }
   await pool.execute(
     `UPDATE job_openings SET google_last_sync_at = NOW() WHERE id = ?`,
     [jobId],
