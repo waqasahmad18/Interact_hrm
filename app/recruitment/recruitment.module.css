@@ -16,7 +16,7 @@
 .topBar {
   background: linear-gradient(180deg, #0b1220, #111827);
   color: #e2e8f0;
-  padding: 22px 28px 18px;
+  padding: 22px 28px 40px;
 }
 
 .topInner {
@@ -41,7 +41,9 @@
 
 .subtitle {
   margin: 6px 0 0;
+  padding-bottom: 4px;
   font-size: 13.5px;
+  line-height: 1.45;
   color: #94a3b8;
   max-width: 640px;
 }
@@ -56,7 +58,9 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
-  margin: -24px 0 16px;
+  margin: -18px 0 16px;
+  position: relative;
+  z-index: 1;
 }
 
 .kpi {
