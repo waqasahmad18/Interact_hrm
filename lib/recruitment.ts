@@ -7,6 +7,8 @@ import {
   type JobFormField,
 } from "@/lib/recruitment-fields";
 import {
+  buildMatchHighlight,
+  extractAboutAndSkills,
   extractLocationEvidenceFromResume,
   scoreResumeAgainstJob,
 } from "@/lib/resume-match";
@@ -62,6 +64,9 @@ export type JobApplication = {
   match_score: number;
   resume_match_score?: number | null;
   resume_title_snippet?: string | null;
+  resume_about?: string | null;
+  resume_skills?: string | null;
+  match_highlight?: string | null;
   match_notes: string | null;
   source: string;
   created_at?: string;
@@ -139,6 +144,9 @@ export function scoreApplicationMatch(input: {
   match_notes: string;
   resume_match_score: number;
   resume_title_snippet: string;
+  resume_about: string;
+  resume_skills: string;
+  match_highlight: string;
 } {
   // Location rules (guidelines):
   // 1) One address field only → decide accept/discard from that single field.
@@ -226,12 +234,25 @@ export function scoreApplicationMatch(input: {
   const match_status =
     resumeOk && locationHit ? "best_match" : "discarded";
   if (!resumeOk) notes.push("Below resume similarity threshold");
+  const overview = extractAboutAndSkills(String(input.resumeText || ""));
+  const match_highlight = buildMatchHighlight({
+    matchStatus: match_status,
+    resumeScore: resume.resume_score,
+    threshold,
+    locationHit,
+    titleSnippet: resume.title_snippet,
+    skills: overview.skills,
+    jobTitle: input.jobTitle,
+  });
   return {
     match_status,
     match_score: Math.min(100, score),
     match_notes: notes.join("; "),
     resume_match_score: resume.resume_score,
     resume_title_snippet: resume.title_snippet,
+    resume_about: overview.about,
+    resume_skills: overview.skills,
+    match_highlight,
   };
 }
 
@@ -547,6 +568,9 @@ export async function createApplication(input: {
   match_score: number;
   resume_match_score?: number | null;
   resume_title_snippet?: string | null;
+  resume_about?: string | null;
+  resume_skills?: string | null;
+  match_highlight?: string | null;
   match_notes?: string | null;
   source?: string;
   ip_address?: string | null;
@@ -555,8 +579,9 @@ export async function createApplication(input: {
     `INSERT INTO job_applications
       (job_id, full_name, email, phone, city, location_text, experience_years, current_title,
        cover_note, answers_json, resume_file_name, resume_path, resume_size, resume_url, external_response_id,
-       match_status, match_score, resume_match_score, resume_title_snippet, match_notes, source, ip_address)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       match_status, match_score, resume_match_score, resume_title_snippet, resume_about, resume_skills,
+       match_highlight, match_notes, source, ip_address)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       input.job_id,
       input.full_name,
@@ -577,6 +602,9 @@ export async function createApplication(input: {
       input.match_score,
       input.resume_match_score ?? null,
       input.resume_title_snippet || null,
+      input.resume_about || null,
+      input.resume_skills || null,
+      input.match_highlight || null,
       input.match_notes || null,
       input.source || "public_apply",
       input.ip_address || null,
@@ -666,6 +694,9 @@ export async function updateApplicationResume(
     resume_url?: string | null;
     resume_match_score?: number | null;
     resume_title_snippet?: string | null;
+    resume_about?: string | null;
+    resume_skills?: string | null;
+    match_highlight?: string | null;
     match_status?: string | null;
     match_score?: number | null;
     match_notes?: string | null;
@@ -684,6 +715,9 @@ export async function updateApplicationResume(
   put("resume_url", input.resume_url);
   put("resume_match_score", input.resume_match_score);
   put("resume_title_snippet", input.resume_title_snippet);
+  put("resume_about", input.resume_about);
+  put("resume_skills", input.resume_skills);
+  put("match_highlight", input.match_highlight);
   put("match_status", input.match_status);
   put("match_score", input.match_score);
   put("match_notes", input.match_notes);
@@ -821,55 +855,106 @@ export async function syncGoogleFormApplications(
       );
 
       if (existing) {
-        const missingResume = !(
-          (existing.resume_path &&
-            String(existing.resume_path).startsWith("/uploads/")) ||
-          existing.resume_url
-        );
-        const hasGoogleFile = Boolean(
-          r.resume_file_id || r.resume_url,
-        );
+        const hasLocal =
+          !!existing.resume_path &&
+          String(existing.resume_path).startsWith("/uploads/");
+        const missingResume = !(hasLocal || existing.resume_url);
+        const needsOverview =
+          Number(existing.resume_match_score || 0) <= 0 ||
+          !String(existing.resume_about || "").trim() ||
+          !String(existing.match_highlight || "").trim();
+        const hasGoogleFile = Boolean(r.resume_file_id || r.resume_url);
+
+        let resumeText = "";
+        let filePatch: {
+          resume_file_name?: string | null;
+          resume_path?: string | null;
+          resume_size?: number | null;
+          resume_url?: string | null;
+        } = {};
+
         if (missingResume && hasGoogleFile) {
           const materialized = await materializeGoogleResume({
             resume_file_id: r.resume_file_id,
             resume_url: r.resume_url,
             resume_file_name: r.resume_file_name,
           });
-          if (materialized.resume_path || materialized.resume_url) {
-            const rematch = scoreApplicationMatch({
-              locationText: r.location_text || existing.location_text || "",
-              city: r.city || existing.city || "",
-              experienceYears:
-                r.experience_years ?? existing.experience_years ?? null,
-              jobLocation: job.location,
-              locationKeywords: job.location_keywords,
-              minExperienceYears: Number(job.min_experience_years) || 0,
-              jobTitle: job.title,
-              jobDescription: job.description,
-              jobRequirements: job.requirements,
-              resumeText: materialized.resumeText,
-              candidateTitle: r.current_title || existing.current_title,
-              coverNote: r.cover_note || existing.cover_note,
-              resumeThreshold: Number(job.match_resume_threshold) || 80,
-            });
-            await updateApplicationResume(existing.id, {
-              resume_file_name: materialized.resume_file_name,
-              resume_path: materialized.resume_path,
-              resume_size: materialized.resume_size,
-              resume_url: materialized.resume_url,
-              resume_match_score: rematch.resume_match_score,
-              resume_title_snippet: rematch.resume_title_snippet,
-              // Only auto-promote when resume+location now qualify; never auto-discard.
-              match_status:
-                rematch.match_status === "best_match"
-                  ? "best_match"
-                  : existing.match_status,
-              match_score: rematch.match_score,
-              match_notes: rematch.match_notes,
-            });
-            updated += 1;
+          resumeText = materialized.resumeText;
+          filePatch = {
+            resume_file_name: materialized.resume_file_name,
+            resume_path: materialized.resume_path,
+            resume_size: materialized.resume_size,
+            resume_url: materialized.resume_url,
+          };
+        } else if (needsOverview && hasLocal) {
+          try {
+            const path = await import("path");
+            const { extractTextFromResumeFile } = await import(
+              "@/lib/resume-match"
+            );
+            const abs = path.join(
+              process.cwd(),
+              "public",
+              String(existing.resume_path).replace(/^\//, ""),
+            );
+            resumeText = await extractTextFromResumeFile(abs);
+          } catch {
+            resumeText = "";
+          }
+        } else if (needsOverview && hasGoogleFile && !hasLocal) {
+          const materialized = await materializeGoogleResume({
+            resume_file_id: r.resume_file_id,
+            resume_url: r.resume_url,
+            resume_file_name: r.resume_file_name,
+          });
+          resumeText = materialized.resumeText;
+          filePatch = {
+            resume_file_name: materialized.resume_file_name,
+            resume_path: materialized.resume_path,
+            resume_size: materialized.resume_size,
+            resume_url: materialized.resume_url,
+          };
+        }
+
+        if (missingResume || needsOverview) {
+          if (
+            !(filePatch.resume_path || filePatch.resume_url || hasLocal || resumeText)
+          ) {
+            skipped += 1;
             continue;
           }
+          const rematch = scoreApplicationMatch({
+            locationText: r.location_text || existing.location_text || "",
+            city: r.city || existing.city || "",
+            experienceYears:
+              r.experience_years ?? existing.experience_years ?? null,
+            jobLocation: job.location,
+            locationKeywords: job.location_keywords,
+            minExperienceYears: Number(job.min_experience_years) || 0,
+            jobTitle: job.title,
+            jobDescription: job.description,
+            jobRequirements: job.requirements,
+            resumeText,
+            candidateTitle: r.current_title || existing.current_title,
+            coverNote: r.cover_note || existing.cover_note,
+            resumeThreshold: Number(job.match_resume_threshold) || 80,
+          });
+          await updateApplicationResume(existing.id, {
+            ...filePatch,
+            resume_match_score: rematch.resume_match_score,
+            resume_title_snippet: rematch.resume_title_snippet,
+            resume_about: rematch.resume_about || null,
+            resume_skills: rematch.resume_skills || null,
+            match_highlight: rematch.match_highlight || null,
+            match_status:
+              rematch.match_status === "best_match"
+                ? "best_match"
+                : existing.match_status,
+            match_score: rematch.match_score,
+            match_notes: rematch.match_notes,
+          });
+          updated += 1;
+          continue;
         }
         skipped += 1;
         continue;
@@ -915,6 +1000,9 @@ export async function syncGoogleFormApplications(
         match_score: match.match_score,
         resume_match_score: match.resume_match_score,
         resume_title_snippet: match.resume_title_snippet,
+        resume_about: match.resume_about || null,
+        resume_skills: match.resume_skills || null,
+        match_highlight: match.match_highlight || null,
         match_notes: match.match_notes,
         source: "google_form",
       });

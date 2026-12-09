@@ -405,6 +405,88 @@
   justify-content: flex-end;
 }
 
+.detailGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.detailCard {
+  background: var(--r-surface);
+  border: 1px solid var(--r-line);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+
+.detailResume {
+  grid-column: 1 / -1;
+}
+
+.detailHeading {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.detailSub {
+  margin: 12px 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--r-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.detailBody {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #334155;
+  white-space: pre-wrap;
+}
+
+.highlightBox {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #9a3412;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.resumeFrame {
+  width: 100%;
+  min-height: 72vh;
+  border: 1px solid var(--r-line);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.errorText {
+  color: #b91c1c;
+  font-size: 13.5px;
+}
+
+.overviewCell {
+  max-width: 280px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #334155;
+}
+
+.overviewSkills {
+  margin-top: 4px;
+  color: var(--r-muted);
+}
+
+.overviewReject {
+  margin-top: 6px;
+  color: #c2410c;
+  font-weight: 650;
+}
+
 @media (max-width: 800px) {
   .kpiRow {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -417,7 +499,8 @@
   .formGrid,
   .customAdd,
   .fieldRow,
-  .editFieldGrid {
+  .editFieldGrid,
+  .detailGrid {
     grid-template-columns: 1fr;
   }
 }

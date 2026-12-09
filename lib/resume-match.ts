@@ -177,6 +177,94 @@ export function importantJobTokens(input: {
   return out;
 }
 
+function sectionFromResume(
+  text: string,
+  headers: RegExp,
+  maxChars: number,
+): string {
+  const raw = String(text || "").replace(/\r/g, "\n");
+  if (!raw.trim()) return "";
+  const lines = raw.split("\n").map((l) => l.trim());
+  const start = lines.findIndex((l) => headers.test(l));
+  if (start < 0) return "";
+  const stopHeader =
+    /^(experience|work\s+experience|education|projects?|skills?|technical\s+skills?|certifications?|languages?|contact|summary|profile|about(\s+me)?|objective|employment)\b/i;
+  const out: string[] = [];
+  for (let i = start + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (!line) {
+      if (out.length) break;
+      continue;
+    }
+    if (stopHeader.test(line) && !headers.test(line)) break;
+    out.push(line);
+    if (out.join(" ").length >= maxChars) break;
+  }
+  return out.join(" ").replace(/\s+/g, " ").trim().slice(0, maxChars);
+}
+
+/** Pull About Me / Summary and Skills blocks from CV text for inbox overview. */
+export function extractAboutAndSkills(resumeText: string): {
+  about: string;
+  skills: string;
+} {
+  const text = String(resumeText || "");
+  const about =
+    sectionFromResume(
+      text,
+      /^(about(\s+me)?|summary|profile|professional\s+summary|objective|career\s+objective)\b/i,
+      420,
+    ) || "";
+  let skills = sectionFromResume(
+    text,
+    /^(skills?|technical\s+skills?|core\s+competenc(y|ies)|technologies|tech\s+stack)\b/i,
+    320,
+  );
+  if (!skills) {
+    // Fallback: comma/pipe heavy lines often list skills.
+    const lines = text
+      .split(/\n/)
+      .map((l) => l.trim())
+      .filter((l) => (l.match(/[,|/•]/g) || []).length >= 2 && l.length <= 220);
+    skills = lines.slice(0, 2).join(" · ").slice(0, 320);
+  }
+  return { about, skills };
+}
+
+export function buildMatchHighlight(input: {
+  matchStatus: "best_match" | "discarded";
+  resumeScore: number;
+  threshold: number;
+  locationHit: boolean;
+  titleSnippet?: string | null;
+  skills?: string | null;
+  jobTitle?: string | null;
+}): string {
+  const bits: string[] = [];
+  if (input.matchStatus === "best_match") {
+    bits.push("Selected as Best match");
+  } else {
+    bits.push("Rejected overview");
+  }
+  bits.push(`Resume similarity ${input.resumeScore}% (need ≥${input.threshold}%)`);
+  bits.push(
+    input.locationHit
+      ? "Location OK"
+      : "Location did not match job keywords",
+  );
+  if (input.titleSnippet) bits.push(`CV title: ${input.titleSnippet}`);
+  if (input.skills) bits.push(`Skills seen: ${input.skills.slice(0, 180)}`);
+  else if (input.resumeScore <= 0) {
+    bits.push(
+      "CV text could not be read or no overlapping skills with the job title/JD",
+    );
+  }
+  if (input.jobTitle && input.resumeScore > 0 && input.resumeScore < input.threshold) {
+    bits.push(`Below threshold vs “${input.jobTitle}”`);
+  }
+  return bits.join(" · ").slice(0, 600);
+}
+
 export async function extractTextFromResumeFile(
   absolutePath: string,
 ): Promise<string> {

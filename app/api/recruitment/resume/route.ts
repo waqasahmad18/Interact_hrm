@@ -25,6 +25,7 @@ function viewerIdFrom(req: NextRequest): string {
 
 function isAdminPortalRequest(req: NextRequest): boolean {
   if (req.headers.get("x-hrm-portal") === "admin") return true;
+  if (req.nextUrl.searchParams.get("portal") === "admin") return true;
   const loginId = String(
     req.nextUrl.searchParams.get("loginId") ??
       req.headers.get("x-hrm-login-id") ??

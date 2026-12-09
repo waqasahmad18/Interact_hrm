@@ -8,6 +8,7 @@ import {
   ensureGoogleFormForJob,
   ensureJobFormFields,
   ensureNetworkAdminJob,
+  getApplicationById,
   getJobById,
   listApplications,
   listJobFormFields,
@@ -118,6 +119,28 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({
         success: true,
         jobs,
+        canManage: access.canManage,
+      });
+    }
+
+    if (view === "application") {
+      const appId = Number(searchParams.get("id") || 0);
+      if (!appId) {
+        return NextResponse.json(
+          { success: false, error: "Application id required" },
+          { status: 400 },
+        );
+      }
+      const application = await getApplicationById(appId);
+      if (!application) {
+        return NextResponse.json(
+          { success: false, error: "Application not found" },
+          { status: 404 },
+        );
+      }
+      return NextResponse.json({
+        success: true,
+        application,
         canManage: access.canManage,
       });
     }

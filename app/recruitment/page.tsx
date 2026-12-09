@@ -56,6 +56,9 @@ type AppRow = {
   resume_path?: string | null;
   resume_url?: string | null;
   resume_file_name?: string | null;
+  resume_about?: string | null;
+  resume_skills?: string | null;
+  match_highlight?: string | null;
   match_status: string;
   match_score: number;
   resume_match_score?: number | null;
@@ -85,6 +88,50 @@ function viewerId(): string {
   if (typeof window === "undefined") return "";
   const id = localStorage.getItem("employeeId") || "";
   return /^\d+$/.test(id) ? id : "";
+}
+
+function resumeAuthQuery(id: number, download = false): string {
+  const parts = [`id=${id}`];
+  if (download) parts.push("download=1");
+  const vid = viewerId();
+  if (vid) parts.push(`viewerId=${encodeURIComponent(vid)}`);
+  const loginId =
+    typeof window !== "undefined" ? localStorage.getItem("loginId") || "" : "";
+  if (loginId) parts.push(`loginId=${encodeURIComponent(loginId)}`);
+  if (isAdminBrowserSession()) parts.push("portal=admin");
+  return parts.join("&");
+}
+
+async function downloadResumeFile(a: {
+  id: number;
+  resume_file_name?: string | null;
+}) {
+  const res = await fetch(`/api/recruitment/resume?${resumeAuthQuery(a.id, true)}`, {
+    headers: viewerHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.error || "Download failed");
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = a.resume_file_name || "Resume.pdf";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function applicationViewHref(id: number): string {
+  if (
+    typeof window !== "undefined" &&
+    window.location.pathname.includes("/employee-dashboard")
+  ) {
+    return `/employee-dashboard/recruitment/application/${id}`;
+  }
+  return `/recruitment/application/${id}`;
 }
 
 function emptyBuilder() {
@@ -1260,6 +1307,7 @@ export default function RecruitmentPage() {
                         <th>Location</th>
                         <th>Exp</th>
                         <th>Match</th>
+                        <th>About / Skills</th>
                         <th>Resume</th>
                         <th>When</th>
                         {canManage ? <th>Action</th> : null}
@@ -1311,30 +1359,60 @@ export default function RecruitmentPage() {
                             </div>
                           </td>
                           <td>
+                            <div className={styles.overviewCell}>
+                              {a.resume_about ? (
+                                <div>
+                                  {a.resume_about.length > 160
+                                    ? `${a.resume_about.slice(0, 160)}…`
+                                    : a.resume_about}
+                                </div>
+                              ) : (
+                                <div className={styles.muted}>No About Me</div>
+                              )}
+                              {a.resume_skills ? (
+                                <div className={styles.overviewSkills}>
+                                  Skills:{" "}
+                                  {a.resume_skills.length > 120
+                                    ? `${a.resume_skills.slice(0, 120)}…`
+                                    : a.resume_skills}
+                                </div>
+                              ) : null}
+                              {a.match_status !== "best_match" &&
+                              a.match_highlight ? (
+                                <div className={styles.overviewReject}>
+                                  {a.match_highlight.length > 140
+                                    ? `${a.match_highlight.slice(0, 140)}…`
+                                    : a.match_highlight}
+                                </div>
+                              ) : null}
+                            </div>
+                          </td>
+                          <td>
                             {a.resume_url || a.resume_path ? (
                               <div className={styles.actions}>
                                 <a
                                   className={styles.miniBtn}
-                                  href={`/api/recruitment/resume?id=${a.id}${
-                                    viewerId()
-                                      ? `&viewerId=${encodeURIComponent(viewerId())}`
-                                      : ""
-                                  }`}
+                                  href={applicationViewHref(a.id)}
                                   target="_blank"
                                   rel="noreferrer"
                                 >
                                   View
                                 </a>
-                                <a
+                                <button
+                                  type="button"
                                   className={styles.miniBtn}
-                                  href={`/api/recruitment/resume?id=${a.id}&download=1${
-                                    viewerId()
-                                      ? `&viewerId=${encodeURIComponent(viewerId())}`
-                                      : ""
-                                  }`}
+                                  onClick={() => {
+                                    void downloadResumeFile(a).catch((err) =>
+                                      toastError(
+                                        err instanceof Error
+                                          ? err.message
+                                          : "Download failed",
+                                      ),
+                                    );
+                                  }}
                                 >
                                   Download
-                                </a>
+                                </button>
                                 <div className={styles.muted}>
                                   {a.resume_file_name || "Resume"}
                                 </div>
