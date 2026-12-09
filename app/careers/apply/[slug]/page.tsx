@@ -96,7 +96,7 @@ export default function PublicApplyPage() {
   const coverStyle = useMemo(() => {
     if (job?.cover_image_url) {
       return {
-        backgroundImage: `linear-gradient(180deg, rgba(255,255,255,0.88), rgba(230,249,252,0.92)), url(${job.cover_image_url})`,
+        backgroundImage: `linear-gradient(135deg, rgba(11,31,46,0.88), rgba(15,95,107,0.82)), url(${job.cover_image_url})`,
         backgroundSize: "cover",
         backgroundPosition: "center",
       } as React.CSSProperties;
