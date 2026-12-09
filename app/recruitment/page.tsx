@@ -125,10 +125,6 @@ export default function RecruitmentPage() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [googleConfigured, setGoogleConfigured] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
-  const [googleServiceEmail, setGoogleServiceEmail] = useState<string | null>(
-    null,
-  );
-  const [needsFileUpload, setNeedsFileUpload] = useState(false);
   const [formBusy, setFormBusy] = useState(false);
   const [builder, setBuilder] = useState(emptyBuilder());
   const [customLabel, setCustomLabel] = useState("");
@@ -179,9 +175,6 @@ export default function RecruitmentPage() {
       setCanManage(Boolean(data.canManage));
       setGoogleConfigured(Boolean(data.googleConfigured));
       setGoogleError(data.googleError ? String(data.googleError) : null);
-      setGoogleServiceEmail(
-        data.googleServiceEmail ? String(data.googleServiceEmail) : null,
-      );
       setJobs(Array.isArray(data.jobs) ? data.jobs : []);
       setApplications(Array.isArray(data.applications) ? data.applications : []);
       setPresets(Array.isArray(data.presets) ? data.presets : []);
@@ -247,13 +240,6 @@ export default function RecruitmentPage() {
       void loadJobBuilder(primaryJob.id);
     }
   }, [tab, primaryJob?.id, builder.job_id, loadJobBuilder]);
-
-  useEffect(() => {
-    // Until Save confirms has_file_upload, nudge HR to enable phone/PC PDF once.
-    if (primaryJob?.google_form_url || primaryJob?.google_form_id) {
-      setNeedsFileUpload(true);
-    }
-  }, [primaryJob?.google_form_id, primaryJob?.google_form_url]);
 
   const filtered = useMemo(() => {
     if (tab === "best_match") {
@@ -329,8 +315,6 @@ export default function RecruitmentPage() {
         toastError(data.error || "Google Form create failed");
         return;
       }
-      if (data.needs_file_upload) setNeedsFileUpload(true);
-      if (data.has_file_upload) setNeedsFileUpload(false);
       toastSuccess(
         data.created ? "Google Form created" : "Google Form already linked",
       );
@@ -535,8 +519,6 @@ export default function RecruitmentPage() {
         toastError(data.error || "Save failed");
         return;
       }
-      if (data.needs_file_upload) setNeedsFileUpload(true);
-      if (data.has_file_upload) setNeedsFileUpload(false);
       if (data.google_form_warning) {
         toastError(
           `Job saved, but Google Form auto-generate failed: ${data.google_form_warning}`,
@@ -550,9 +532,7 @@ export default function RecruitmentPage() {
       } else {
         toastSuccess(
           data.google_form_url
-            ? data.needs_file_upload
-              ? "Saved — enable File upload once for phone/PC PDF"
-              : "Saved — Google Form updated (PDF upload ready)"
+            ? "Saved — Google Form fields updated (LinkedIn link ready)"
             : "Job & fields saved",
         );
       }
@@ -750,68 +730,6 @@ export default function RecruitmentPage() {
                     Edit in Post builder
                   </button>
                 </div>
-              ) : null}
-
-              {needsFileUpload &&
-              (primaryJob?.google_form_edit_url ||
-                primaryJob?.google_form_id) ? (
-                <div
-                  className={styles.error}
-                  style={{
-                    marginTop: 12,
-                    background: "#ecfdf5",
-                    borderColor: "#6ee7b7",
-                    color: "#065f46",
-                  }}
-                >
-                  <b>Enable phone/PC PDF upload (one time)</b>
-                  <p style={{ margin: "8px 0" }}>
-                    Viewform pe short text dikhega — woh upload nahi.{" "}
-                    <b>Edit</b> mode mein yeh karo:
-                  </p>
-                  <ol style={{ margin: "8px 0 10px", paddingLeft: 18 }}>
-                    <li>
-                      Link:{" "}
-                      <b>docs.google.com/forms/.../edit</b> (viewform nahi)
-                    </li>
-                    <li>
-                      Neeche <b>+</b> → question type dropdown se{" "}
-                      <b>File upload</b> choose karo (Short answer nahi)
-                    </li>
-                    <li>
-                      Title: <b>Resume / CV</b> · Allow only <b>PDF</b> ·
-                      Required on · Google sign-in prompt pe Allow
-                    </li>
-                    <li>
-                      Preview: <b>Add file</b> button dikhna chahiye (phone/PC
-                      picker)
-                    </li>
-                    <li>
-                      Yahan <b>Save job &amp; fields</b> — future saves File
-                      upload ko rakhengi
-                    </li>
-                  </ol>
-                  <a
-                    className={`${styles.btn} ${styles.btnPrimary}`}
-                    href={
-                      primaryJob.google_form_edit_url ||
-                      `https://docs.google.com/forms/d/${primaryJob.google_form_id}/edit`
-                    }
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Open form editor — add File upload
-                  </a>
-                </div>
-              ) : null}
-
-              {googleServiceEmail ? (
-                <p className={styles.muted} style={{ marginTop: 8 }}>
-                  <b>Required for field sync:</b> Google Form → Share → add{" "}
-                  <code>{googleServiceEmail}</code> as <b>Editor</b>, then
-                  Save job &amp; fields (or Retry). Without Editor access,
-                  Post Builder fields cannot update the live Google Form.
-                </p>
               ) : null}
 
               {!googleConfigured ? (
