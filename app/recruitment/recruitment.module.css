@@ -1,0 +1,261 @@
+.page {
+  --r-ink: #0b1220;
+  --r-muted: #64748b;
+  --r-line: #e2e8f0;
+  --r-surface: #fff;
+  --r-bg: #f1f5f9;
+  --r-primary: #0f766e;
+  --r-warn: #c2410c;
+  min-height: 100%;
+  padding: 0 0 40px;
+  background: var(--r-bg);
+  color: var(--r-ink);
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+.topBar {
+  background: linear-gradient(180deg, #0b1220, #111827);
+  color: #e2e8f0;
+  padding: 22px 28px 18px;
+}
+
+.topInner {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #5eead4;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.subtitle {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: #94a3b8;
+  max-width: 640px;
+}
+
+.inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 28px;
+}
+
+.kpiRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: -24px 0 16px;
+}
+
+.kpi {
+  background: var(--r-surface);
+  border: 1px solid var(--r-line);
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);
+}
+
+.kpiLabel {
+  font-size: 12px;
+  color: var(--r-muted);
+  font-weight: 650;
+}
+
+.kpiValue {
+  margin-top: 4px;
+  font-size: 1.5rem;
+  font-weight: 750;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.tab,
+.btn {
+  appearance: none;
+  border: 1px solid var(--r-line);
+  background: #fff;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  color: var(--r-ink);
+}
+
+.tabOn {
+  background: #ecfdf5;
+  border-color: #99f6e4;
+  color: var(--r-primary);
+}
+
+.btnPrimary {
+  background: var(--r-primary);
+  border-color: var(--r-primary);
+  color: #fff;
+}
+
+.btnGhost {
+  background: #f8fafc;
+}
+
+.card {
+  background: var(--r-surface);
+  border: 1px solid var(--r-line);
+  border-radius: 14px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);
+}
+
+.cardTitle {
+  margin: 0 0 8px;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.muted {
+  color: var(--r-muted);
+  font-size: 13px;
+}
+
+.applyBox {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.applyInput {
+  flex: 1;
+  min-width: 220px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.search {
+  flex: 1;
+  min-width: 200px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 760px;
+  font-size: 13px;
+}
+
+.table th,
+.table td {
+  text-align: left;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--r-line);
+  vertical-align: top;
+}
+
+.table th {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--r-muted);
+  position: sticky;
+  top: 0;
+  background: #fff;
+}
+
+.badge {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.badgeBest {
+  background: #ecfdf5;
+  color: #0f766e;
+}
+
+.badgeDiscard {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.miniBtn {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  border-radius: 8px;
+  padding: 5px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.empty,
+.error {
+  padding: 16px;
+  color: var(--r-muted);
+}
+
+.error {
+  color: #b91c1c;
+}
+
+.jobBody {
+  white-space: pre-wrap;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #334155;
+  max-height: 220px;
+  overflow: auto;
+}
+
+@media (max-width: 800px) {
+  .kpiRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .inner,
+  .topBar {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
