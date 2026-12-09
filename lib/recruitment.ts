@@ -879,11 +879,13 @@ export async function syncGoogleFormApplications(
           !!existing.resume_path &&
           String(existing.resume_path).startsWith("/uploads/");
         const missingResume = !(hasLocal || existing.resume_url);
+        // Always re-read CV overview on Refresh until About + Skills are filled.
         const needsOverview =
           Number(existing.resume_match_score || 0) <= 0 ||
           !String(existing.resume_about || "").trim() ||
           !String(existing.resume_skills || "").trim() ||
-          !String(existing.match_highlight || "").trim();
+          !String(existing.match_highlight || "").trim() ||
+          /^no about/i.test(String(existing.resume_about || "").trim());
         const missingApplied = !(
           (existing as any).created_at || (existing as any).createdAt
         );

@@ -177,105 +177,240 @@ export function importantJobTokens(input: {
   return out;
 }
 
-const SECTION_STOP_RE =
-  /^(work\s+experience|experience|education|projects?|technical\s+skills?|core\s+competenc(?:y|ies)|skills?|technologies|tech\s+stack|certifications?|languages?|contact(\s+info(rmation)?)?|employment|achievements?|awards?)\b/i;
+/** Known CV section labels — PDFs often jam these into one blob. */
+const SECTION_LABELS = [
+  "profile summary",
+  "professional summary",
+  "career summary",
+  "personal statement",
+  "about me",
+  "about",
+  "summary",
+  "objective",
+  "career objective",
+  "overview",
+  "work experience",
+  "professional experience",
+  "employment history",
+  "experience",
+  "education",
+  "technical skills",
+  "key skills",
+  "core competencies",
+  "skills",
+  "technologies",
+  "tech stack",
+  "projects",
+  "certifications",
+  "languages",
+  "achievements",
+  "awards",
+  "contact",
+];
 
-const ABOUT_HEADER_RE =
-  /^(about(\s+me)?|profile(\s+summary)?|professional\s+summary|career\s+summary|summary|objective|career\s+objective|personal\s+statement|overview)\b/i;
+const ABOUT_KIND = new Set([
+  "profile summary",
+  "professional summary",
+  "career summary",
+  "personal statement",
+  "about me",
+  "about",
+  "summary",
+  "objective",
+  "career objective",
+  "overview",
+]);
 
-const SKILLS_HEADER_RE =
-  /^(skills?|technical\s+skills?|core\s+competenc(?:y|ies)|technologies|tech\s+stack|key\s+skills?|technical\s+proficienc(?:y|ies))\b/i;
+const SKILLS_KIND = new Set([
+  "technical skills",
+  "key skills",
+  "core competencies",
+  "skills",
+  "technologies",
+  "tech stack",
+]);
 
-function isSectionHeaderLine(line: string): boolean {
-  const t = String(line || "").trim();
-  if (!t || t.length > 80) return false;
-  return (
-    ABOUT_HEADER_RE.test(t) ||
-    SKILLS_HEADER_RE.test(t) ||
-    SECTION_STOP_RE.test(t)
+const TECH_WORD_RE =
+  /\b(react\.?js|next\.?js|typescript|javascript|nodejs|node\.?js|laravel|php|python|mysql|mongodb|redis|docker|git|github|tailwind|html|css|shopify|wordpress|vercel|supabase|rest|api|aws|azure|kubernetes|java|spring|angular|vue|django|flask|postgresql|sql|ci\/cd|linux|ubuntu)\b/i;
+
+/**
+ * PDFs often return one long line / glue titles to previous words
+ * ("DeveloperPROFILE SUMMARYFull Stack…"). Rebuild readable structure.
+ */
+export function normalizeResumeText(raw: string): string {
+  let t = String(raw || "")
+    .replace(/\r/g, "\n")
+    .replace(/\u00a0/g, " ");
+
+  // Longer labels first so "profile summary" wins over bare "summary".
+  const labelAlt = [...SECTION_LABELS]
+    .sort((a, b) => b.length - a.length)
+    .map((s) => s.replace(/\s+/g, "\\s+"))
+    .join("|");
+
+  // Break BEFORE a section label even when glued to previous alnum
+  // (word-boundary \b fails on "DeveloperPROFILE").
+  t = t.replace(new RegExp(`([A-Za-z0-9.])(?=${labelAlt})`, "gi"), "$1\n");
+  // Break AFTER a section label when body is glued on ("SUMMARYFull Stack")
+  t = t.replace(
+    new RegExp(`(${labelAlt})(?=[A-Za-z0-9])`, "gi"),
+    "$1\n",
   );
+
+  // Skill category rows common on tech CVs (also when glued)
+  t = t.replace(
+    /([a-z0-9.])(?=(?:Frontend|Backend|Databases?|E-?Commerce|CMS|Tools?|DevOps|Mobile|Cloud|Frameworks?|Libraries)\s*:)/gi,
+    "$1\n",
+  );
+  t = t.replace(
+    /\b(Frontend|Backend|Databases?|E-?Commerce(?:\s*\/\s*CMS)?|CMS|Tools?(?:\s*&\s*DevOps)?|DevOps|Mobile|Cloud|Frameworks?|Libraries)\s*:/gi,
+    "\n$1:",
+  );
+
+  return t
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
 }
 
-function sectionFromResume(
-  text: string,
-  headers: RegExp,
+function classifyHeader(line: string): "about" | "skills" | "other" | null {
+  const t = String(line || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[:\-–—|]+$/g, "")
+    .replace(/\s+/g, " ");
+  if (!t || t.length > 60) return null;
+  // Longer labels first ("technical skills" before "skills")
+  const labels = [...SECTION_LABELS].sort((a, b) => b.length - a.length);
+  for (const label of labels) {
+    if (t === label || t.startsWith(label + " ")) {
+      if (ABOUT_KIND.has(label)) return "about";
+      if (SKILLS_KIND.has(label)) return "skills";
+      return "other";
+    }
+  }
+  // Soft: line is short + ALL CAPS-ish section look
+  if (/^[A-Z][A-Z\s/&-]{3,40}$/.test(String(line || "").trim())) {
+    if (/summary|about|objective|overview|profile/i.test(t)) return "about";
+    if (/skill|technolog|stack|competenc/i.test(t)) return "skills";
+    return "other";
+  }
+  return null;
+}
+
+function collectUntilNextSection(
+  lines: string[],
+  startIdx: number,
   maxChars: number,
 ): string {
-  const raw = String(text || "").replace(/\r/g, "\n");
-  if (!raw.trim()) return "";
-  const lines = raw.split("\n").map((l) => l.trim());
-  const start = lines.findIndex((l) => headers.test(l));
-  if (start < 0) return "";
-
   const out: string[] = [];
-  // Same-line body after header: "PROFILE SUMMARY  Full Stack…"
-  const sameLine = lines[start].replace(headers, "").replace(/^[:\-–—\s]+/, "").trim();
-  if (sameLine && sameLine.length >= 20) out.push(sameLine);
-
-  for (let i = start + 1; i < lines.length; i += 1) {
+  const headerLine = lines[startIdx] || "";
+  const kind = classifyHeader(headerLine);
+  // Body glued on same line after header
+  if (kind) {
+    const stripped = headerLine
+      .replace(
+        /^(about(\s+me)?|profile(\s+summary)?|professional\s+summary|career\s+summary|summary|objective|overview|technical\s+skills?|key\s+skills?|skills?|technologies|tech\s+stack|core\s+competenc(?:y|ies))\s*/i,
+        "",
+      )
+      .replace(/^[:\-–—\s]+/, "")
+      .trim();
+    if (stripped.length >= 20) out.push(stripped);
+  }
+  for (let i = startIdx + 1; i < lines.length; i += 1) {
     const line = lines[i];
     if (!line) {
       if (out.length) break;
       continue;
     }
-    if (isSectionHeaderLine(line) && !headers.test(line)) break;
+    if (classifyHeader(line)) break;
     out.push(line);
     if (out.join(" ").length >= maxChars) break;
   }
   return out.join(" ").replace(/\s+/g, " ").trim().slice(0, maxChars);
 }
 
-function fallbackAboutParagraph(text: string): string {
-  const lines = String(text || "")
-    .replace(/\r/g, "\n")
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
-  for (const line of lines.slice(0, 25)) {
-    if (isSectionHeaderLine(line)) continue;
-    if (/@|http|www\.|^\+?\d[\d\s()-]{7,}$/i.test(line)) continue;
-    if (line.length < 60) continue;
-    // Prefer sentences that look like a profile blurb.
+function inferAboutFromContent(lines: string[]): string {
+  // Long prose near the top that talks like a person introducing themselves.
+  const candidates: Array<{ score: number; text: string }> = [];
+  for (let i = 0; i < Math.min(lines.length, 40); i += 1) {
+    const line = lines[i];
+    if (!line || classifyHeader(line)) continue;
+    if (/@|https?:\/\/|www\./i.test(line)) continue;
+    if (/^\+?\d[\d\s()-]{7,}$/.test(line)) continue;
+    if (line.length < 55) continue;
+    let score = 0;
     if (
-      /years?|experience|developer|engineer|proficient|speciali[sz]e|building|applications/i.test(
+      /\b(years?|experience|developer|engineer|proficient|speciali[sz]ed?|building|applications|focused|passionate|dedicated)\b/i.test(
         line,
       )
     ) {
-      return line.slice(0, 420);
+      score += 3;
     }
+    if (/[.!]/.test(line)) score += 1;
+    if (line.length > 100) score += 1;
+    if (TECH_WORD_RE.test(line)) score += 1;
+    // Prefer earlier paragraphs
+    score += Math.max(0, 3 - Math.floor(i / 8));
+    if (score >= 3) candidates.push({ score, text: line.slice(0, 420) });
   }
-  return "";
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0]?.text || "";
 }
 
-function fallbackSkillsFromCategories(text: string): string {
-  const lines = String(text || "")
-    .replace(/\r/g, "\n")
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
+function inferSkillsFromContent(lines: string[]): string {
   const cats = lines.filter((l) =>
-    /^(frontend|backend|databases?|e-?commerce|cms|tools?|devops|mobile|cloud|frameworks?|libraries)\s*[:|-]/i.test(
+    /^(frontend|backend|databases?|e-?commerce(?:\s*\/\s*cms)?|cms|tools?(?:\s*&\s*devops)?|devops|mobile|cloud|frameworks?|libraries)\s*[:|-]/i.test(
       l,
     ),
   );
-  if (cats.length) return cats.slice(0, 6).join(" · ").slice(0, 360);
+  if (cats.length >= 2) return cats.slice(0, 7).join(" · ").slice(0, 360);
+
+  // Lines dense with known tech tokens
+  const techLines = lines.filter((l) => {
+    const hits = l.match(
+      /\b(react|next\.?js|typescript|javascript|node|laravel|python|mysql|mongo|redis|docker|git|tailwind|shopify|wordpress|php|java|angular|vue|aws|sql)\b/gi,
+    );
+    return (hits?.length || 0) >= 2 && l.length <= 240;
+  });
+  if (techLines.length) return techLines.slice(0, 4).join(" · ").slice(0, 360);
+
   const dense = lines.filter(
-    (l) => (l.match(/[,|/•]/g) || []).length >= 2 && l.length <= 220,
+    (l) => (l.match(/[,|/•]/g) || []).length >= 2 && l.length <= 220 && !/@/.test(l),
   );
   return dense.slice(0, 3).join(" · ").slice(0, 360);
 }
 
-/** Pull About / Profile Summary and Skills blocks from CV text for inbox overview. */
+/**
+ * Read a CV the way a recruiter would:
+ * find what is clearly “about the person” and what is clearly “skills”,
+ * even when PDF text has no neat newlines or exact English headers.
+ */
 export function extractAboutAndSkills(resumeText: string): {
   about: string;
   skills: string;
 } {
-  const text = String(resumeText || "");
-  let about = sectionFromResume(text, ABOUT_HEADER_RE, 420);
-  if (!about) about = fallbackAboutParagraph(text);
+  const text = normalizeResumeText(resumeText);
+  if (!text.trim()) return { about: "", skills: "" };
+  const lines = text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
 
-  let skills = sectionFromResume(text, SKILLS_HEADER_RE, 360);
-  if (!skills) skills = fallbackSkillsFromCategories(text);
+  let about = "";
+  let skills = "";
+  for (let i = 0; i < lines.length; i += 1) {
+    const kind = classifyHeader(lines[i]);
+    if (kind === "about" && !about) {
+      about = collectUntilNextSection(lines, i, 420);
+    } else if (kind === "skills" && !skills) {
+      skills = collectUntilNextSection(lines, i, 360);
+    }
+  }
+
+  if (!about) about = inferAboutFromContent(lines);
+  if (!skills) skills = inferSkillsFromContent(lines);
 
   return { about, skills };
 }
@@ -319,16 +454,16 @@ export async function extractTextFromResumeFile(
 ): Promise<string> {
   const ext = path.extname(absolutePath).toLowerCase();
   const buf = await fs.readFile(absolutePath);
+  let raw = "";
   if (ext === ".docx") {
     try {
       const mammoth = await import("mammoth");
       const result = await mammoth.extractRawText({ buffer: buf });
-      return String(result.value || "").trim();
+      raw = String(result.value || "").trim();
     } catch {
-      return "";
+      raw = "";
     }
-  }
-  if (ext === ".pdf") {
+  } else if (ext === ".pdf") {
     try {
       const { PDFParse } = await import("pdf-parse");
       const parser = new PDFParse({ data: buf });
@@ -338,17 +473,22 @@ export async function extractTextFromResumeFile(
       } catch {
         /* ignore */
       }
-      return String(result?.text || "").trim();
+      raw = String(result?.text || "").trim();
     } catch {
-      return "";
+      raw = "";
+    }
+  } else {
+    // .doc or unknown — best-effort UTF-8 strip
+    try {
+      raw = buf
+        .toString("utf8")
+        .replace(/[^\x09\x0A\x0D\x20-\x7E]/g, " ")
+        .trim();
+    } catch {
+      raw = "";
     }
   }
-  // .doc or unknown — best-effort UTF-8 strip
-  try {
-    return buf.toString("utf8").replace(/[^\x09\x0A\x0D\x20-\x7E]/g, " ").trim();
-  } catch {
-    return "";
-  }
+  return normalizeResumeText(raw);
 }
 
 export function scoreResumeAgainstJob(input: {
@@ -364,12 +504,7 @@ export function scoreResumeAgainstJob(input: {
   title_score: number;
   body_score: number;
 } {
-  const resumeText = String(input.resumeText || "")
-    .replace(/\r/g, "\n")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .replace(/[ \t]{2,}/g, " ")
-    .trim();
+  const resumeText = normalizeResumeText(String(input.resumeText || ""));
   const fallbackBlob = [input.candidateTitle || "", input.coverNote || ""]
     .join("\n")
     .trim();
