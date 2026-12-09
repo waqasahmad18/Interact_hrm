@@ -132,6 +132,14 @@ export default function RecruitmentPage() {
   const [builder, setBuilder] = useState(emptyBuilder());
   const [customLabel, setCustomLabel] = useState("");
   const [customType, setCustomType] = useState("short_text");
+  const [customRequired, setCustomRequired] = useState(false);
+  const [showAddField, setShowAddField] = useState(false);
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState({
+    label: "",
+    field_type: "short_text",
+    required: false,
+  });
   const [selectedJobId, setSelectedJobId] = useState<number>(0);
 
   const primaryJob = useMemo(() => {
@@ -377,7 +385,7 @@ export default function RecruitmentPage() {
   function addCustomField() {
     const label = customLabel.trim();
     if (!label) {
-      toastError("Custom field label required");
+      toastError("Field label required");
       return;
     }
     const key = `custom_${label
@@ -391,12 +399,48 @@ export default function RecruitmentPage() {
         field_key: key,
         label,
         field_type: customType,
-        required: false,
+        required: customRequired,
         sort_order: prev.length,
         is_system: false,
       },
     ]);
     setCustomLabel("");
+    setCustomType("short_text");
+    setCustomRequired(false);
+    setShowAddField(false);
+    toastSuccess("Field added");
+  }
+
+  function startEditField(f: FieldRow) {
+    setEditingKey(f.field_key);
+    setEditDraft({
+      label: f.label,
+      field_type: f.field_type,
+      required: f.required,
+    });
+  }
+
+  function saveEditField() {
+    if (!editingKey) return;
+    const label = editDraft.label.trim();
+    if (!label) {
+      toastError("Field label required");
+      return;
+    }
+    setFields((prev) =>
+      prev.map((x) =>
+        x.field_key === editingKey
+          ? {
+              ...x,
+              label,
+              field_type: editDraft.field_type,
+              required: editDraft.required,
+            }
+          : x,
+      ),
+    );
+    setEditingKey(null);
+    toastSuccess("Field updated");
   }
 
   function moveField(index: number, dir: -1 | 1) {
@@ -869,12 +913,22 @@ export default function RecruitmentPage() {
               </div>
 
               <div className={styles.card}>
-                <h2 className={styles.cardTitle}>Form fields</h2>
-                <p className={styles.muted}>
-                  Select JD presets or add custom fields. Toggle Required per
-                  field. Selected fields appear on the careers apply form (and
-                  Google Form when created).
-                </p>
+                <div className={styles.cardHead}>
+                  <div>
+                    <h2 className={styles.cardTitle}>Form fields</h2>
+                    <p className={styles.muted}>
+                      Edit labels/types, toggle Required, or add new fields.
+                      These appear on the careers apply form (and Google Form).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnPrimary}`}
+                    onClick={() => setShowAddField((v) => !v)}
+                  >
+                    {showAddField ? "Close add field" : "+ Add field"}
+                  </button>
+                </div>
 
                 <div className={styles.presetRow}>
                   {presets.map((p) => (
@@ -890,94 +944,188 @@ export default function RecruitmentPage() {
                   ))}
                 </div>
 
-                <div className={styles.customAdd}>
-                  <input
-                    className={styles.input}
-                    placeholder="Custom field label"
-                    value={customLabel}
-                    onChange={(e) => setCustomLabel(e.target.value)}
-                  />
-                  <select
-                    className={styles.input}
-                    value={customType}
-                    onChange={(e) => setCustomType(e.target.value)}
-                  >
-                    <option value="short_text">Short text</option>
-                    <option value="paragraph">Paragraph</option>
-                    <option value="number">Number</option>
-                    <option value="email">Email</option>
-                    <option value="phone">Phone</option>
-                    <option value="url">URL</option>
-                  </select>
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnGhost}`}
-                    onClick={() => addCustomField()}
-                  >
-                    Add custom
-                  </button>
-                </div>
+                {showAddField ? (
+                  <div className={styles.addFieldPanel}>
+                    <p className={styles.addFieldTitle}>Add new field</p>
+                    <div className={styles.customAdd}>
+                      <input
+                        className={styles.input}
+                        placeholder="Field label (e.g. LinkedIn profile)"
+                        value={customLabel}
+                        onChange={(e) => setCustomLabel(e.target.value)}
+                      />
+                      <select
+                        className={styles.input}
+                        value={customType}
+                        onChange={(e) => setCustomType(e.target.value)}
+                      >
+                        <option value="short_text">Short text</option>
+                        <option value="paragraph">Paragraph</option>
+                        <option value="number">Number</option>
+                        <option value="email">Email</option>
+                        <option value="phone">Phone</option>
+                        <option value="url">URL</option>
+                        <option value="file">File upload</option>
+                      </select>
+                      <label className={styles.reqToggle}>
+                        <input
+                          type="checkbox"
+                          checked={customRequired}
+                          onChange={(e) => setCustomRequired(e.target.checked)}
+                        />
+                        Required
+                      </label>
+                      <button
+                        type="button"
+                        className={`${styles.btn} ${styles.btnPrimary}`}
+                        onClick={() => addCustomField()}
+                      >
+                        Add field
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
 
                 <div className={styles.fieldList}>
                   {fields.map((f, i) => (
                     <div key={f.field_key} className={styles.fieldRow}>
-                      <div className={styles.fieldMeta}>
-                        <b>{f.label}</b>
-                        <span className={styles.muted}>
-                          {f.field_type}
-                          {f.is_system ? " · system" : " · custom"}
-                        </span>
-                      </div>
-                      <label className={styles.reqToggle}>
-                        <input
-                          type="checkbox"
-                          checked={f.required}
-                          onChange={(e) =>
-                            setFields((prev) =>
-                              prev.map((x, idx) =>
-                                idx === i
-                                  ? { ...x, required: e.target.checked }
-                                  : x,
-                              ),
-                            )
-                          }
-                        />
-                        Required
-                      </label>
-                      <div className={styles.fieldActions}>
-                        <button
-                          type="button"
-                          className={styles.miniBtn}
-                          onClick={() => moveField(i, -1)}
-                        >
-                          Up
-                        </button>
-                        <button
-                          type="button"
-                          className={styles.miniBtn}
-                          onClick={() => moveField(i, 1)}
-                        >
-                          Down
-                        </button>
-                        <button
-                          type="button"
-                          className={styles.miniBtn}
-                          onClick={() =>
-                            setFields((prev) =>
-                              prev
-                                .filter((_, idx) => idx !== i)
-                                .map((x, idx) => ({ ...x, sort_order: idx })),
-                            )
-                          }
-                        >
-                          Remove
-                        </button>
-                      </div>
+                      {editingKey === f.field_key ? (
+                        <>
+                          <div className={styles.editFieldGrid}>
+                            <input
+                              className={styles.input}
+                              value={editDraft.label}
+                              onChange={(e) =>
+                                setEditDraft((d) => ({
+                                  ...d,
+                                  label: e.target.value,
+                                }))
+                              }
+                              placeholder="Field label"
+                            />
+                            <select
+                              className={styles.input}
+                              value={editDraft.field_type}
+                              onChange={(e) =>
+                                setEditDraft((d) => ({
+                                  ...d,
+                                  field_type: e.target.value,
+                                }))
+                              }
+                            >
+                              <option value="short_text">Short text</option>
+                              <option value="paragraph">Paragraph</option>
+                              <option value="number">Number</option>
+                              <option value="email">Email</option>
+                              <option value="phone">Phone</option>
+                              <option value="url">URL</option>
+                              <option value="file">File upload</option>
+                            </select>
+                            <label className={styles.reqToggle}>
+                              <input
+                                type="checkbox"
+                                checked={editDraft.required}
+                                onChange={(e) =>
+                                  setEditDraft((d) => ({
+                                    ...d,
+                                    required: e.target.checked,
+                                  }))
+                                }
+                              />
+                              Required
+                            </label>
+                          </div>
+                          <div className={styles.fieldActions}>
+                            <button
+                              type="button"
+                              className={`${styles.miniBtn} ${styles.miniBtnPrimary}`}
+                              onClick={() => saveEditField()}
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.miniBtn}
+                              onClick={() => setEditingKey(null)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className={styles.fieldMeta}>
+                            <b>{f.label}</b>
+                            <span className={styles.muted}>
+                              {f.field_type}
+                              {f.is_system ? " · system" : " · custom"}
+                            </span>
+                          </div>
+                          <label className={styles.reqToggle}>
+                            <input
+                              type="checkbox"
+                              checked={f.required}
+                              onChange={(e) =>
+                                setFields((prev) =>
+                                  prev.map((x, idx) =>
+                                    idx === i
+                                      ? { ...x, required: e.target.checked }
+                                      : x,
+                                  ),
+                                )
+                              }
+                            />
+                            Required
+                          </label>
+                          <div className={styles.fieldActions}>
+                            <button
+                              type="button"
+                              className={styles.miniBtn}
+                              onClick={() => startEditField(f)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.miniBtn}
+                              onClick={() => moveField(i, -1)}
+                            >
+                              Up
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.miniBtn}
+                              onClick={() => moveField(i, 1)}
+                            >
+                              Down
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.miniBtn}
+                              onClick={() => {
+                                if (editingKey === f.field_key) {
+                                  setEditingKey(null);
+                                }
+                                setFields((prev) =>
+                                  prev
+                                    .filter((_, idx) => idx !== i)
+                                    .map((x, idx) => ({
+                                      ...x,
+                                      sort_order: idx,
+                                    })),
+                                );
+                              }}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </>
+                      )}
                     </div>
                   ))}
                   {fields.length === 0 ? (
                     <div className={styles.empty}>
-                      No fields yet — pick presets above.
+                      No fields yet — use + Add field or presets above.
                     </div>
                   ) : null}
                 </div>
