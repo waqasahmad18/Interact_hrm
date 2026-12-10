@@ -15,9 +15,4 @@ export async function register() {
     "./lib/register-guard-screenshot-retention-cron"
   );
   registerGuardScreenshotRetentionCron();
-
-  const { registerRecruitmentSyncCron } = await import(
-    "./lib/register-recruitment-sync-cron"
-  );
-  registerRecruitmentSyncCron();
 }

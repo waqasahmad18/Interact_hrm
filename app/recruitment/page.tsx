@@ -408,17 +408,6 @@ export default function RecruitmentPage() {
     }
   }, [tab, primaryJob?.id, builder.job_id, loadJobBuilder]);
 
-  /** Browser-side backup every 30 min (server cron also runs independently). */
-  useEffect(() => {
-    if (!canManage) return;
-    const AUTO_MS = 30 * 60 * 1000;
-    const id = window.setInterval(() => {
-      void fetchNewCvs({ silent: true });
-    }, AUTO_MS);
-    return () => window.clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: interval only when canManage flips
-  }, [canManage]);
-
   const filtered = useMemo(() => {
     if (tab === "best_match") {
       return applications.filter((a) => a.match_status === "best_match");
@@ -505,48 +494,6 @@ export default function RecruitmentPage() {
       await load();
     } catch {
       toastError("Google Form create failed");
-    } finally {
-      setFormBusy(false);
-    }
-  }
-
-  /** Manual pull — same path the 30‑min server cron uses. */
-  async function fetchNewCvs(opts?: { silent?: boolean }) {
-    if (!canManage || formBusy) return;
-    setFormBusy(true);
-    try {
-      const res = await fetch("/api/recruitment", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...viewerHeaders(),
-        },
-        body: JSON.stringify({
-          action: "sync_all_open_jobs",
-          viewerId: viewerId() || undefined,
-        }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!data?.success) {
-        if (!opts?.silent) toastError(data?.error || "Fetch failed");
-        return;
-      }
-      const imported = Number(data.imported || 0);
-      const updated = Number(data.updated || 0);
-      if (!opts?.silent) {
-        if (imported > 0 || updated > 0) {
-          toastSuccess(`Fetched: ${imported} new CV(s), ${updated} updated`);
-        } else {
-          toastSuccess("No new responses — list is up to date");
-        }
-      } else if (imported > 0 || updated > 0) {
-        toastSuccess(
-          `Auto-fetch: ${imported} new CV(s), ${updated} updated`,
-        );
-      }
-      await load();
-    } catch {
-      if (!opts?.silent) toastError("Fetch failed");
     } finally {
       setFormBusy(false);
     }
@@ -1097,32 +1044,15 @@ export default function RecruitmentPage() {
                 {label}
               </button>
             ))}
-            {canManage ? (
-              <button
-                type="button"
-                className={`${styles.btn} ${styles.btnPrimary}`}
-                disabled={formBusy}
-                onClick={() => void fetchNewCvs()}
-                title="Pull new Google Form responses into HRM now (also runs automatically every 30 minutes)"
-              >
-                Fetch CVs
-              </button>
-            ) : null}
             <button
               type="button"
               className={`${styles.btn} ${styles.btnGhost}`}
               onClick={() => void load()}
-              title="Reload the applications list"
+              title="Reload applications (WordPress / Careers CVs are saved on submit)"
             >
               Refresh
             </button>
           </div>
-          {canManage ? (
-            <p className={styles.muted} style={{ margin: "6px 0 0", fontSize: 12 }}>
-              Auto-fetch every 30 minutes on the server — use <b>Fetch CVs</b> anytime for a
-              manual pull.
-            </p>
-          ) : null}
 
           {tab !== "job" && tab !== "builder" ? (
             <div className={styles.toolbar}>

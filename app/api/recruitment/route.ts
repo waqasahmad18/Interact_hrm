@@ -25,12 +25,9 @@ import {
   updateJobOpening,
   viewerRecruitmentAccess,
 } from "@/lib/recruitment";
-import { registerRecruitmentSyncCron } from "@/lib/register-recruitment-sync-cron";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-registerRecruitmentSyncCron();
 
 function viewerIdFrom(req: NextRequest, body?: Record<string, unknown>): string {
   return String(
