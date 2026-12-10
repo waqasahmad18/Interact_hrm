@@ -1242,10 +1242,21 @@ export async function reparseApplicationCv(
 /** Seed Interact Global — IT Network Administrator (idempotent by slug). */
 export async function ensureNetworkAdminJob(): Promise<JobOpening | null> {
   const slug = "it-network-administrator";
+  const seedTitle = "IT Network Administrator";
   const existing = await getJobBySlug(slug);
   if (existing) {
-    await ensureJobFormFields(existing.id);
-    return existing;
+    // If someone edited this seed row into another role (Save instead of New),
+    // move their post to a fresh slug and recreate the Network Admin listing.
+    if (String(existing.title || "").trim() !== seedTitle) {
+      const movedSlug = await uniqueJobSlug(String(existing.title || "job"));
+      await pool.execute(`UPDATE job_openings SET slug = ? WHERE id = ?`, [
+        movedSlug,
+        existing.id,
+      ]);
+    } else {
+      await ensureJobFormFields(existing.id);
+      return existing;
+    }
   }
 
   const description = `Interact Global is hiring an IT Network Administrator for our Lahore office (WAPDA Town Phase 1).

@@ -718,22 +718,29 @@ export default function RecruitmentPage() {
         toastError(data.error || "Save failed");
         return;
       }
-      if (data.google_form_warning) {
-        toastError(
-          `Job saved, but Google Form auto-generate failed: ${data.google_form_warning}`,
-        );
-      } else if (asNew || !builder.job_id) {
+      const link =
+        String(data.careers_apply_url || "").trim() ||
+        (data.job?.slug
+          ? `${window.location.origin}/careers/apply/${encodeURIComponent(data.job.slug)}`
+          : "");
+      if (asNew || !builder.job_id) {
         toastSuccess(
-          data.google_form_url
-            ? "Job created — Google Form link ready for LinkedIn"
+          link
+            ? "Job created — careers apply link ready"
             : "Job created",
         );
       } else {
         toastSuccess(
-          data.google_form_url
-            ? "Saved — Google Form fields updated (LinkedIn link ready)"
-            : "Job & fields saved",
+          link ? "Saved — careers apply link ready" : "Job & fields saved",
         );
+      }
+      if (link) {
+        try {
+          await navigator.clipboard.writeText(link);
+          toastSuccess("Careers apply link copied");
+        } catch {
+          /* ignore — link still shown on job card */
+        }
       }
       await load();
       if (data.job?.id) {
@@ -970,64 +977,8 @@ export default function RecruitmentPage() {
                 ) : null}
               </div>
 
-              {googleApplyUrl ? (
-                <>
-                  <p className={styles.muted} style={{ marginTop: 12 }}>
-                    <b>Optional Google Form</b> — backup / sync only (not for
-                    LinkedIn).
-                  </p>
-                  <div className={styles.applyBox}>
-                    <input
-                      className={styles.applyInput}
-                      readOnly
-                      value={googleApplyUrl}
-                      onFocus={(e) => e.currentTarget.select()}
-                    />
-                    <a
-                      className={`${styles.btn} ${styles.btnGhost}`}
-                      href={googleApplyUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Open Google Form
-                    </a>
-                  </div>
-                </>
-              ) : null}
-
               {canManage ? (
                 <div className={styles.applyBox} style={{ marginTop: 10 }}>
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnGhost}`}
-                    disabled={formBusy}
-                    onClick={() => void createGoogleForm(Boolean(googleApplyUrl))}
-                    title="Only if auto-generate failed — normal flow is Save job & fields"
-                  >
-                    {formBusy
-                      ? "Working…"
-                      : googleApplyUrl
-                        ? "Retry / refresh Google Form"
-                        : "Retry Google Form generate"}
-                  </button>
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnGhost}`}
-                    disabled={formBusy || !googleApplyUrl || !hiringOpen}
-                    onClick={() => void syncGoogleForm()}
-                    title={
-                      hiringOpen
-                        ? "Pull new Google Form responses into this job"
-                        : "Paused — resume Hiring to sync"
-                    }
-                  >
-                    Sync responses → HRM
-                  </button>
-                  {!hiringOpen ? (
-                    <span className={styles.muted}>
-                      Pause fetching is on — new CVs will not sync for this job.
-                    </span>
-                  ) : null}
                   <button
                     type="button"
                     className={`${styles.btn} ${styles.btnGhost}`}
@@ -1041,12 +992,58 @@ export default function RecruitmentPage() {
                 </div>
               ) : null}
 
-              {!googleConfigured ? (
-                <p className={styles.error} style={{ marginTop: 10 }}>
-                  Google API credentials not set.{" "}
-                  {googleError ||
-                    "Set GOOGLE_RECRUITMENT_CREDENTIALS_JSON / _FILE."}
-                </p>
+              {canManage ? (
+                <details style={{ marginTop: 12 }}>
+                  <summary className={styles.muted}>
+                    Optional Google Form (not for LinkedIn / WordPress)
+                  </summary>
+                  {googleApplyUrl ? (
+                    <div className={styles.applyBox} style={{ marginTop: 8 }}>
+                      <input
+                        className={styles.applyInput}
+                        readOnly
+                        value={googleApplyUrl}
+                        onFocus={(e) => e.currentTarget.select()}
+                      />
+                      <a
+                        className={`${styles.btn} ${styles.btnGhost}`}
+                        href={googleApplyUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Open Google Form
+                      </a>
+                    </div>
+                  ) : null}
+                  <div className={styles.applyBox} style={{ marginTop: 8 }}>
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnGhost}`}
+                      disabled={formBusy}
+                      onClick={() =>
+                        void createGoogleForm(Boolean(googleApplyUrl))
+                      }
+                    >
+                      {googleApplyUrl
+                        ? "Refresh Google Form"
+                        : "Generate Google Form"}
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnGhost}`}
+                      disabled={formBusy || !googleApplyUrl || !hiringOpen}
+                      onClick={() => void syncGoogleForm()}
+                    >
+                      Sync responses → HRM
+                    </button>
+                  </div>
+                  {!googleConfigured ? (
+                    <p className={styles.muted} style={{ marginTop: 8 }}>
+                      Google API not configured
+                      {googleError ? ` — ${googleError}` : ""}.
+                    </p>
+                  ) : null}
+                </details>
               ) : null}
             </div>
           ) : null}
@@ -1113,7 +1110,7 @@ export default function RecruitmentPage() {
                           setFields([]);
                           setSelectedJobId(0);
                           toastSuccess(
-                            "Software Engineer JD filled — review & Save job & fields",
+                            "Software Engineer JD filled — review & Save & create link",
                           );
                         }}
                       >
@@ -1122,13 +1119,20 @@ export default function RecruitmentPage() {
                     ) : null}
                     <button
                       type="button"
-                      className={`${styles.btn} ${styles.btnGhost}`}
+                      className={`${styles.btn} ${styles.btnPrimary}`}
                       onClick={() => startNewJob()}
+                      title="Blank form for a NEW listing (does not overwrite the selected job)"
                     >
-                      Reset / new
+                      New job post
                     </button>
                   </div>
                 </div>
+                {builder.job_id ? (
+                  <p className={styles.muted} style={{ marginTop: 8 }}>
+                    You are editing an existing post. Save updates this job only.
+                    For another listing, click <b>New job post</b> first.
+                  </p>
+                ) : null}
 
                 <div className={styles.formGrid}>
                   <label className={styles.label}>
@@ -1297,7 +1301,7 @@ export default function RecruitmentPage() {
                     <h2 className={styles.cardTitle}>Form fields</h2>
                     <p className={styles.muted}>
                       Edit labels/types, toggle Required, or add new fields.
-                      These appear on the careers apply form (and Google Form).
+                      These appear on the public careers apply page.
                     </p>
                   </div>
                   <button
@@ -1517,11 +1521,22 @@ export default function RecruitmentPage() {
                     onClick={() => void saveBuilder(false)}
                   >
                     {formBusy
-                      ? "Saving + Google Form…"
+                      ? "Saving…"
                       : builder.job_id
-                        ? "Save job & fields (auto-updates Google Form)"
-                        : "Create job (auto-generates Google Form)"}
+                        ? "Save & create link"
+                        : "Save & create link"}
                   </button>
+                  {builder.job_id ? (
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnGhost}`}
+                      disabled={formBusy}
+                      onClick={() => void saveBuilder(true)}
+                      title="Always creates a separate new job (keeps the old listing)"
+                    >
+                      Save as new job
+                    </button>
+                  ) : null}
                   {builder.job_id ? (
                     <a
                       className={`${styles.btn} ${styles.btnGhost}`}
@@ -1529,7 +1544,7 @@ export default function RecruitmentPage() {
                       target="_blank"
                       rel="noreferrer"
                     >
-                      Preview apply form
+                      Preview apply page
                     </a>
                   ) : null}
                   {builder.job_id ? (

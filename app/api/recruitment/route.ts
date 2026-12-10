@@ -243,25 +243,19 @@ export async function POST(req: NextRequest) {
         created_by_employee_id: /^\d+$/.test(viewerId) ? Number(viewerId) : null,
         fields,
       });
-      let job = await getJobById(id);
-      // Auto: every new job post gets a LinkedIn-ready Google Form from saved fields.
-      let googleFormWarning: string | null = null;
-      if (job) {
-        const g = await ensureGoogleFormForJob(job, {
-          forceRecreate: false,
-        });
-        job = g.job;
-        if (g.error && !g.job.google_form_url) {
-          googleFormWarning = g.error;
-        }
-      }
+      // Careers apply URL is the share link — Google Form is optional (manual retry).
+      const job = await getJobById(id);
       const jobFields = await listJobFormFields(id);
+      const origin = req.nextUrl.origin;
+      const careers_apply_url = job?.slug
+        ? `${origin}/careers/apply/${encodeURIComponent(job.slug)}`
+        : null;
       return NextResponse.json({
         success: true,
         job,
         fields: jobFields,
+        careers_apply_url,
         google_form_url: job?.google_form_url || null,
-        google_form_warning: googleFormWarning,
       });
     }
 
@@ -323,41 +317,18 @@ export async function POST(req: NextRequest) {
           { status: 404 },
         );
       }
-      let job = await getJobById(jobId);
-      // Field edits must refresh LinkedIn Google Form — old form kept stale questions.
-      let needsFileUpload: boolean | undefined;
-      let hasFileUpload: boolean | undefined;
-      if (job && fields && fields.length > 0) {
-        const g = await ensureGoogleFormForJob(job, { forceRecreate: true });
-        needsFileUpload = g.needs_file_upload;
-        hasFileUpload = g.has_file_upload;
-        if (g.error && !g.job.google_form_url) {
-          // Job+fields saved; surface Google error but don't fail the save.
-          const jobFields = await listJobFormFields(jobId);
-          return NextResponse.json({
-            success: true,
-            job: g.job,
-            fields: jobFields,
-            google_form_url: g.job.google_form_url || null,
-            google_form_warning: g.error,
-            needs_file_upload: true,
-          });
-        }
-        job = g.job;
-      } else if (job && !job.google_form_url) {
-        const g = await ensureGoogleFormForJob(job);
-        job = g.job;
-        needsFileUpload = g.needs_file_upload;
-        hasFileUpload = g.has_file_upload;
-      }
+      const job = await getJobById(jobId);
       const jobFields = await listJobFormFields(jobId);
+      const origin = req.nextUrl.origin;
+      const careers_apply_url = job?.slug
+        ? `${origin}/careers/apply/${encodeURIComponent(job.slug)}`
+        : null;
       return NextResponse.json({
         success: true,
         job,
         fields: jobFields,
+        careers_apply_url,
         google_form_url: job?.google_form_url || null,
-        needs_file_upload: needsFileUpload,
-        has_file_upload: hasFileUpload,
       });
     }
 
