@@ -855,7 +855,7 @@ export default function RecruitmentPage() {
                             open ? ` ${styles.jobPickHiring}` : ` ${styles.jobPickPaused}`
                           }`}
                         >
-                          {open ? "Hiring" : "Pause fetching"}
+                          {open ? "Hiring" : "Stop Hiring"}
                         </span>
                       </button>
                     );
@@ -875,7 +875,7 @@ export default function RecruitmentPage() {
                   <p className={styles.muted}>
                     {primaryJob.company} · {primaryJob.location} ·{" "}
                     {primaryJob.min_experience_years}+ years ·{" "}
-                    {hiringOpen ? "Hiring" : "Pause fetching"}
+                    {hiringOpen ? "Hiring" : "Stop Hiring"}
                   </p>
                 </div>
                 {canManage ? (
@@ -889,11 +889,11 @@ export default function RecruitmentPage() {
                       onClick={() => void toggleHiringState()}
                       title={
                         hiringOpen
-                          ? "Stop syncing new CVs for this job"
-                          : "Resume hiring and allow CV sync"
+                          ? "Stop hiring for this job"
+                          : "Resume hiring and accept applications"
                       }
                     >
-                      {hiringOpen ? "Pause fetching" : "Hiring"}
+                      {hiringOpen ? "Stop Hiring" : "Hiring"}
                     </button>
                     <button
                       type="button"
