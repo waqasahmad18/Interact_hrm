@@ -66,18 +66,49 @@ export function jaccardPercent(a: Set<string>, b: Set<string>): number {
   return Math.round((100 * inter) / union);
 }
 
+const ROLE_TITLE_RE =
+  /\b(administrator|engineer|developer|specialist|manager|analyst|architect|consultant|officer|executive|designer|technician|lead|intern|associate|director|head|coordinator)\b/i;
+
+/** True when a line looks like a person name (e.g. "Ali Khan"), not a job title. */
+function looksLikePersonName(line: string): boolean {
+  const t = String(line || "").trim();
+  if (!t || t.length > 60) return false;
+  if (ROLE_TITLE_RE.test(t)) return false;
+  if (/[0-9@/\\|]|https?:/i.test(t)) return false;
+  const words = t.split(/\s+/).filter(Boolean);
+  if (words.length < 2 || words.length > 4) return false;
+  // Mostly capitalized name tokens, no job keywords
+  const nameLike = words.every(
+    (w) =>
+      /^[A-Z][a-z'’.-]+$/.test(w) ||
+      /^[A-Z]{2,}$/.test(w) ||
+      /^(bin|binti|al|el|van|de|da|das|dos)$/i.test(w),
+  );
+  return nameLike;
+}
+
+/**
+ * Prefer a role/title line near the top of the CV — skip the person name.
+ * Fixes “Ali Khan” being treated as CV title → title_score 0 for Network Admins.
+ */
 export function extractResumeTitle(text: string): string {
   const lines = String(text || "")
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
-  for (const line of lines.slice(0, 12)) {
+  const candidates: string[] = [];
+  for (const line of lines.slice(0, 15)) {
     if (line.length < 4 || line.length > 120) continue;
-    if (/@|http|www\.|phone|email|address|resume|curriculum/i.test(line)) continue;
+    if (/@|http|www\.|phone|email|address|resume|curriculum|linkedin/i.test(line))
+      continue;
     if (/^\+?\d[\d\s()-]{7,}$/.test(line)) continue;
-    return line.slice(0, 160);
+    if (looksLikePersonName(line)) continue;
+    if (ROLE_TITLE_RE.test(line) || /network|full[\s-]?stack|software|devops|security|system/i.test(line)) {
+      return line.slice(0, 160);
+    }
+    candidates.push(line);
   }
-  return lines[0]?.slice(0, 160) || "";
+  return candidates[0]?.slice(0, 160) || lines.find((l) => !looksLikePersonName(l))?.slice(0, 160) || "";
 }
 
 const CURRENT_ADDR_RE =
@@ -267,11 +298,77 @@ const JD_PROSE_STOP = new Set([
   "page",
   "time",
   "end",
+  "degree",
+  "related",
+  "field",
+  "similar",
+  "knowledge",
+  "skills",
+  "plus",
+  "keeps",
+  "stable",
+  "teams",
+  "without",
+  "interruption",
+  "install",
+  "configure",
+  "maintain",
+  "monitor",
+  "performance",
+  "availability",
+  "capacity",
+  "resolve",
+  "incidents",
+  "before",
+  "they",
+  "impact",
+  "manage",
+  "implement",
+  "rules",
+  "issues",
+  "users",
+  "change",
+  "coordinate",
+  "vendors",
+  "support",
+  "when",
+  "assist",
+  "setup",
+  "standards",
+  "tasks",
+  "information",
+  "technology",
+  "communication",
+  "exposure",
+  "preferred",
+  "minimum",
+  "hands-on",
+  "well-documented",
+  "day-to-day",
+  "after-hours",
+  "on-site",
+  "secure",
+  "connectivity",
+  "addressing",
+  "controls",
+  "access",
+  "hardware",
+  "software",
+  "diagrams",
+  "runbooks",
+  "workstation",
+  "cabling",
+  "computer",
+  "science",
 ]);
 
+/** Concrete networking / infra skill tokens (always keep when in JD). */
+const NETWORK_SKILL_RE =
+  /^(lan|wan|vpn|vlan|vlans|wifi|wi-fi|tcp|ip|tcp\/ip|dns|dhcp|nat|acl|acls|ospf|bgp|stp|firewall|firewalls|router|routers|switch|switches|switching|routing|wireless|cisco|fortigate|fortinet|asa|sophos|ipsec|ssl|ccna|network\+|prtg|zabbix|nagios|wireshark|vmware|hyper-v|active|directory|subnetting|etherchannel|ubiquiti|omada)$/i;
+
 /**
- * Tokens that matter for CV↔JD fit: job title + skill-like words from
- * requirements (preferred) and description (filtered — not full prose).
+ * Tokens that matter for CV↔JD fit: job title + real skills from requirements.
+ * Description only contributes known tech/network tokens (no prose dilution).
  */
 export function importantJobTokens(input: {
   jobTitle: string;
@@ -281,25 +378,28 @@ export function importantJobTokens(input: {
   const title = tokenize(input.jobTitle);
   const out = new Set<string>(title);
 
-  const addSkillish = (text: string, loose: boolean) => {
+  const addFrom = (text: string, mode: "requirements" | "description") => {
     for (const t of tokenize(text)) {
       if (JD_PROSE_STOP.has(t)) continue;
-      if (TECH_WORD_RE.test(t)) {
+      if (TECH_WORD_RE.test(t) || NETWORK_SKILL_RE.test(t)) {
         out.add(t);
         continue;
       }
-      // Keep tech-ish / concrete tokens; drop short prose
-      if (t.length >= 4 && !/^(with|from|that|this|have|been)$/.test(t)) {
-        out.add(t);
-        continue;
+      if (mode === "requirements") {
+        // Keep role nouns + multi-char tech-ish tokens from requirements only
+        if (
+          /^(administrator|engineer|developer|specialist|analyst|architect|technician|networking|routing|switching|troubleshooting|monitoring|documentation|patching|threat|security|infrastructure|firewall|firewalls|switches|routers|wireless|ccna)$/i.test(
+            t,
+          )
+        ) {
+          out.add(t);
+        }
       }
-      if (loose && t.length >= 3 && title.has(t)) out.add(t);
     }
   };
 
-  // Requirements drive the match; description only adds skill-like tokens
-  addSkillish(String(input.jobRequirements || ""), true);
-  addSkillish(String(input.jobDescription || ""), false);
+  addFrom(String(input.jobRequirements || ""), "requirements");
+  addFrom(String(input.jobDescription || ""), "description");
   return out;
 }
 
@@ -656,7 +756,7 @@ export async function extractTextFromResumeFile(
   return normalizeResumeText(raw);
 }
 
-/** Tech aliases so React / Next.js / Node.js variants count as the same skill. */
+/** Tech aliases so React / Next.js / Node.js / network variants count as the same skill. */
 const TECH_ALIASES: Record<string, string[]> = {
   react: ["reactjs", "react.js"],
   reactjs: ["react", "react.js"],
@@ -677,9 +777,25 @@ const TECH_ALIASES: Record<string, string[]> = {
   postgresql: ["postgres", "pgsql"],
   vue: ["vuejs", "vue.js"],
   vuejs: ["vue", "vue.js"],
-  "full": ["fullstack", "full-stack"],
+  full: ["fullstack", "full-stack"],
   fullstack: ["full-stack", "full"],
   "full-stack": ["fullstack", "full"],
+  firewall: ["firewalls"],
+  firewalls: ["firewall"],
+  switch: ["switches", "switching"],
+  switches: ["switch", "switching"],
+  switching: ["switch", "switches"],
+  router: ["routers", "routing"],
+  routers: ["router", "routing"],
+  routing: ["router", "routers"],
+  vlan: ["vlans"],
+  vlans: ["vlan"],
+  wifi: ["wi-fi", "wireless"],
+  "wi-fi": ["wifi", "wireless"],
+  wireless: ["wifi", "wi-fi"],
+  administrator: ["admin", "engineer", "specialist"],
+  engineer: ["administrator", "specialist"],
+  specialist: ["administrator", "engineer"],
 };
 
 function expandTechAliases(tokens: Set<string>): Set<string> {
@@ -730,7 +846,17 @@ export function scoreResumeAgainstJob(input: {
 
   const jobTitleTokens = tokenize(input.jobTitle);
   const jobImportant = importantJobTokens(input);
-  const resumeTitleTokens = tokenize(titleSnippet);
+  // Title hay = CV role line + form title + first header lines (never name-only).
+  const headerLines = source
+    .split(/\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 8)
+    .filter((l) => !looksLikePersonName(l))
+    .join(" ");
+  const resumeTitleTokens = tokenize(
+    [titleSnippet, String(input.candidateTitle || ""), headerLines].join("\n"),
+  );
   const resumeBodyTokens = tokenize(source);
   const resumeAll = new Set<string>([
     ...resumeTitleTokens,
@@ -738,26 +864,37 @@ export function scoreResumeAgainstJob(input: {
   ]);
   const resumeExpanded = expandTechAliases(resumeAll);
 
-  // Title fit: job-title words covered by CV title (fallback: whole CV).
+  // Title fit against role lines (not the person name).
   const title_score = softCoveragePercent(
     jobTitleTokens,
     resumeTitleTokens.size ? resumeTitleTokens : resumeAll,
   );
-  // Skills/requirements fit — alias-aware, coverage-first (gentler than pure Jaccard).
+  // Skills/requirements fit — alias-aware, coverage-first.
   const bodyCoverage = softCoveragePercent(jobImportant, resumeAll);
   const bodyJaccard = jaccardPercent(jobImportant, resumeExpanded);
   const body_score = Math.round(bodyCoverage * 0.9 + bodyJaccard * 0.1);
 
-  // Exact job-title phrase in CV → clear boost (professional title match).
+  const sourceLower = source.toLowerCase();
   const titlePhrase = String(input.jobTitle || "")
     .toLowerCase()
     .replace(/[^a-z0-9+#.\s-]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  const sourceLower = source.toLowerCase();
+  // Close role phrases (Network Specialist ≈ Network Administrator)
+  const closePhrases = [
+    titlePhrase,
+    "network administrator",
+    "network engineer",
+    "network specialist",
+    "it network administrator",
+    "full stack developer",
+    "full-stack developer",
+    "software engineer",
+  ].filter((p) => p.length >= 4);
+
   let phraseBoost = 0;
-  if (titlePhrase.length >= 4 && sourceLower.includes(titlePhrase)) {
-    phraseBoost = 18;
+  if (closePhrases.some((p) => sourceLower.includes(p))) {
+    phraseBoost = titlePhrase && sourceLower.includes(titlePhrase) ? 20 : 14;
   } else if (title_score >= 80) {
     phraseBoost = 12;
   } else if (title_score >= 50) {
@@ -766,7 +903,7 @@ export function scoreResumeAgainstJob(input: {
     phraseBoost = 4;
   }
 
-  // Stack signal: common modern web skills present on both sides
+  // Stack signal: web OR network skills shared by JD + CV
   const stackNeedles = [
     "react",
     "next",
@@ -778,6 +915,20 @@ export function scoreResumeAgainstJob(input: {
     "javascript",
     "laravel",
     "php",
+    "firewall",
+    "firewalls",
+    "vpn",
+    "vlan",
+    "vlans",
+    "lan",
+    "wan",
+    "cisco",
+    "routing",
+    "switching",
+    "wireless",
+    "dhcp",
+    "dns",
+    "ccna",
   ];
   let stackHits = 0;
   for (const s of stackNeedles) {
@@ -788,9 +939,9 @@ export function scoreResumeAgainstJob(input: {
     const cvHas = resumeExpanded.has(s);
     if (jobHas && cvHas) stackHits += 1;
   }
-  const stackBoost = Math.min(12, stackHits * 3);
+  const stackBoost = Math.min(14, stackHits * 2);
 
-  // Raw blend, then mild soft lift so solid React/Next CVs are not unfairly low.
+  // Raw blend, then mild soft lift for solid domain CVs.
   const raw = Math.round(
     title_score * 0.3 + body_score * 0.5 + phraseBoost + stackBoost,
   );
