@@ -36,7 +36,7 @@ export const SYSTEM_FIELD_LABELS = {
   email: "Email",
   phone: "Phone",
   city: "City",
-  location_text: "Current area / address (for location match)",
+  location_text: "Current Address",
   experience_years: "Years of experience",
   current_title: "Current / last job title",
   cover_note: "Cover note / why you are a fit",
