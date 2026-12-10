@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import {
@@ -48,6 +48,36 @@ function PublicApplyInner() {
   const [busy, setBusy] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
   const [resume, setResume] = useState<File | null>(null);
+  const successRef = useRef<HTMLParagraphElement | null>(null);
+
+  /** After submit, jump to the thank-you line at the top (iframe + page). */
+  function scrollSuccessIntoView() {
+    const goTop = () => {
+      try {
+        window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+      } catch {
+        /* ignore */
+      }
+      try {
+        window.parent?.postMessage(
+          { type: "hrm-careers-scroll-top" },
+          "*",
+        );
+      } catch {
+        /* cross-origin parent — WP snippet listens if installed */
+      }
+      successRef.current?.scrollIntoView({
+        behavior: "auto",
+        block: "start",
+      });
+    };
+    goTop();
+    requestAnimationFrame(goTop);
+    window.setTimeout(goTop, 50);
+    window.setTimeout(goTop, 200);
+  }
 
   useEffect(() => {
     if (!slug) return;
@@ -143,19 +173,27 @@ function PublicApplyInner() {
         setError(data.error || "Submit failed");
         return;
       }
-      setDone(data.message || "Application submitted.");
+      setDone(
+        data.message || "Application received. Thank you for applying.",
+      );
       const cleared: Record<string, string> = {};
       for (const f of sortedFields) {
         if (f.field_type !== "file") cleared[f.field_key] = "";
       }
       setValues(cleared);
       setResume(null);
+      scrollSuccessIntoView();
     } catch {
       setError("Network error — try again");
     } finally {
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (!done) return;
+    scrollSuccessIntoView();
+  }, [done]);
 
   function renderInput(f: FormField) {
     if (f.field_type === "file") {
@@ -270,7 +308,11 @@ function PublicApplyInner() {
       <div className={styles.shell}>
         {loading ? <p className={styles.muted}>Loading role…</p> : null}
         {error ? <p className={styles.error}>{error}</p> : null}
-        {done ? <p className={styles.success}>{done}</p> : null}
+        {done ? (
+          <p ref={successRef} className={styles.success} role="status">
+            {done}
+          </p>
+        ) : null}
 
         {closed && job ? (
           <div className={styles.closedCard}>

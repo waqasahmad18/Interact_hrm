@@ -20,7 +20,7 @@
 }
 
 .embed {
-  min-height: 100vh;
+  min-height: 0;
   background: #ffffff !important;
 }
 
@@ -28,12 +28,12 @@
   max-width: none;
   width: 100%;
   margin: 0;
-  padding: 8px 20px 40px;
+  padding: 6px 16px 24px;
 }
 
 .embedBar {
   width: 100%;
-  padding: 16px 20px 0;
+  padding: 8px 16px 0;
 }
 
 .embedBack {
@@ -167,54 +167,52 @@
 .shell {
   max-width: 1080px;
   margin: 0 auto;
-  padding: 20px 16px 56px;
+  padding: 16px 16px 40px;
   position: relative;
 }
 
 .grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 20px;
-  align-items: start;
+  gap: 14px;
+  align-items: stretch;
 }
 
 .jobCard,
 .formCard {
   background: var(--ig-white);
   border: 1px solid var(--ig-line);
-  border-radius: 18px;
-  padding: 24px 26px;
-  box-shadow: 0 16px 36px rgba(36, 59, 83, 0.06);
-  /* Equal parallel panels — both same height, scroll independently */
-  height: min(72vh, 780px);
-  max-height: min(72vh, 780px);
-  overflow-y: auto;
-  position: sticky;
-  top: 8px;
-  align-self: start;
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: 0 10px 24px rgba(36, 59, 83, 0.05);
+  /* Full content visible — no inner scrollbar */
+  height: auto;
+  max-height: none;
+  overflow: visible;
+  position: static;
   box-sizing: border-box;
 }
 
 .jobTitle {
-  margin: 0 0 10px;
+  margin: 0 0 6px;
   font-family: "Plus Jakarta Sans", "Source Sans 3", sans-serif;
-  font-size: 1.4rem;
+  font-size: 1.2rem;
   font-weight: 800;
   letter-spacing: -0.02em;
   color: var(--ig-ink);
 }
 
 .meta {
-  margin: 0 0 8px;
+  margin: 0 0 4px;
   color: var(--ig-muted);
-  font-size: 13.5px;
+  font-size: 13px;
 }
 
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 12px 0 4px;
+  gap: 6px;
+  margin: 8px 0 2px;
 }
 
 .chip {
@@ -230,19 +228,19 @@
 }
 
 .body {
-  margin-top: 10px;
-  font-size: 14px;
-  line-height: 1.45;
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.4;
   color: #3d5166;
 }
 
 .body p {
-  margin: 0 0 4px;
+  margin: 0 0 3px;
 }
 
 .sectionLabel {
-  margin: 12px 0 4px;
-  font-size: 11px;
+  margin: 8px 0 3px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -250,26 +248,26 @@
 }
 
 .formTitle {
-  margin: 0 0 6px;
+  margin: 0 0 2px;
   font-family: "Plus Jakarta Sans", "Source Sans 3", sans-serif;
-  font-size: 1.15rem;
+  font-size: 1.05rem;
   font-weight: 800;
   color: var(--ig-ink);
 }
 
 .formHint {
-  margin: 0 0 16px;
+  margin: 0 0 10px;
   color: var(--ig-muted);
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 .label {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  margin-bottom: 14px;
-  font-size: 13px;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
   font-weight: 650;
   color: #334e68;
 }
@@ -277,9 +275,9 @@
 .input,
 .textarea {
   border: 1px solid #c9e4ea;
-  border-radius: 12px;
-  padding: 11px 13px;
-  font-size: 14.5px;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 13.5px;
   font-family: inherit;
   background: #fff;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
@@ -294,17 +292,17 @@
 
 .textarea {
   resize: vertical;
-  min-height: 96px;
+  min-height: 64px;
 }
 
 .fileBox {
   border: 1.5px dashed #9ad7e2;
-  border-radius: 12px;
-  padding: 14px;
+  border-radius: 10px;
+  padding: 8px 10px;
   background: var(--ig-cyan-soft);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
 
 .fileBox strong {
@@ -324,16 +322,16 @@
 
 .submit {
   width: 100%;
-  margin-top: 8px;
+  margin-top: 4px;
   border: none;
   border-radius: 999px;
-  padding: 13px 14px;
+  padding: 10px 12px;
   background: linear-gradient(135deg, var(--ig-cyan), var(--ig-cyan-deep));
   color: #fff;
   font-weight: 700;
-  font-size: 14.5px;
+  font-size: 14px;
   cursor: pointer;
-  box-shadow: 0 10px 22px rgba(26, 175, 196, 0.28);
+  box-shadow: 0 8px 18px rgba(26, 175, 196, 0.25);
   letter-spacing: 0.02em;
 }
 
@@ -365,10 +363,11 @@
   color: #166534;
   background: #f0fdf4;
   border: 1px solid #bbf7d0;
-  padding: 14px 16px;
+  padding: 12px 14px;
   border-radius: 12px;
   font-weight: 600;
-  margin-bottom: 12px;
+  margin: 0 0 8px;
+  scroll-margin-top: 8px;
 }
 
 .closedCard {
@@ -423,13 +422,6 @@
 @media (max-width: 860px) {
   .grid {
     grid-template-columns: 1fr;
-  }
-  .jobCard,
-  .formCard {
-    height: auto;
-    max-height: none;
-    position: static;
-    overflow: visible;
   }
   .hero {
     padding: 18px 16px 28px;
