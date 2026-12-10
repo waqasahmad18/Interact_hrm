@@ -1385,22 +1385,25 @@ Key responsibilities:
 • Git, debugging, and clear communication
 • Able to work on-site at WAPDA Town Phase 1, Lahore`;
 
-  const current = `${job.description || ""}\n${job.requirements || ""}`;
-  // Only rewrite when still the long padded draft (many blank lines / very long).
-  const blankHeavy = (String(job.description || "").match(/\n\s*\n/g) || [])
-    .length >= 3;
-  const tooLong = current.length > 1200;
-  if (!blankHeavy && !tooLong) {
+  const marker = "We are hiring a Full Stack Developer (1–2 years)";
+  if (String(job.description || "").includes(marker)) {
     await ensureJobFormFields(job.id);
     return job;
   }
 
-  await updateJobOpening(job.id, {
-    description,
-    requirements,
-    brand_tagline: "On-site · WAPDA Town Phase 1, Lahore · 1–2 years",
-    min_experience_years: 1,
-  });
+  // Simple SET — more reliable than full updateJobOpening on mongo-sql adapter.
+  await pool.execute(
+    `UPDATE job_openings
+     SET description = ?, requirements = ?, brand_tagline = ?, min_experience_years = ?
+     WHERE id = ?`,
+    [
+      description,
+      requirements,
+      "On-site · WAPDA Town Phase 1, Lahore · 1–2 years",
+      1,
+      job.id,
+    ],
+  );
   await ensureJobFormFields(job.id);
   return (await getJobById(job.id)) || job;
 }
