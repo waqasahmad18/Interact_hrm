@@ -148,18 +148,19 @@ export function scoreApplicationMatch(input: {
   resume_skills: string;
   match_highlight: string;
 } {
-  // Location rules (guidelines):
-  // 1) One address field only → decide accept/discard from that single field.
-  // 2) Current + permanent both present → prefer current; permanent other city must not discard.
-  // 3) Read CV location blocks carefully when form address is empty/weak.
+  // Location rules:
+  // 1) Form "Current Address" (location_text) is the single source of truth when filled.
+  //    Do NOT merge City into the hay — City=Lahore must not save a Kasur Current Address.
+  // 2) If form Current Address empty → use CV current address only (permanent ignored when both exist).
+  // 3) Location miss → hard reject (never Pending review).
   const loc = String(input.locationText || "").trim();
   const city = String(input.city || "").trim();
-  const formParts = [loc, city].filter(Boolean);
-  const formIsSingleField =
-    formParts.length <= 1 ||
-    loc.toLowerCase() === city.toLowerCase() ||
-    (loc && city && loc.toLowerCase().includes(city.toLowerCase()));
-  const formHay = formParts.join(" ").toLowerCase();
+  const formHay = (loc || city).toLowerCase();
+  const formSource = loc
+    ? "form_current_address"
+    : city
+      ? "form_city"
+      : "none";
 
   const resumeLoc = extractLocationEvidenceFromResume(
     String(input.resumeText || ""),
@@ -174,17 +175,32 @@ export function scoreApplicationMatch(input: {
 
   let locationHit = false;
   let locationNote = "Location did not match job requirement";
-  if (formHay && keywordHit(formHay)) {
-    locationHit = true;
-    locationNote = formIsSingleField
-      ? "Location matched (address field)"
-      : "Location matched (current address)";
-  } else if (resumeLoc.hay && keywordHit(resumeLoc.hay)) {
-    locationHit = true;
-    locationNote =
-      resumeLoc.mode === "current"
-        ? "Location matched via current address on CV"
-        : "Location matched via address on CV";
+  if (formHay) {
+    // Form filled → decide ONLY from form (do not rescue with CV Lahore/permanent).
+    if (keywordHit(formHay)) {
+      locationHit = true;
+      locationNote =
+        formSource === "form_current_address"
+          ? "Location matched (Current Address on form)"
+          : "Location matched (City on form)";
+    } else {
+      locationHit = false;
+      locationNote = `Location rejected — form says “${(loc || city).slice(0, 80)}” (not job area)`;
+    }
+  } else if (resumeLoc.hay) {
+    if (keywordHit(resumeLoc.hay)) {
+      locationHit = true;
+      locationNote =
+        resumeLoc.mode === "current"
+          ? "Location matched via current address on CV"
+          : "Location matched via address on CV";
+    } else {
+      locationHit = false;
+      locationNote = `Location rejected — CV current address not in job area`;
+    }
+  } else {
+    locationHit = false;
+    locationNote = "Location rejected — no Current Address on form or CV";
   }
 
   const expOk =
@@ -228,21 +244,21 @@ export function scoreApplicationMatch(input: {
     notes.push("Experience not provided");
   }
 
-  // Best = at/above job threshold + location.
-  // Score ≥ 50 → pending_review (HR decides) unless Best.
-  // Score < 50 → discarded only.
+  // Best = score ≥ job threshold + location OK.
+  // Pending = location OK + score ≥ 50 but below Best threshold (near miss for HR).
+  // Discard = location fail OR score < 50. Location miss is never Pending.
   const DISCARD_FLOOR = 50;
   let match_status: "best_match" | "pending_review" | "discarded";
-  if (resumeOk && locationHit) {
+  if (!locationHit) {
+    match_status = "discarded";
+    notes.push("Rejected — wrong location");
+  } else if (resumeOk) {
     match_status = "best_match";
   } else if (resume.resume_score >= DISCARD_FLOOR) {
     match_status = "pending_review";
-    if (!resumeOk) {
-      notes.push(
-        `Pending review (${resume.resume_score}% · Best needs ≥${threshold}%)`,
-      );
-    }
-    if (!locationHit) notes.push("Location needs HR check");
+    notes.push(
+      `Pending review (${resume.resume_score}% · Best needs ≥${threshold}%)`,
+    );
   } else {
     match_status = "discarded";
     notes.push(`Rejected — score ${resume.resume_score}% below 50%`);

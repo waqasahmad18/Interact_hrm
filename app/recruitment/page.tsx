@@ -133,23 +133,12 @@ async function downloadResumeFile(a: {
 }
 
 /** Open only the CV PDF in a new tab (no extra HRM page). */
-async function openResumeInNewTab(a: { id: number }) {
-  const res = await fetch(`/api/recruitment/resume?${resumeAuthQuery(a.id)}`, {
-    headers: viewerHeaders(),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => null);
-    throw new Error(err?.error || "Resume open failed");
-  }
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
+/** Open the CV PDF in a real browser new tab (auth via query params). */
+function openResumeInNewTab(a: { id: number }) {
+  const url = `/api/recruitment/resume?${resumeAuthQuery(a.id)}`;
   const win = window.open(url, "_blank", "noopener,noreferrer");
   if (!win) {
-    // Popup blocked — fall back to same-tab blob navigation
-    window.location.href = url;
-  } else {
-    // Revoke later so the tab can load the blob
-    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    throw new Error("Popup blocked — allow popups to view CV in a new tab");
   }
 }
 
@@ -1726,14 +1715,17 @@ export default function RecruitmentPage() {
                                     type="button"
                                     className={styles.miniBtn}
                                     onClick={() => {
-                                      void openResumeInNewTab(a).catch((err) =>
+                                      try {
+                                        openResumeInNewTab(a);
+                                      } catch (err) {
                                         toastError(
                                           err instanceof Error
                                             ? err.message
                                             : "Resume open failed",
-                                        ),
-                                      );
+                                        );
+                                      }
                                     }}
+                                    title="Open CV in a new tab"
                                   >
                                     View
                                   </button>

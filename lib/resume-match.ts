@@ -111,6 +111,21 @@ export function extractLocationEvidenceFromResume(text: string): {
 } {
   const raw = String(text || "");
   if (!raw.trim()) return { hay: "", mode: "none" };
+
+  // Inline labels (PDF often one long line): "Current Location: Kasur …"
+  const inlineCurrent = raw.match(
+    /current\s*(?:address|location|residence|city)\s*[:\-–—]?\s*([^\n|;]{2,120})/i,
+  );
+  const inlinePermanent = raw.match(
+    /permanent\s*(?:address|residence|city)\s*[:\-–—]?\s*([^\n|;]{2,120})/i,
+  );
+  if (inlineCurrent?.[1]) {
+    return {
+      hay: inlineCurrent[1].trim().toLowerCase().slice(0, 200),
+      mode: inlinePermanent ? "current" : "single",
+    };
+  }
+
   const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
   const currentIdx = lines.findIndex((l) => CURRENT_ADDR_RE.test(l));
@@ -142,9 +157,9 @@ export function extractLocationEvidenceFromResume(text: string): {
     };
   }
 
-  // No labeled address — use header/contact lines (cities often sit near name/phone).
-  const header = lines.slice(0, 10).join(" ").toLowerCase();
-  return { hay: header.slice(0, 500), mode: header.trim() ? "single" : "none" };
+  // No labeled current address — do NOT scan whole header (permanent Lahore
+  // would false-pass a Kasur candidate). Require an explicit address signal.
+  return { hay: "", mode: "none" };
 }
 
 /** @deprecated Prefer extractLocationEvidenceFromResume */
