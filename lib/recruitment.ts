@@ -1364,3 +1364,43 @@ Key responsibilities:
   }
   return created;
 }
+
+/** Compact Full Stack JD so apply form stays parallel (not a tall empty-line wall). */
+export async function ensureFullStackJdCompact(): Promise<JobOpening | null> {
+  const job = await getJobBySlug("full-stack-developer");
+  if (!job) return null;
+
+  const description = `We are hiring a Full Stack Developer (1–2 years) for Interact Global, Lahore (WAPDA Town Phase 1). You will build and maintain modern, scalable web applications across frontend and backend.
+
+Key responsibilities:
+• Develop reusable UI components and clean, maintainable code
+• Build/support APIs, integrations, and database work
+• Troubleshoot bugs and performance issues; ship fixes quickly
+• Collaborate with designers, PMs, and other developers
+• Use Git/GitHub; help with testing, deployment, and improvements`;
+
+  const requirements = `Required skills:
+• Solid HTML, CSS, JavaScript; React (or similar) preferred
+• Backend exposure (Node.js, PHP, or equivalent) and SQL basics
+• Git, debugging, and clear communication
+• Able to work on-site at WAPDA Town Phase 1, Lahore`;
+
+  const current = `${job.description || ""}\n${job.requirements || ""}`;
+  // Only rewrite when still the long padded draft (many blank lines / very long).
+  const blankHeavy = (String(job.description || "").match(/\n\s*\n/g) || [])
+    .length >= 3;
+  const tooLong = current.length > 1200;
+  if (!blankHeavy && !tooLong) {
+    await ensureJobFormFields(job.id);
+    return job;
+  }
+
+  await updateJobOpening(job.id, {
+    description,
+    requirements,
+    brand_tagline: "On-site · WAPDA Town Phase 1, Lahore · 1–2 years",
+    min_experience_years: 1,
+  });
+  await ensureJobFormFields(job.id);
+  return (await getJobById(job.id)) || job;
+}

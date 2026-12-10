@@ -187,6 +187,17 @@
   box-shadow: 0 16px 36px rgba(36, 59, 83, 0.06);
 }
 
+/* Keep form visible beside long JDs */
+.formCard {
+  position: sticky;
+  top: 12px;
+}
+
+.embed .jobCard {
+  max-height: min(78vh, 820px);
+  overflow-y: auto;
+}
+
 .jobTitle {
   margin: 0 0 10px;
   font-family: "Plus Jakarta Sans", "Source Sans 3", sans-serif;
@@ -222,19 +233,18 @@
 }
 
 .body {
-  margin-top: 16px;
-  font-size: 14.5px;
-  line-height: 1.6;
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 1.45;
   color: #3d5166;
-  white-space: pre-wrap;
 }
 
 .body p {
-  margin: 0 0 8px;
+  margin: 0 0 4px;
 }
 
 .sectionLabel {
-  margin: 18px 0 6px;
+  margin: 12px 0 4px;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;

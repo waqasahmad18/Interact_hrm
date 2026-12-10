@@ -5,6 +5,7 @@ import { v4 as uuidv4 } from "uuid";
 import {
   createApplication,
   ensureJobFormFields,
+  ensureFullStackJdCompact,
   ensureNetworkAdminJob,
   getJobBySlug,
   listJobOpenings,
@@ -24,6 +25,7 @@ export async function GET(req: NextRequest) {
     if (list === "open" || list === "1") {
       // Reclaim seed Network Admin listing if it was overwritten via Save-as-edit.
       await ensureNetworkAdminJob();
+      await ensureFullStackJdCompact();
       const jobs = await listJobOpenings({ status: "open" });
       return NextResponse.json({
         success: true,
@@ -49,6 +51,9 @@ export async function GET(req: NextRequest) {
         { success: false, error: "slug required" },
         { status: 400 },
       );
+    }
+    if (slug === "full-stack-developer") {
+      await ensureFullStackJdCompact();
     }
     const job = await getJobBySlug(slug);
     if (!job) {

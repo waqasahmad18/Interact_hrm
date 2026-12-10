@@ -307,9 +307,13 @@ function PublicApplyInner() {
                 <>
                   <p className={styles.sectionLabel}>About the role</p>
                   <div className={styles.body}>
-                    {job.description.split("\n").map((line, i) => (
-                      <p key={i}>{line || "\u00A0"}</p>
-                    ))}
+                    {job.description
+                      .split(/\n+/)
+                      .map((line) => line.trim())
+                      .filter(Boolean)
+                      .map((line, i) => (
+                        <p key={i}>{line}</p>
+                      ))}
                   </div>
                 </>
               ) : null}
@@ -317,9 +321,13 @@ function PublicApplyInner() {
                 <>
                   <p className={styles.sectionLabel}>Requirements</p>
                   <div className={styles.body}>
-                    {job.requirements.split("\n").map((line, i) => (
-                      <p key={`r-${i}`}>{line || "\u00A0"}</p>
-                    ))}
+                    {job.requirements
+                      .split(/\n+/)
+                      .map((line) => line.trim())
+                      .filter(Boolean)
+                      .map((line, i) => (
+                        <p key={`r-${i}`}>{line}</p>
+                      ))}
                   </div>
                 </>
               ) : null}
