@@ -73,7 +73,13 @@ type AppRow = {
   job_title?: string;
 };
 
-type TabId = "best_match" | "discarded" | "all" | "job" | "builder";
+type TabId =
+  | "best_match"
+  | "pending_review"
+  | "discarded"
+  | "all"
+  | "job"
+  | "builder";
 
 function viewerHeaders(): HeadersInit {
   if (typeof window === "undefined") return {};
@@ -253,6 +259,7 @@ export default function RecruitmentPage() {
     jobs_open: 0,
     applications: 0,
     best_match: 0,
+    pending_review: 0,
     discarded: 0,
   });
   const [q, setQ] = useState("");
@@ -340,6 +347,9 @@ export default function RecruitmentPage() {
         ).length,
         applications: apps.length,
         best_match: apps.filter((a) => a.match_status === "best_match").length,
+        pending_review: apps.filter(
+          (a) => a.match_status === "pending_review",
+        ).length,
         discarded: apps.filter((a) => a.match_status === "discarded").length,
       });
     } catch {
@@ -403,13 +413,19 @@ export default function RecruitmentPage() {
     if (tab === "best_match") {
       return applications.filter((a) => a.match_status === "best_match");
     }
+    if (tab === "pending_review") {
+      return applications.filter((a) => a.match_status === "pending_review");
+    }
     if (tab === "discarded") {
       return applications.filter((a) => a.match_status === "discarded");
     }
     return applications;
   }, [applications, tab]);
 
-  async function setMatch(id: number, match_status: "best_match" | "discarded") {
+  async function setMatch(
+    id: number,
+    match_status: "best_match" | "pending_review" | "discarded",
+  ) {
     setBusyId(id);
     try {
       const res = await fetch("/api/recruitment", {
@@ -774,8 +790,8 @@ export default function RecruitmentPage() {
             <p className={styles.eyebrow}>People · Hiring</p>
             <h1 className={styles.title}>Recruitment</h1>
             <p className={styles.subtitle}>
-              Post builder, professional apply form, and Best match inbox
-              (resume ≥80% + location).
+              Post builder, apply form, Best match, and Pending review (near
+              threshold CVs for HR decision).
             </p>
           </div>
         </header>
@@ -793,6 +809,12 @@ export default function RecruitmentPage() {
             <div className={styles.kpi}>
               <div className={styles.kpiLabel}>Best match</div>
               <div className={styles.kpiValue}>{summary.best_match}</div>
+            </div>
+            <div className={styles.kpi}>
+              <div className={styles.kpiLabel}>Pending review</div>
+              <div className={styles.kpiValue}>
+                {summary.pending_review || 0}
+              </div>
             </div>
             <div className={styles.kpi}>
               <div className={styles.kpiLabel}>Discarded</div>
@@ -1055,6 +1077,7 @@ export default function RecruitmentPage() {
             {(
               [
                 ["best_match", "Best match"],
+                ["pending_review", "Pending review"],
                 ["discarded", "Discarded"],
                 ["all", "All applications"],
                 ["job", "Job details"],
@@ -1639,12 +1662,16 @@ export default function RecruitmentPage() {
                               className={`${styles.badge} ${
                                 a.match_status === "best_match"
                                   ? styles.badgeBest
-                                  : styles.badgeDiscard
+                                  : a.match_status === "pending_review"
+                                    ? styles.badgePending
+                                    : styles.badgeDiscard
                               }`}
                             >
                               {a.match_status === "best_match"
                                 ? "Best match"
-                                : "Discarded"}
+                                : a.match_status === "pending_review"
+                                  ? "Pending review"
+                                  : "Discarded"}
                             </span>
                             <div className={styles.muted}>
                               score {a.match_score}

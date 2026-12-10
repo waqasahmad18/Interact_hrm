@@ -16,6 +16,7 @@ import {
   listApplications,
   listJobFormFields,
   listJobOpenings,
+  reclassifyNearThresholdPending,
   reparseApplicationCv,
   syncGoogleFormApplications,
   uniqueJobSlug,
@@ -81,6 +82,7 @@ export async function GET(req: NextRequest) {
     }
 
     await ensureNetworkAdminJob();
+    await reclassifyNearThresholdPending();
 
     const { searchParams } = req.nextUrl;
     const view = String(searchParams.get("view") || "overview").toLowerCase();
@@ -169,6 +171,9 @@ export async function GET(req: NextRequest) {
       applications: applications.length,
       best_match: applications.filter((a) => a.match_status === "best_match")
         .length,
+      pending_review: applications.filter(
+        (a) => a.match_status === "pending_review",
+      ).length,
       discarded: applications.filter((a) => a.match_status === "discarded")
         .length,
     };
@@ -478,11 +483,15 @@ export async function PATCH(req: NextRequest) {
 
     const id = Number(body.id || body.application_id || 0);
     const matchStatus = String(body.match_status || "").trim();
-    if (!id || !["best_match", "discarded"].includes(matchStatus)) {
+    if (
+      !id ||
+      !["best_match", "pending_review", "discarded"].includes(matchStatus)
+    ) {
       return NextResponse.json(
         {
           success: false,
-          error: "id and match_status (best_match|discarded) required",
+          error:
+            "id and match_status (best_match|pending_review|discarded) required",
         },
         { status: 400 },
       );

@@ -139,7 +139,7 @@ export function scoreApplicationMatch(input: {
   coverNote?: string | null;
   resumeThreshold?: number | null;
 }): {
-  match_status: "best_match" | "discarded";
+  match_status: "best_match" | "pending_review" | "discarded";
   match_score: number;
   match_notes: string;
   resume_match_score: number;
@@ -230,13 +230,28 @@ export function scoreApplicationMatch(input: {
   }
   score += Math.round(resume.resume_score * 0.5);
 
-  // Best match requires resume/JD similarity at threshold AND location.
-  const match_status =
-    resumeOk && locationHit ? "best_match" : "discarded";
-  if (!resumeOk) notes.push("Below resume similarity threshold");
+  // Best = at/above threshold + location.
+  // Near threshold (within 30pts, floor 40) → pending_review for HR (not auto-discard).
+  // Far below → discarded.
+  const nearFloor = Math.max(40, threshold - 30);
+  let match_status: "best_match" | "pending_review" | "discarded";
+  if (resumeOk && locationHit) {
+    match_status = "best_match";
+  } else if (resume.resume_score >= nearFloor) {
+    match_status = "pending_review";
+    if (!resumeOk) {
+      notes.push(
+        `Near threshold — pending review (${resume.resume_score}% · need ≥${threshold}%)`,
+      );
+    }
+    if (!locationHit) notes.push("Pending review — location needs HR check");
+  } else {
+    match_status = "discarded";
+    if (!resumeOk) notes.push("Below resume similarity threshold");
+  }
   const overview = extractAboutAndSkills(String(input.resumeText || ""));
   const match_highlight = buildMatchHighlight({
-    matchStatus: match_status,
+    matchStatus: match_status === "best_match" ? "best_match" : "discarded",
     resumeScore: resume.resume_score,
     threshold,
     locationHit,
@@ -1027,9 +1042,9 @@ export async function syncGoogleFormApplications(
             match_highlight:
               rematch.match_highlight || existing.match_highlight || null,
             match_status:
-              rematch.match_status === "best_match"
+              existing.match_status === "best_match"
                 ? "best_match"
-                : existing.match_status,
+                : rematch.match_status,
             match_score: rematch.match_score,
             match_notes: rematch.match_notes,
             created_at: missingApplied
@@ -1097,6 +1112,33 @@ export async function syncGoogleFormApplications(
     const msg = e instanceof Error ? e.message : "Google sync failed";
     return { imported: 0, skipped: 0, updated: 0, error: msg };
   }
+}
+
+/** Move near-threshold auto-discards into pending_review for HR. */
+export async function reclassifyNearThresholdPending(): Promise<number> {
+  const [rows] = (await query(
+    `SELECT a.id, a.resume_match_score,
+            COALESCE(j.match_resume_threshold, 80) AS thr
+     FROM job_applications a
+     JOIN job_openings j ON j.id = a.job_id
+     WHERE a.match_status = 'discarded'`,
+  )) as any;
+  if (!Array.isArray(rows) || !rows.length) return 0;
+  let moved = 0;
+  for (const r of rows) {
+    const thr = Math.min(100, Math.max(1, Number(r.thr) || 80));
+    const nearFloor = Math.max(40, thr - 30);
+    const score = Number(r.resume_match_score || 0);
+    if (score < nearFloor) continue;
+    const [result] = (await pool.execute(
+      `UPDATE job_applications
+       SET match_status = ?
+       WHERE id = ? AND match_status = 'discarded'`,
+      ["pending_review", r.id],
+    )) as any;
+    if (Number(result?.affectedRows || 0) > 0) moved += 1;
+  }
+  return moved;
 }
 
 export async function updateApplicationMatchStatus(
@@ -1232,7 +1274,9 @@ export async function reparseApplicationCv(
     match_score: match.match_score,
     match_notes: match.match_notes,
     match_status:
-      match.match_status === "best_match" ? "best_match" : app.match_status,
+      app.match_status === "best_match"
+        ? "best_match"
+        : match.match_status,
     ...(missingApplied ? { created_at: new Date().toISOString() } : {}),
   });
 

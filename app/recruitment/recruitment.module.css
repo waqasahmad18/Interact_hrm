@@ -292,6 +292,11 @@
   color: #0f766e;
 }
 
+.badgePending {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
 .badgeDiscard {
   background: #fff7ed;
   color: #c2410c;
