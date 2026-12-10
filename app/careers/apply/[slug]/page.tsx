@@ -377,10 +377,6 @@ function PublicApplyInner() {
 
             <form className={styles.formCard} onSubmit={(e) => void submit(e)}>
               <h3 className={styles.formTitle}>Application</h3>
-              <p className={styles.formHint}>
-                Fill the fields below and upload your CV. Required fields are
-                marked with *.
-              </p>
               {sortedFields.map((f) => (
                 <label key={f.field_key} className={styles.label}>
                   {f.label}
