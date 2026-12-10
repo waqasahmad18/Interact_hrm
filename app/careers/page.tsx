@@ -26,11 +26,25 @@ type PublicJob = {
 function CareersHubInner() {
   const searchParams = useSearchParams();
   const embed = isCareersEmbed(searchParams);
+  const deepJob = String(
+    searchParams?.get("job") || searchParams?.get("role") || "",
+  ).trim();
   const [jobs, setJobs] = useState<PublicJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (!deepJob) return;
+    // WP ?role=slug → iframe ?job=slug → open that apply form
+    const href = careersPath(
+      `/careers/apply/${encodeURIComponent(deepJob)}`,
+      embed,
+    );
+    window.location.replace(href);
+  }, [deepJob, embed]);
+
+  useEffect(() => {
+    if (deepJob) return;
     let cancelled = false;
     (async () => {
       setLoading(true);
@@ -56,7 +70,7 @@ function CareersHubInner() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [deepJob]);
 
   const company = jobs[0]?.company || "Interact Global";
 

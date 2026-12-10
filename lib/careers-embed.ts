@@ -13,6 +13,27 @@ export function careersPath(path: string, embed: boolean): string {
   return base.includes("?") ? `${base}&embed=1` : `${base}?embed=1`;
 }
 
+/**
+ * Public LinkedIn / candidate share URL (WordPress apply page).
+ * Override with NEXT_PUBLIC_CAREERS_SHARE_URL if needed.
+ */
+export function publicCareersShareUrl(): string {
+  const raw = String(
+    process.env.NEXT_PUBLIC_CAREERS_SHARE_URL ||
+      "https://interactglobals.com/apply-for-job/",
+  ).trim();
+  return raw.endsWith("/") ? raw : `${raw}/`;
+}
+
+/** Share link for one role — WP page + ?role=slug (iframe can deep-link). */
+export function publicJobApplyShareUrl(slug: string): string {
+  const hub = publicCareersShareUrl();
+  const s = String(slug || "").trim();
+  if (!s) return hub;
+  const join = hub.includes("?") ? "&" : "?";
+  return `${hub}${join}role=${encodeURIComponent(s)}`;
+}
+
 /** Paint iframe chrome white (avoids leftover cyan/gray under short content). */
 export const CAREERS_EMBED_ROOT_CSS = `
 html, body {

@@ -4,6 +4,10 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import OptionalAdminShell from "@/app/components/OptionalAdminShell";
 import { isAdminBrowserSession } from "@/lib/access-control/employee-shell";
 import { toastError, toastSuccess } from "@/lib/app-toast";
+import {
+  publicCareersShareUrl,
+  publicJobApplyShareUrl,
+} from "@/lib/careers-embed";
 import { formatDateTimeInServerTz } from "@/lib/timezone";
 import styles from "./recruitment.module.css";
 
@@ -279,16 +283,14 @@ export default function RecruitmentPage() {
   const hiringOpen = String(primaryJob?.status || "").toLowerCase() === "open";
 
   const googleApplyUrl = primaryJob?.google_form_url || "";
-  const careersHubUrl =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/careers`
-      : "/careers";
-  const careersUrl =
-    typeof window !== "undefined" && primaryJob
-      ? `${window.location.origin}/careers/apply/${primaryJob.slug}`
-      : primaryJob
-        ? `/careers/apply/${primaryJob.slug}`
-        : "";
+  // LinkedIn / WP share — Interact Global public apply page (not internal HRM IP).
+  const careersHubUrl = publicCareersShareUrl();
+  const careersUrl = primaryJob
+    ? publicJobApplyShareUrl(primaryJob.slug)
+    : "";
+  const careersPreviewPath = primaryJob
+    ? `/careers/apply/${encodeURIComponent(primaryJob.slug)}`
+    : "/careers";
 
   const load = useCallback(async () => {
     setError("");
@@ -718,26 +720,18 @@ export default function RecruitmentPage() {
         toastError(data.error || "Save failed");
         return;
       }
-      const link =
-        String(data.careers_apply_url || "").trim() ||
-        (data.job?.slug
-          ? `${window.location.origin}/careers/apply/${encodeURIComponent(data.job.slug)}`
-          : "");
+      const link = data.job?.slug
+        ? publicJobApplyShareUrl(String(data.job.slug))
+        : publicCareersShareUrl();
       if (asNew || !builder.job_id) {
-        toastSuccess(
-          link
-            ? "Job created — careers apply link ready"
-            : "Job created",
-        );
+        toastSuccess("Job created — website apply link ready");
       } else {
-        toastSuccess(
-          link ? "Saved — careers apply link ready" : "Job & fields saved",
-        );
+        toastSuccess("Saved — website apply link ready");
       }
       if (link) {
         try {
           await navigator.clipboard.writeText(link);
-          toastSuccess("Careers apply link copied");
+          toastSuccess("Apply-for-job link copied");
         } catch {
           /* ignore — link still shown on job card */
         }
@@ -905,9 +899,9 @@ export default function RecruitmentPage() {
               </div>
 
               <p className={styles.muted} style={{ marginTop: 10 }}>
-                <b>Share with candidates / LinkedIn</b> — public Careers page
-                (HRM). Nayi job post create + Hiring open → yahan list mein aa
-                jati hai. Candidate Apply pe form fill karke submit karta hai.
+                <b>Share with candidates / LinkedIn</b> — Interact Global
+                website apply page. Jobs list yahan iframe se aati hai (HRM
+                control).
               </p>
               <div className={styles.applyBox}>
                 <input
@@ -922,11 +916,11 @@ export default function RecruitmentPage() {
                   onClick={() =>
                     void copyText(
                       careersHubUrl,
-                      "Careers page link copied (LinkedIn)",
+                      "Apply-for-job link copied (LinkedIn)",
                     )
                   }
                 >
-                  Copy careers link
+                  Copy apply-for-job link
                 </button>
                 <a
                   className={`${styles.btn} ${styles.btnGhost}`}
@@ -934,13 +928,13 @@ export default function RecruitmentPage() {
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Open careers
+                  Open website page
                 </a>
               </div>
 
               <p className={styles.muted} style={{ marginTop: 12 }}>
-                <b>This job apply link</b> — LinkedIn pe is role ke liye direct
-                form (slug). Pause pe candidate ko Job Closed dikhega.
+                <b>This job share link</b> — same website page with role hint
+                (`?role=`). LinkedIn pe ye bhi use kar sakte ho.
               </p>
               <div className={styles.applyBox}>
                 <input
@@ -959,20 +953,20 @@ export default function RecruitmentPage() {
                   onClick={() =>
                     void copyText(
                       careersUrl,
-                      "This job apply link copied",
+                      "This job website link copied",
                     )
                   }
                 >
                   Copy apply link
                 </button>
-                {careersUrl ? (
+                {primaryJob ? (
                   <a
                     className={`${styles.btn} ${styles.btnGhost}`}
-                    href={careersUrl}
+                    href={careersPreviewPath}
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Open apply page
+                    Preview on HRM
                   </a>
                 ) : null}
               </div>
