@@ -58,31 +58,41 @@ function CareersHubInner() {
 
   return (
     <div className={`${styles.page}${embed ? ` ${styles.embed}` : ""}`}>
-      <div className={styles.hero}>
-        <div className={styles.heroInner}>
-          <div className={styles.brandRow}>
-            <div className={styles.logoWrap}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                className={styles.logo}
-                src="/interact-globe-logo.png"
-                alt={company}
-                width={58}
-                height={58}
-                draggable={false}
-              />
+      {/* WP site already has brand header — hide HRM hero in iframe embed */}
+      {!embed ? (
+        <div className={styles.hero}>
+          <div className={styles.heroInner}>
+            <div className={styles.brandRow}>
+              <div className={styles.logoWrap}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  className={styles.logo}
+                  src="/interact-globe-logo.png"
+                  alt={company}
+                  width={58}
+                  height={58}
+                  draggable={false}
+                />
+              </div>
+              <div className={styles.brandText}>
+                <p className={styles.eyebrow}>Careers</p>
+                <h1 className={styles.brand}>{company}</h1>
+              </div>
             </div>
-            <div className={styles.brandText}>
-              <p className={styles.eyebrow}>Careers</p>
-              <h1 className={styles.brand}>{company}</h1>
-            </div>
+            <p className={styles.tagline}>
+              Open roles — pick a position, fill the form, and submit your CV.
+              New job posts appear here when hiring is open.
+            </p>
           </div>
-          <p className={styles.tagline}>
-            Open roles — pick a position, fill the form, and submit your CV.
-            New job posts appear here when hiring is open.
+        </div>
+      ) : (
+        <div className={styles.embedIntro}>
+          <h1 className={styles.embedTitle}>Open positions</h1>
+          <p className={styles.embedHint}>
+            Pick a role, fill the form, and submit your CV.
           </p>
         </div>
-      </div>
+      )}
 
       <div className={styles.shell}>
         {loading ? <p className={styles.muted}>Loading open roles…</p> : null}

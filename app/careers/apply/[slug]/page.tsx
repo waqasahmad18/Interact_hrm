@@ -212,39 +212,53 @@ function PublicApplyInner() {
 
   return (
     <div className={`${styles.page}${embed ? ` ${styles.embed}` : ""}`}>
-      <div className={styles.hero} style={coverStyle}>
-        <div className={styles.heroInner}>
-          <Link href={careersPath("/careers", embed)} className={styles.backLink}>
-            <span className={styles.backArrow} aria-hidden>
-              ←
-            </span>
-            Back to Careers
-          </Link>
-          <div className={styles.brandRow}>
-            <div className={styles.logoWrap}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                className={styles.logo}
-                src="/interact-globe-logo.png"
-                alt={job?.company || "Interact Global"}
-                width={54}
-                height={54}
-                draggable={false}
-              />
+      {!embed ? (
+        <div className={styles.hero} style={coverStyle}>
+          <div className={styles.heroInner}>
+            <Link
+              href={careersPath("/careers", embed)}
+              className={styles.backLink}
+            >
+              <span className={styles.backArrow} aria-hidden>
+                ←
+              </span>
+              Back to Careers
+            </Link>
+            <div className={styles.brandRow}>
+              <div className={styles.logoWrap}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  className={styles.logo}
+                  src="/interact-globe-logo.png"
+                  alt={job?.company || "Interact Global"}
+                  width={54}
+                  height={54}
+                  draggable={false}
+                />
+              </div>
+              <div className={styles.brandText}>
+                <p className={styles.eyebrow}>Careers</p>
+                <h1 className={styles.brand}>
+                  {job?.company || "Interact Global"}
+                </h1>
+              </div>
             </div>
-            <div className={styles.brandText}>
-              <p className={styles.eyebrow}>Careers</p>
-              <h1 className={styles.brand}>
-                {job?.company || "Interact Global"}
-              </h1>
-            </div>
+            <p className={styles.tagline}>
+              {job?.brand_tagline ||
+                "Apply online — your details go to our hiring team."}
+            </p>
           </div>
-          <p className={styles.tagline}>
-            {job?.brand_tagline ||
-              "Apply online — your details go to our hiring team."}
-          </p>
         </div>
-      </div>
+      ) : (
+        <div className={styles.embedBar}>
+          <Link
+            href={careersPath("/careers", embed)}
+            className={styles.embedBack}
+          >
+            ← Back to open positions
+          </Link>
+        </div>
+      )}
 
       <div className={styles.shell}>
         {loading ? <p className={styles.muted}>Loading role…</p> : null}
