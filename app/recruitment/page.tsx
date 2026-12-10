@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import OptionalAdminShell from "@/app/components/OptionalAdminShell";
 import { isAdminBrowserSession } from "@/lib/access-control/employee-shell";
 import { toastError, toastSuccess } from "@/lib/app-toast";
@@ -276,6 +276,8 @@ export default function RecruitmentPage() {
     required: false,
   });
   const [selectedJobId, setSelectedJobId] = useState<number>(0);
+  /** When true, Post builder stays blank (create mode) — do not auto-fill from a job. */
+  const creatingNewRef = useRef(false);
 
   const primaryJob = useMemo(() => {
     if (selectedJobId) {
@@ -318,7 +320,10 @@ export default function RecruitmentPage() {
       setPresets(Array.isArray(data.presets) ? data.presets : []);
 
       let activeId = selectedJobId;
-      if (!activeId || !nextJobs.some((j) => j.id === activeId)) {
+      if (creatingNewRef.current && !activeId) {
+        // Creating a new post — keep selection cleared so the form stays blank
+        activeId = 0;
+      } else if (!activeId || !nextJobs.some((j) => j.id === activeId)) {
         activeId = nextJobs[0]?.id || 0;
         if (activeId !== selectedJobId) setSelectedJobId(activeId);
       }
@@ -382,6 +387,7 @@ export default function RecruitmentPage() {
         brand_tagline: j.brand_tagline || "",
         match_resume_threshold: Number(j.match_resume_threshold) || 80,
       });
+      creatingNewRef.current = false;
       setFields(Array.isArray(data.fields) ? data.fields : []);
       if (Array.isArray(data.presets)) setPresets(data.presets);
       setSelectedJobId(j.id);
@@ -395,6 +401,8 @@ export default function RecruitmentPage() {
   }, [load]);
 
   useEffect(() => {
+    // Never overwrite a blank "New job post" form with the previously selected job
+    if (creatingNewRef.current || builder.job_id === 0) return;
     if (tab === "builder" && primaryJob?.id && builder.job_id !== primaryJob.id) {
       void loadJobBuilder(primaryJob.id);
     }
@@ -752,6 +760,7 @@ export default function RecruitmentPage() {
   }
 
   function startNewJob() {
+    creatingNewRef.current = true;
     setBuilder(emptyBuilder());
     setFields(
       presets.length
@@ -766,6 +775,8 @@ export default function RecruitmentPage() {
         : [],
     );
     setSelectedJobId(0);
+    setEditingKey(null);
+    setShowAddField(false);
     setTab("builder");
   }
 
@@ -842,6 +853,7 @@ export default function RecruitmentPage() {
                         type="button"
                         className={`${styles.jobPick}${on ? ` ${styles.jobPickOn}` : ""}`}
                         onClick={() => {
+                          creatingNewRef.current = false;
                           setSelectedJobId(j.id);
                           setTab("all");
                         }}
@@ -946,6 +958,7 @@ export default function RecruitmentPage() {
                     type="button"
                     className={`${styles.btn} ${styles.btnGhost}`}
                     onClick={() => {
+                      creatingNewRef.current = false;
                       setTab("builder");
                       if (primaryJob) void loadJobBuilder(primaryJob.id);
                     }}
