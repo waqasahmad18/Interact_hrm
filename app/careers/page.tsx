@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { careersPath, isCareersEmbed } from "@/lib/careers-embed";
 import styles from "./careers.module.css";
 
 type PublicJob = {
@@ -17,7 +19,9 @@ type PublicJob = {
   description?: string | null;
 };
 
-export default function CareersHubPage() {
+function CareersHubInner() {
+  const searchParams = useSearchParams();
+  const embed = isCareersEmbed(searchParams);
   const [jobs, setJobs] = useState<PublicJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -53,7 +57,7 @@ export default function CareersHubPage() {
   const company = jobs[0]?.company || "Interact Global";
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page}${embed ? ` ${styles.embed}` : ""}`}>
       <div className={styles.hero}>
         <div className={styles.heroInner}>
           <div className={styles.brandRow}>
@@ -94,7 +98,10 @@ export default function CareersHubPage() {
             {jobs.map((j) => (
               <Link
                 key={j.id}
-                href={`/careers/apply/${encodeURIComponent(j.slug)}`}
+                href={careersPath(
+                  `/careers/apply/${encodeURIComponent(j.slug)}`,
+                  embed,
+                )}
                 className={styles.card}
               >
                 <h2 className={styles.cardTitle}>{j.title}</h2>
@@ -127,5 +134,21 @@ export default function CareersHubPage() {
         ) : null}
       </div>
     </div>
+  );
+}
+
+export default function CareersHubPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className={styles.page}>
+          <div className={styles.shell}>
+            <p className={styles.muted}>Loading open roles…</p>
+          </div>
+        </div>
+      }
+    >
+      <CareersHubInner />
+    </Suspense>
   );
 }

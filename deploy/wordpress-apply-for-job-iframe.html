@@ -1,0 +1,20 @@
+<!--
+  One-time paste for WordPress: https://interactglobals.com/apply-for-job/
+  Elementor → HTML widget / Custom HTML block.
+
+  BEFORE publish:
+  1. Replace CAREERS_SRC with your *public* HRM careers URL + ?embed=1
+     Staging example (LAN only): https://192.168.x.x:3000/careers?embed=1
+     Production needs a public HTTPS host (private 10.98 alone will NOT work for LinkedIn).
+  2. Do not change this page again when you add/pause jobs — control stays in HRM Recruitment.
+-->
+<div class="ig-hrm-careers-embed" style="width:100%;max-width:1100px;margin:0 auto;">
+  <iframe
+    title="Interact Global — Open roles"
+    src="CAREERS_SRC"
+    style="width:100%;min-height:85vh;height:1200px;border:0;border-radius:12px;display:block;background:#f3fbfd;"
+    loading="lazy"
+    referrerpolicy="strict-origin-when-cross-origin"
+    allow="fullscreen"
+  ></iframe>
+</div>

@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
+import { careersPath, isCareersEmbed } from "@/lib/careers-embed";
 import styles from "./apply.module.css";
 
 type PublicJob = {
@@ -29,8 +30,10 @@ type FormField = {
   is_system: boolean;
 };
 
-export default function PublicApplyPage() {
+function PublicApplyInner() {
   const params = useParams();
+  const searchParams = useSearchParams();
+  const embed = isCareersEmbed(searchParams);
   const slug = String(params?.slug || "").trim();
   const [job, setJob] = useState<PublicJob | null>(null);
   const [fields, setFields] = useState<FormField[]>([]);
@@ -208,10 +211,10 @@ export default function PublicApplyPage() {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page}${embed ? ` ${styles.embed}` : ""}`}>
       <div className={styles.hero} style={coverStyle}>
         <div className={styles.heroInner}>
-          <Link href="/careers" className={styles.backLink}>
+          <Link href={careersPath("/careers", embed)} className={styles.backLink}>
             <span className={styles.backArrow} aria-hidden>
               ←
             </span>
@@ -322,5 +325,21 @@ export default function PublicApplyPage() {
         ) : null}
       </div>
     </div>
+  );
+}
+
+export default function PublicApplyPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className={styles.page}>
+          <div className={styles.shell}>
+            <p className={styles.muted}>Loading role…</p>
+          </div>
+        </div>
+      }
+    >
+      <PublicApplyInner />
+    </Suspense>
   );
 }

@@ -17,6 +17,13 @@ const nextConfig: NextConfig = {
     ];
   },
   async headers() {
+    // Allow WordPress (interactglobals.com) to iframe public careers / apply.
+    // Override with CAREERS_FRAME_ANCESTORS (space-separated origins) if needed.
+    const frameAncestors = (
+      process.env.CAREERS_FRAME_ANCESTORS ||
+      "'self' https://interactglobals.com https://www.interactglobals.com"
+    ).trim();
+
     return [
       {
         // Model weights are static — cache hard so tab reopen loads from disk
@@ -26,6 +33,24 @@ const nextConfig: NextConfig = {
           {
             key: "Cache-Control",
             value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
+      {
+        source: "/careers",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: `frame-ancestors ${frameAncestors}`,
+          },
+        ],
+      },
+      {
+        source: "/careers/:path*",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: `frame-ancestors ${frameAncestors}`,
           },
         ],
       },

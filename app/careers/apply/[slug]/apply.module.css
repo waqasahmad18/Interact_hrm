@@ -19,6 +19,14 @@
   font-family: "Source Sans 3", "Segoe UI", sans-serif;
 }
 
+.embed {
+  min-height: 0;
+}
+
+.embed .hero {
+  padding: 22px 16px 28px;
+}
+
 .hero {
   position: relative;
   overflow: hidden;
