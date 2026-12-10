@@ -1047,8 +1047,40 @@ export default function RecruitmentPage() {
             <button
               type="button"
               className={`${styles.btn} ${styles.btnGhost}`}
-              onClick={() => void load()}
-              title="Reload applications (WordPress / Careers CVs are saved on submit)"
+              disabled={formBusy}
+              onClick={() => {
+                void (async () => {
+                  if (canManage && selectedJobId > 0) {
+                    setFormBusy(true);
+                    try {
+                      const res = await fetch("/api/recruitment", {
+                        method: "POST",
+                        headers: {
+                          "Content-Type": "application/json",
+                          ...viewerHeaders(),
+                        },
+                        body: JSON.stringify({
+                          action: "rematch_job",
+                          job_id: selectedJobId,
+                          viewerId: viewerId() || undefined,
+                        }),
+                      });
+                      const data = await res.json().catch(() => null);
+                      if (data?.success) {
+                        toastSuccess(
+                          `Scores refreshed for ${data.rematched || 0} CV(s)`,
+                        );
+                      }
+                    } catch {
+                      /* still reload */
+                    } finally {
+                      setFormBusy(false);
+                    }
+                  }
+                  await load();
+                })();
+              }}
+              title="Re-score CVs for this job (threshold only changes Best/Pending/Discarded — not the Match % formula)"
             >
               Refresh
             </button>
@@ -1637,9 +1669,12 @@ export default function RecruitmentPage() {
                                   : "Discarded"}
                             </span>
                             <div className={styles.muted}>
-                              score {a.match_score}
+                              Match{" "}
                               {a.resume_match_score != null
-                                ? ` · resume ${a.resume_match_score}%`
+                                ? `${a.resume_match_score}%`
+                                : `${a.match_score}%`}
+                              {primaryJob?.match_resume_threshold != null
+                                ? ` (need ≥${primaryJob.match_resume_threshold}%)`
                                 : ""}
                               {a.match_notes ? ` · ${a.match_notes}` : ""}
                             </div>

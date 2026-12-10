@@ -160,20 +160,131 @@ export function coveragePercent(needles: Set<string>, hay: Set<string>): number 
   return Math.round((100 * hit) / needles.size);
 }
 
-/** Important JD tokens: title always + denser requirement/skill words. */
+const TECH_WORD_RE =
+  /\b(react\.?js|next\.?js|typescript|javascript|nodejs|node\.?js|laravel|php|python|mysql|mongodb|redis|docker|git|github|tailwind|html|css|shopify|wordpress|vercel|supabase|rest|api|aws|azure|kubernetes|java|spring|angular|vue|django|flask|postgresql|sql|ci\/cd|linux|ubuntu)\b/i;
+
+/** Prose fluff in JDs — including these dilutes resume similarity (false low scores). */
+const JD_PROSE_STOP = new Set([
+  "hiring",
+  "hire",
+  "office",
+  "role",
+  "team",
+  "work",
+  "working",
+  "ability",
+  "strong",
+  "good",
+  "great",
+  "must",
+  "able",
+  "preferred",
+  "minimum",
+  "experience",
+  "years",
+  "year",
+  "looking",
+  "join",
+  "across",
+  "our",
+  "their",
+  "using",
+  "used",
+  "build",
+  "building",
+  "maintain",
+  "maintaining",
+  "improve",
+  "improving",
+  "help",
+  "helping",
+  "day",
+  "daily",
+  "position",
+  "candidate",
+  "candidates",
+  "please",
+  "required",
+  "requirements",
+  "responsibilities",
+  "key",
+  "including",
+  "include",
+  "well",
+  "etc",
+  "lahore",
+  "wapda",
+  "town",
+  "phase",
+  "onsite",
+  "site",
+  "global",
+  "interact",
+  "company",
+  "applications",
+  "application",
+  "features",
+  "feature",
+  "production",
+  "operations",
+  "collaborate",
+  "collaboration",
+  "stakeholders",
+  "clarify",
+  "assigned",
+  "ownership",
+  "pull",
+  "requests",
+  "ready",
+  "bachelor",
+  "equivalent",
+  "practical",
+  "professional",
+  "solid",
+  "comfortable",
+  "basics",
+  "basic",
+  "modern",
+  "clean",
+  "testable",
+  "reliable",
+  "quality",
+  "page",
+  "time",
+  "end",
+]);
+
+/**
+ * Tokens that matter for CV↔JD fit: job title + skill-like words from
+ * requirements (preferred) and description (filtered — not full prose).
+ */
 export function importantJobTokens(input: {
   jobTitle: string;
   jobDescription?: string | null;
   jobRequirements?: string | null;
 }): Set<string> {
   const title = tokenize(input.jobTitle);
-  const body = tokenize(
-    `${input.jobRequirements || ""}\n${input.jobDescription || ""}`,
-  );
   const out = new Set<string>(title);
-  for (const t of body) {
-    if (t.length >= 3) out.add(t);
-  }
+
+  const addSkillish = (text: string, loose: boolean) => {
+    for (const t of tokenize(text)) {
+      if (JD_PROSE_STOP.has(t)) continue;
+      if (TECH_WORD_RE.test(t)) {
+        out.add(t);
+        continue;
+      }
+      // Keep tech-ish / concrete tokens; drop short prose
+      if (t.length >= 4 && !/^(with|from|that|this|have|been)$/.test(t)) {
+        out.add(t);
+        continue;
+      }
+      if (loose && t.length >= 3 && title.has(t)) out.add(t);
+    }
+  };
+
+  // Requirements drive the match; description only adds skill-like tokens
+  addSkillish(String(input.jobRequirements || ""), true);
+  addSkillish(String(input.jobDescription || ""), false);
   return out;
 }
 
@@ -229,9 +340,6 @@ const SKILLS_KIND = new Set([
   "technologies",
   "tech stack",
 ]);
-
-const TECH_WORD_RE =
-  /\b(react\.?js|next\.?js|typescript|javascript|nodejs|node\.?js|laravel|php|python|mysql|mongodb|redis|docker|git|github|tailwind|html|css|shopify|wordpress|vercel|supabase|rest|api|aws|azure|kubernetes|java|spring|angular|vue|django|flask|postgresql|sql|ci\/cd|linux|ubuntu)\b/i;
 
 /**
  * Styled PDF fonts often extract as spaced caps: "T E C H N I C A L S K I L LS".
@@ -558,19 +666,22 @@ export function scoreResumeAgainstJob(input: {
   const jobImportant = importantJobTokens(input);
   const resumeTitleTokens = tokenize(titleSnippet);
   const resumeBodyTokens = tokenize(source);
-  const resumeAll = new Set<string>([...resumeTitleTokens, ...resumeBodyTokens]);
+  const resumeAll = new Set<string>([
+    ...resumeTitleTokens,
+    ...resumeBodyTokens,
+  ]);
 
-  // Title: coverage of job-title words in CV title/body (accurate phrase read).
+  // Title fit: job-title words covered by CV title (fallback: whole CV).
   const title_score = coveragePercent(
     jobTitleTokens,
     resumeTitleTokens.size ? resumeTitleTokens : resumeAll,
   );
-  // Body: % of important JD/requirement tokens actually present in the CV.
+  // Skills/requirements fit — coverage-first (stable); light Jaccard for uniqueness.
   const bodyCoverage = coveragePercent(jobImportant, resumeAll);
   const bodyJaccard = jaccardPercent(jobImportant, resumeAll);
-  const body_score = Math.round(bodyCoverage * 0.7 + bodyJaccard * 0.3);
+  const body_score = Math.round(bodyCoverage * 0.85 + bodyJaccard * 0.15);
 
-  // Exact/near job-title phrase in CV gets a small accuracy boost.
+  // Exact job-title phrase in CV → clear boost (professional title match).
   const titlePhrase = String(input.jobTitle || "")
     .toLowerCase()
     .replace(/[^a-z0-9+#.\s-]/g, " ")
@@ -579,14 +690,20 @@ export function scoreResumeAgainstJob(input: {
   const sourceLower = source.toLowerCase();
   let phraseBoost = 0;
   if (titlePhrase.length >= 4 && sourceLower.includes(titlePhrase)) {
-    phraseBoost = 12;
+    phraseBoost = 15;
   } else if (title_score >= 80) {
-    phraseBoost = 6;
+    phraseBoost = 8;
+  } else if (title_score >= 50) {
+    phraseBoost = 4;
   }
 
+  // Single professional similarity % (threshold must NOT change this number).
   const resume_score = Math.min(
     100,
-    Math.round(title_score * 0.4 + body_score * 0.6 + phraseBoost),
+    Math.max(
+      0,
+      Math.round(title_score * 0.35 + body_score * 0.55 + phraseBoost),
+    ),
   );
 
   return {

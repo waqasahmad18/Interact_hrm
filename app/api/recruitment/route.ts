@@ -17,6 +17,7 @@ import {
   listJobFormFields,
   listJobOpenings,
   reclassifyNearThresholdPending,
+  rematchApplicationsForJob,
   reparseApplicationCv,
   syncAllOpenJobGoogleApplications,
   syncGoogleFormApplications,
@@ -323,6 +324,9 @@ export async function POST(req: NextRequest) {
           { status: 404 },
         );
       }
+      // Re-score CVs with updated JD / threshold (score % is threshold-independent;
+      // status best/pending/discarded uses the new threshold).
+      const rematched = await rematchApplicationsForJob(jobId);
       const job = await getJobById(jobId);
       const jobFields = await listJobFormFields(jobId);
       const origin = req.nextUrl.origin;
@@ -335,6 +339,7 @@ export async function POST(req: NextRequest) {
         fields: jobFields,
         careers_apply_url,
         google_form_url: job?.google_form_url || null,
+        rematched,
       });
     }
 
@@ -348,6 +353,25 @@ export async function POST(req: NextRequest) {
         skipped: sync.skipped,
         errors: sync.errors,
       });
+    }
+
+    if (action === "rematch_job") {
+      const rid = Number(body.job_id || 0);
+      if (!rid) {
+        return NextResponse.json(
+          { success: false, error: "job_id required" },
+          { status: 400 },
+        );
+      }
+      const job = await getJobById(rid);
+      if (!job) {
+        return NextResponse.json(
+          { success: false, error: "Job not found" },
+          { status: 404 },
+        );
+      }
+      const rematched = await rematchApplicationsForJob(rid);
+      return NextResponse.json({ success: true, rematched, job_id: rid });
     }
 
     const jobId = Number(body.job_id || 0);

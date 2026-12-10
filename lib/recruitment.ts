@@ -206,20 +206,20 @@ export function scoreApplicationMatch(input: {
   );
   const resumeOk = resume.resume_score >= threshold;
 
-  let score = 0;
   const notes: string[] = [];
   if (resume.title_snippet) {
     notes.push(`CV title: ${resume.title_snippet}`);
   }
+  // One professional score = resume similarity %. Threshold only decides status,
+  // never changes the percentage (fixes “threshold 80→77%, threshold 70→42” confusion).
+  const score = resume.resume_score;
   notes.push(`Resume match ${resume.resume_score}% (need ≥${threshold}%)`);
   if (locationHit) {
-    score += 35;
     notes.push(locationNote);
   } else {
     notes.push(locationNote);
   }
   if (expOk) {
-    score += 15;
     notes.push(`Experience OK (≥ ${input.minExperienceYears} yrs)`);
   } else if (input.experienceYears != null) {
     notes.push(
@@ -228,7 +228,6 @@ export function scoreApplicationMatch(input: {
   } else {
     notes.push("Experience not provided");
   }
-  score += Math.round(resume.resume_score * 0.5);
 
   // Best = at/above threshold + location.
   // Near threshold (within 30pts, floor 40) → pending_review for HR (not auto-discard).
@@ -1193,6 +1192,19 @@ export async function getApplicationById(
     [id],
   )) as any;
   return Array.isArray(rows) && rows[0] ? (rows[0] as JobApplication) : null;
+}
+
+/** Re-score every application for a job (e.g. after JD / threshold edit). */
+export async function rematchApplicationsForJob(
+  jobId: number,
+): Promise<number> {
+  const apps = await listApplications({ jobId, limit: 500 });
+  let n = 0;
+  for (const app of apps) {
+    const next = await reparseApplicationCv(app.id);
+    if (next) n += 1;
+  }
+  return n;
 }
 
 /** Re-read local/Drive PDF and refresh About/Skills/match + Applied date. */
