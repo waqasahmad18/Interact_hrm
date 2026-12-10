@@ -18,15 +18,19 @@ import {
   listJobOpenings,
   reclassifyNearThresholdPending,
   reparseApplicationCv,
+  syncAllOpenJobGoogleApplications,
   syncGoogleFormApplications,
   uniqueJobSlug,
   updateApplicationMatchStatus,
   updateJobOpening,
   viewerRecruitmentAccess,
 } from "@/lib/recruitment";
+import { registerRecruitmentSyncCron } from "@/lib/register-recruitment-sync-cron";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+registerRecruitmentSyncCron();
 
 function viewerIdFrom(req: NextRequest, body?: Record<string, unknown>): string {
   return String(
@@ -334,6 +338,18 @@ export async function POST(req: NextRequest) {
         fields: jobFields,
         careers_apply_url,
         google_form_url: job?.google_form_url || null,
+      });
+    }
+
+    if (action === "sync_all_open_jobs") {
+      const sync = await syncAllOpenJobGoogleApplications();
+      return NextResponse.json({
+        success: true,
+        jobs: sync.jobs,
+        imported: sync.imported,
+        updated: sync.updated,
+        skipped: sync.skipped,
+        errors: sync.errors,
       });
     }
 

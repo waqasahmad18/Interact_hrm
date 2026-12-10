@@ -1114,6 +1114,35 @@ export async function syncGoogleFormApplications(
   }
 }
 
+/** Sync Google Form CVs for every open (Hiring) job that has a linked form. */
+export async function syncAllOpenJobGoogleApplications(): Promise<{
+  jobs: number;
+  imported: number;
+  updated: number;
+  skipped: number;
+  errors: string[];
+}> {
+  const openJobs = await listJobOpenings({ status: "open" });
+  let imported = 0;
+  let updated = 0;
+  let skipped = 0;
+  let jobs = 0;
+  const errors: string[] = [];
+  for (const job of openJobs) {
+    if (!job.google_form_id) continue;
+    jobs += 1;
+    const sync = await syncGoogleFormApplications(job);
+    if (sync.error) {
+      errors.push(`${job.title || job.id}: ${sync.error}`);
+      continue;
+    }
+    imported += sync.imported;
+    updated += sync.updated;
+    skipped += sync.skipped;
+  }
+  return { jobs, imported, updated, skipped, errors };
+}
+
 /** Move near-threshold auto-discards into pending_review for HR. */
 export async function reclassifyNearThresholdPending(): Promise<number> {
   const [rows] = (await query(

@@ -408,6 +408,47 @@ export default function RecruitmentPage() {
     }
   }, [tab, primaryJob?.id, builder.job_id, loadJobBuilder]);
 
+  /** Every 30 min: pull Google Form CVs (server also runs this) + refresh list. */
+  useEffect(() => {
+    if (!canManage) return;
+    const AUTO_MS = 30 * 60 * 1000;
+    let cancelled = false;
+
+    const autoFetch = async () => {
+      try {
+        const res = await fetch("/api/recruitment", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...viewerHeaders(),
+          },
+          body: JSON.stringify({
+            action: "sync_all_open_jobs",
+            viewerId: viewerId() || undefined,
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (cancelled) return;
+        if (data?.success && (data.imported > 0 || data.updated > 0)) {
+          toastSuccess(
+            `Auto-fetch: ${data.imported || 0} new CV(s), ${data.updated || 0} updated`,
+          );
+        }
+      } catch {
+        /* silent — next interval retries */
+      }
+      if (!cancelled) await load();
+    };
+
+    const id = window.setInterval(() => {
+      void autoFetch();
+    }, AUTO_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [canManage, load]);
+
   const filtered = useMemo(() => {
     if (tab === "best_match") {
       return applications.filter((a) => a.match_status === "best_match");
@@ -1047,7 +1088,34 @@ export default function RecruitmentPage() {
             <button
               type="button"
               className={`${styles.btn} ${styles.btnGhost}`}
-              onClick={() => void load()}
+              onClick={() => {
+                void (async () => {
+                  if (canManage) {
+                    try {
+                      const res = await fetch("/api/recruitment", {
+                        method: "POST",
+                        headers: {
+                          "Content-Type": "application/json",
+                          ...viewerHeaders(),
+                        },
+                        body: JSON.stringify({
+                          action: "sync_all_open_jobs",
+                          viewerId: viewerId() || undefined,
+                        }),
+                      });
+                      const data = await res.json().catch(() => null);
+                      if (data?.success && (data.imported > 0 || data.updated > 0)) {
+                        toastSuccess(
+                          `Fetched: ${data.imported || 0} new, ${data.updated || 0} updated`,
+                        );
+                      }
+                    } catch {
+                      /* still reload list */
+                    }
+                  }
+                  await load();
+                })();
+              }}
             >
               Refresh
             </button>
@@ -1078,6 +1146,17 @@ export default function RecruitmentPage() {
                     {builder.job_id ? "Edit job post" : "Create job post"}
                   </h2>
                   <div className={styles.applyBox}>
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnGhost}`}
+                      onClick={() => {
+                        creatingNewRef.current = false;
+                        setTab("all");
+                      }}
+                      title="Back to Recruitment main page"
+                    >
+                      ← Back
+                    </button>
                     {!builder.job_id ? (
                       <button
                         type="button"
