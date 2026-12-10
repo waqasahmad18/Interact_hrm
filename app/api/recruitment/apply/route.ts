@@ -5,6 +5,7 @@ import { v4 as uuidv4 } from "uuid";
 import {
   createApplication,
   ensureJobFormFields,
+  ensureNetworkAdminJob,
   getJobBySlug,
   listJobOpenings,
   scoreApplicationMatch,
@@ -21,6 +22,8 @@ export async function GET(req: NextRequest) {
   try {
     const list = String(req.nextUrl.searchParams.get("list") || "").trim();
     if (list === "open" || list === "1") {
+      // Reclaim seed Network Admin listing if it was overwritten via Save-as-edit.
+      await ensureNetworkAdminJob();
       const jobs = await listJobOpenings({ status: "open" });
       return NextResponse.json({
         success: true,
