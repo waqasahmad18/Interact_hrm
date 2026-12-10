@@ -4,10 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import OptionalAdminShell from "@/app/components/OptionalAdminShell";
 import { isAdminBrowserSession } from "@/lib/access-control/employee-shell";
 import { toastError, toastSuccess } from "@/lib/app-toast";
-import {
-  publicCareersShareUrl,
-  publicJobApplyShareUrl,
-} from "@/lib/careers-embed";
+import { publicCareersShareUrl } from "@/lib/careers-embed";
 import { formatDateTimeInServerTz } from "@/lib/timezone";
 import styles from "./recruitment.module.css";
 
@@ -290,14 +287,8 @@ export default function RecruitmentPage() {
   const hiringOpen = String(primaryJob?.status || "").toLowerCase() === "open";
 
   const googleApplyUrl = primaryJob?.google_form_url || "";
-  // LinkedIn / WP share — Interact Global public apply page (not internal HRM IP).
+  // LinkedIn / WP share — one Careers open-positions page only.
   const careersHubUrl = publicCareersShareUrl();
-  const careersUrl = primaryJob
-    ? publicJobApplyShareUrl(primaryJob.slug)
-    : "";
-  const careersPreviewPath = primaryJob
-    ? `/careers/apply/${encodeURIComponent(primaryJob.slug)}`
-    : "/careers";
 
   const load = useCallback(async () => {
     setError("");
@@ -736,21 +727,17 @@ export default function RecruitmentPage() {
         toastError(data.error || "Save failed");
         return;
       }
-      const link = data.job?.slug
-        ? publicJobApplyShareUrl(String(data.job.slug))
-        : publicCareersShareUrl();
+      const link = publicCareersShareUrl();
       if (asNew || !builder.job_id) {
-        toastSuccess("Job created — website apply link ready");
+        toastSuccess("Job created — open positions link ready");
       } else {
-        toastSuccess("Saved — website apply link ready");
+        toastSuccess("Saved — open positions link ready");
       }
-      if (link) {
-        try {
-          await navigator.clipboard.writeText(link);
-          toastSuccess("Apply-for-job link copied");
-        } catch {
-          /* ignore — link still shown on job card */
-        }
+      try {
+        await navigator.clipboard.writeText(link);
+        toastSuccess("Open positions link copied");
+      } catch {
+        /* ignore — link still shown on job card */
       }
       await load();
       if (data.job?.id) {
@@ -921,47 +908,8 @@ export default function RecruitmentPage() {
               </div>
 
               <p className={styles.muted} style={{ marginTop: 10 }}>
-                <b>1) Direct job form (LinkedIn)</b> — website pe isi job ka form;
-                candidate seedha apply page pe land karega. HR ye share kare.
-              </p>
-              <div className={styles.applyBox}>
-                <input
-                  className={styles.applyInput}
-                  readOnly
-                  value={
-                    careersUrl ||
-                    "(Select a job post to get this form link)"
-                  }
-                  onFocus={(e) => e.currentTarget.select()}
-                />
-                <button
-                  type="button"
-                  className={`${styles.btn} ${styles.btnPrimary}`}
-                  disabled={!careersUrl}
-                  onClick={() =>
-                    void copyText(
-                      careersUrl,
-                      "Direct job form link copied",
-                    )
-                  }
-                >
-                  Copy direct form link
-                </button>
-                {careersUrl ? (
-                  <a
-                    className={`${styles.btn} ${styles.btnGhost}`}
-                    href={careersUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Open form
-                  </a>
-                ) : null}
-              </div>
-
-              <p className={styles.muted} style={{ marginTop: 12 }}>
-                <b>2) Open positions</b> — saari open jobs list (website). HR chahe
-                to ye bhi share kar sakta hai.
+                <b>Share / LinkedIn</b> — website Careers open positions page.
+                Candidate list se job choose karke apply karega.
               </p>
               <div className={styles.applyBox}>
                 <input
@@ -990,16 +938,6 @@ export default function RecruitmentPage() {
                 >
                   Open positions
                 </a>
-                {primaryJob ? (
-                  <a
-                    className={`${styles.btn} ${styles.btnGhost}`}
-                    href={careersPreviewPath}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Preview on HRM
-                  </a>
-                ) : null}
               </div>
 
               {canManage ? (
