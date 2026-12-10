@@ -1239,15 +1239,67 @@ export async function reparseApplicationCv(
   return getApplicationById(appId);
 }
 
+/**
+ * After seed job was overwritten then recreated, CVs stayed on the old row
+ * (now Full Stack). Move them back onto Network Admin when Network has none.
+ */
+async function reassignOrphanedNetworkApplications(
+  networkJobId: number,
+): Promise<number> {
+  const [netRows] = (await query(
+    `SELECT COUNT(*) AS c FROM job_applications WHERE job_id = ?`,
+    [networkJobId],
+  )) as any;
+  const netCount = Number(netRows?.[0]?.c || 0);
+  if (netCount > 0) return 0;
+
+  // Prefer the known overwritten slug; else any older open job that still holds CVs.
+  const candidates: JobOpening[] = [];
+  const fsd = await getJobBySlug("full-stack-developer");
+  if (fsd && fsd.id !== networkJobId) candidates.push(fsd);
+  const all = await listJobOpenings();
+  for (const j of all) {
+    if (j.id === networkJobId) continue;
+    if (j.id < networkJobId) candidates.push(j);
+  }
+
+  const seen = new Set<number>();
+  for (const j of candidates) {
+    if (seen.has(j.id)) continue;
+    seen.add(j.id);
+    const [rows] = (await query(
+      `SELECT COUNT(*) AS c FROM job_applications WHERE job_id = ?`,
+      [j.id],
+    )) as any;
+    const c = Number(rows?.[0]?.c || 0);
+    if (c <= 0) continue;
+    // Only reclaim when this older row is clearly the overwritten seed
+    // (Full Stack / non-network title) — never steal a real second role's CVs
+    // if Network already had a chance to collect (netCount===0 above).
+    const title = String(j.title || "").toLowerCase();
+    const isNetworkish =
+      title.includes("network") || title.includes("administrator");
+    if (isNetworkish) continue;
+    const [result] = (await pool.execute(
+      `UPDATE job_applications SET job_id = ? WHERE job_id = ?`,
+      [networkJobId, j.id],
+    )) as any;
+    return Number(result?.affectedRows || 0);
+  }
+  return 0;
+}
+
 /** Seed Interact Global — IT Network Administrator (idempotent by slug). */
 export async function ensureNetworkAdminJob(): Promise<JobOpening | null> {
   const slug = "it-network-administrator";
   const seedTitle = "IT Network Administrator";
+  let appsFromJobId: number | null = null;
   const existing = await getJobBySlug(slug);
   if (existing) {
     // If someone edited this seed row into another role (Save instead of New),
     // move their post to a fresh slug and recreate the Network Admin listing.
     if (String(existing.title || "").trim() !== seedTitle) {
+      appsFromJobId = existing.id;
       const movedSlug = await uniqueJobSlug(String(existing.title || "job"));
       await pool.execute(`UPDATE job_openings SET slug = ? WHERE id = ?`, [
         movedSlug,
@@ -1255,6 +1307,7 @@ export async function ensureNetworkAdminJob(): Promise<JobOpening | null> {
       ]);
     } else {
       await ensureJobFormFields(existing.id);
+      await reassignOrphanedNetworkApplications(existing.id);
       return existing;
     }
   }
@@ -1298,6 +1351,16 @@ Key responsibilities:
     match_resume_threshold: 80,
   });
   const created = await getJobBySlug(slug);
-  if (created) await ensureJobFormFields(created.id);
+  if (created) {
+    await ensureJobFormFields(created.id);
+    if (appsFromJobId) {
+      await pool.execute(
+        `UPDATE job_applications SET job_id = ? WHERE job_id = ?`,
+        [created.id, appsFromJobId],
+      );
+    } else {
+      await reassignOrphanedNetworkApplications(created.id);
+    }
+  }
   return created;
 }
