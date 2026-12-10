@@ -1685,12 +1685,18 @@ export default function RecruitmentPage() {
                                   : "Discarded"}
                             </span>
                             <div className={styles.muted}>
-                              Match{" "}
-                              {a.resume_match_score != null
-                                ? `${a.resume_match_score}%`
-                                : `${a.match_score}%`}
+                              <b>
+                                Score{" "}
+                                {a.resume_match_score != null
+                                  ? a.resume_match_score
+                                  : a.match_score}
+                                %
+                              </b>
                               {primaryJob?.match_resume_threshold != null
-                                ? ` (need ≥${primaryJob.match_resume_threshold}%)`
+                                ? ` · Best needs ≥${primaryJob.match_resume_threshold}%`
+                                : ""}
+                              {a.resume_title_snippet
+                                ? ` · CV title: ${a.resume_title_snippet}`
                                 : ""}
                               {a.match_notes ? ` · ${a.match_notes}` : ""}
                             </div>

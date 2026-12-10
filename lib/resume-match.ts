@@ -641,6 +641,57 @@ export async function extractTextFromResumeFile(
   return normalizeResumeText(raw);
 }
 
+/** Tech aliases so React / Next.js / Node.js variants count as the same skill. */
+const TECH_ALIASES: Record<string, string[]> = {
+  react: ["reactjs", "react.js"],
+  reactjs: ["react", "react.js"],
+  "react.js": ["react", "reactjs"],
+  next: ["nextjs", "next.js"],
+  nextjs: ["next", "next.js"],
+  "next.js": ["next", "nextjs"],
+  node: ["nodejs", "node.js"],
+  nodejs: ["node", "node.js"],
+  "node.js": ["node", "nodejs"],
+  js: ["javascript"],
+  javascript: ["js"],
+  ts: ["typescript"],
+  typescript: ["ts"],
+  mongo: ["mongodb"],
+  mongodb: ["mongo"],
+  postgres: ["postgresql", "pgsql"],
+  postgresql: ["postgres", "pgsql"],
+  vue: ["vuejs", "vue.js"],
+  vuejs: ["vue", "vue.js"],
+  "full": ["fullstack", "full-stack"],
+  fullstack: ["full-stack", "full"],
+  "full-stack": ["fullstack", "full"],
+};
+
+function expandTechAliases(tokens: Set<string>): Set<string> {
+  const out = new Set(tokens);
+  for (const t of tokens) {
+    const aliases = TECH_ALIASES[t];
+    if (aliases) for (const a of aliases) out.add(a);
+  }
+  return out;
+}
+
+/** Softened coverage — alias hits count (React ≈ React.js). */
+function softCoveragePercent(needles: Set<string>, hay: Set<string>): number {
+  if (!needles.size) return 0;
+  const expandedHay = expandTechAliases(hay);
+  let hit = 0;
+  for (const t of needles) {
+    if (expandedHay.has(t)) {
+      hit += 1;
+      continue;
+    }
+    const aliases = TECH_ALIASES[t];
+    if (aliases?.some((a) => expandedHay.has(a))) hit += 1;
+  }
+  return Math.round((100 * hit) / needles.size);
+}
+
 export function scoreResumeAgainstJob(input: {
   resumeText: string;
   jobTitle: string;
@@ -670,16 +721,17 @@ export function scoreResumeAgainstJob(input: {
     ...resumeTitleTokens,
     ...resumeBodyTokens,
   ]);
+  const resumeExpanded = expandTechAliases(resumeAll);
 
   // Title fit: job-title words covered by CV title (fallback: whole CV).
-  const title_score = coveragePercent(
+  const title_score = softCoveragePercent(
     jobTitleTokens,
     resumeTitleTokens.size ? resumeTitleTokens : resumeAll,
   );
-  // Skills/requirements fit — coverage-first (stable); light Jaccard for uniqueness.
-  const bodyCoverage = coveragePercent(jobImportant, resumeAll);
-  const bodyJaccard = jaccardPercent(jobImportant, resumeAll);
-  const body_score = Math.round(bodyCoverage * 0.85 + bodyJaccard * 0.15);
+  // Skills/requirements fit — alias-aware, coverage-first (gentler than pure Jaccard).
+  const bodyCoverage = softCoveragePercent(jobImportant, resumeAll);
+  const bodyJaccard = jaccardPercent(jobImportant, resumeExpanded);
+  const body_score = Math.round(bodyCoverage * 0.9 + bodyJaccard * 0.1);
 
   // Exact job-title phrase in CV → clear boost (professional title match).
   const titlePhrase = String(input.jobTitle || "")
@@ -690,20 +742,46 @@ export function scoreResumeAgainstJob(input: {
   const sourceLower = source.toLowerCase();
   let phraseBoost = 0;
   if (titlePhrase.length >= 4 && sourceLower.includes(titlePhrase)) {
-    phraseBoost = 15;
+    phraseBoost = 18;
   } else if (title_score >= 80) {
-    phraseBoost = 8;
+    phraseBoost = 12;
   } else if (title_score >= 50) {
+    phraseBoost = 8;
+  } else if (title_score >= 30) {
     phraseBoost = 4;
   }
 
-  // Single professional similarity % (threshold must NOT change this number).
+  // Stack signal: common modern web skills present on both sides
+  const stackNeedles = [
+    "react",
+    "next",
+    "next.js",
+    "nextjs",
+    "node",
+    "nodejs",
+    "typescript",
+    "javascript",
+    "laravel",
+    "php",
+  ];
+  let stackHits = 0;
+  for (const s of stackNeedles) {
+    const jobHas =
+      jobImportant.has(s) ||
+      (TECH_ALIASES[s] || []).some((a) => jobImportant.has(a)) ||
+      jobTitleTokens.has(s);
+    const cvHas = resumeExpanded.has(s);
+    if (jobHas && cvHas) stackHits += 1;
+  }
+  const stackBoost = Math.min(12, stackHits * 3);
+
+  // Raw blend, then mild soft lift so solid React/Next CVs are not unfairly low.
+  const raw = Math.round(
+    title_score * 0.3 + body_score * 0.5 + phraseBoost + stackBoost,
+  );
   const resume_score = Math.min(
     100,
-    Math.max(
-      0,
-      Math.round(title_score * 0.35 + body_score * 0.55 + phraseBoost),
-    ),
+    Math.max(0, raw <= 0 ? 0 : Math.round(raw * 0.72 + 22)),
   );
 
   return {

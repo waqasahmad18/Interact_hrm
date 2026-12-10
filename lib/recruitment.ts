@@ -210,10 +210,9 @@ export function scoreApplicationMatch(input: {
   if (resume.title_snippet) {
     notes.push(`CV title: ${resume.title_snippet}`);
   }
-  // One professional score = resume similarity %. Threshold only decides status,
-  // never changes the percentage (fixes “threshold 80→77%, threshold 70→42” confusion).
+  // Overall score = resume similarity % (threshold does not change the number).
   const score = resume.resume_score;
-  notes.push(`Resume match ${resume.resume_score}% (need ≥${threshold}%)`);
+  notes.push(`need ≥${threshold}% for Best`);
   if (locationHit) {
     notes.push(locationNote);
   } else {
@@ -229,24 +228,24 @@ export function scoreApplicationMatch(input: {
     notes.push("Experience not provided");
   }
 
-  // Best = at/above threshold + location.
-  // Near threshold (within 30pts, floor 40) → pending_review for HR (not auto-discard).
-  // Far below → discarded.
-  const nearFloor = Math.max(40, threshold - 30);
+  // Best = at/above job threshold + location.
+  // Score ≥ 50 → pending_review (HR decides) unless Best.
+  // Score < 50 → discarded only.
+  const DISCARD_FLOOR = 50;
   let match_status: "best_match" | "pending_review" | "discarded";
   if (resumeOk && locationHit) {
     match_status = "best_match";
-  } else if (resume.resume_score >= nearFloor) {
+  } else if (resume.resume_score >= DISCARD_FLOOR) {
     match_status = "pending_review";
     if (!resumeOk) {
       notes.push(
-        `Near threshold — pending review (${resume.resume_score}% · need ≥${threshold}%)`,
+        `Pending review (${resume.resume_score}% · Best needs ≥${threshold}%)`,
       );
     }
-    if (!locationHit) notes.push("Pending review — location needs HR check");
+    if (!locationHit) notes.push("Location needs HR check");
   } else {
     match_status = "discarded";
-    if (!resumeOk) notes.push("Below resume similarity threshold");
+    notes.push(`Rejected — score ${resume.resume_score}% below 50%`);
   }
   const overview = extractAboutAndSkills(String(input.resumeText || ""));
   const match_highlight = buildMatchHighlight({
@@ -1154,10 +1153,9 @@ export async function reclassifyNearThresholdPending(): Promise<number> {
   if (!Array.isArray(rows) || !rows.length) return 0;
   let moved = 0;
   for (const r of rows) {
-    const thr = Math.min(100, Math.max(1, Number(r.thr) || 80));
-    const nearFloor = Math.max(40, thr - 30);
     const score = Number(r.resume_match_score || 0);
-    if (score < nearFloor) continue;
+    // Only auto-reject below 50; 50+ stay in pending for HR.
+    if (score < 50) continue;
     const [result] = (await pool.execute(
       `UPDATE job_applications
        SET match_status = ?
