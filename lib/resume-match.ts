@@ -87,9 +87,44 @@ function looksLikePersonName(line: string): boolean {
   return nameLike;
 }
 
+/** Section labels / skill category lines — not a job title. */
+function looksLikeSectionHeader(line: string): boolean {
+  const t = String(line || "").trim();
+  if (!t) return true;
+  // Spaced PDF headers: "C O N T A C T", "T E C H N I C A L"
+  if (/^[A-Z](?:\s+[A-Z]){2,}\s*$/.test(t)) return true;
+  if (
+    /^(contact|technical|skills?|languages?|education|experience|projects?|certifications?|awards?|summary|profile|objective|overview|about(\s+me)?)\b/i.test(
+      t,
+    )
+  ) {
+    return true;
+  }
+  if (
+    /^(frontend|backend|databases?|e-?commerce|cms|tools?(?:\s*&\s*devops)?|devops|mobile|cloud|frameworks?|libraries)\s*:/i.test(
+      t,
+    )
+  ) {
+    return true;
+  }
+  if (/^tools?\s*&?\s*devops\b/i.test(t)) return true;
+  return false;
+}
+
+/** Common form/CV typos so “Deeveloper” still matches Developer. */
+function normalizeRoleTypos(text: string): string {
+  return String(text || "")
+    .replace(/\bdeeveloper\b/gi, "developer")
+    .replace(/\bdevelopper\b/gi, "developer")
+    .replace(/\badminstrator\b/gi, "administrator")
+    .replace(/\benginering\b/gi, "engineering")
+    .replace(/\bfullstack\b/gi, "full stack")
+    .replace(/\bfull-stack\b/gi, "full stack");
+}
+
 /**
- * Prefer a role/title line near the top of the CV — skip the person name.
- * Fixes “Ali Khan” being treated as CV title → title_score 0 for Network Admins.
+ * Prefer a role/title line near the top of the CV — skip the person name
+ * and section headers (CONTACT / Tools & DevOps / Frontend:…).
  */
 export function extractResumeTitle(text: string): string {
   const lines = String(text || "")
@@ -97,18 +132,25 @@ export function extractResumeTitle(text: string): string {
     .map((l) => l.trim())
     .filter(Boolean);
   const candidates: string[] = [];
-  for (const line of lines.slice(0, 15)) {
+  for (const line of lines.slice(0, 25)) {
     if (line.length < 4 || line.length > 120) continue;
-    if (/@|http|www\.|phone|email|address|resume|curriculum|linkedin/i.test(line))
+    if (/@|http|www\.|phone|email|address|resume|curriculum|linkedin|github/i.test(line))
       continue;
     if (/^\+?\d[\d\s()-]{7,}$/.test(line)) continue;
     if (looksLikePersonName(line)) continue;
-    if (ROLE_TITLE_RE.test(line) || /network|full[\s-]?stack|software|devops|security|system/i.test(line)) {
+    if (looksLikeSectionHeader(line)) continue;
+    if (
+      ROLE_TITLE_RE.test(line) ||
+      /network|full[\s-]?stack|software|devops|security|system/i.test(line)
+    ) {
       return line.slice(0, 160);
     }
     candidates.push(line);
   }
-  return candidates[0]?.slice(0, 160) || lines.find((l) => !looksLikePersonName(l))?.slice(0, 160) || "";
+  return (
+    candidates.find((l) => !looksLikeSectionHeader(l))?.slice(0, 160) ||
+    ""
+  );
 }
 
 const CURRENT_ADDR_RE =
@@ -888,26 +930,42 @@ export function scoreResumeAgainstJob(input: {
   title_score: number;
   body_score: number;
 } {
-  const resumeText = normalizeResumeText(String(input.resumeText || ""));
-  const fallbackBlob = [input.candidateTitle || "", input.coverNote || ""]
-    .join("\n")
-    .trim();
+  // Default blend (pre soft-lift): title 35% + body 55% + phrase boost.
+  // Soft lift (raw*0.72+22) invented mid scores from empty CV text — removed.
+  const resumeText = normalizeRoleTypos(
+    normalizeResumeText(String(input.resumeText || "")),
+  );
+  const formTitle = normalizeRoleTypos(
+    String(input.candidateTitle || "").trim(),
+  );
+  const coverNote = normalizeRoleTypos(String(input.coverNote || "").trim());
+  const fallbackBlob = [formTitle, coverNote].join("\n").trim();
   const source = resumeText || fallbackBlob;
+  const extracted = extractResumeTitle(source);
   const titleSnippet =
-    extractResumeTitle(source) || String(input.candidateTitle || "").trim();
+    (extracted && !looksLikeSectionHeader(extracted) ? extracted : "") ||
+    formTitle ||
+    extracted ||
+    "";
 
-  const jobTitleTokens = tokenize(input.jobTitle);
-  const jobImportant = importantJobTokens(input);
-  // Title hay = CV role line + form title + first header lines (never name-only).
+  const jobTitleNorm = normalizeRoleTypos(String(input.jobTitle || ""));
+  const jobTitleTokens = tokenize(jobTitleNorm);
+  const jobImportant = importantJobTokens({
+    ...input,
+    jobTitle: jobTitleNorm,
+    jobDescription: normalizeRoleTypos(String(input.jobDescription || "")),
+    jobRequirements: normalizeRoleTypos(String(input.jobRequirements || "")),
+  });
+  // Title hay = CV role line + form title (never name / section header only).
   const headerLines = source
     .split(/\n/)
     .map((l) => l.trim())
     .filter(Boolean)
-    .slice(0, 8)
-    .filter((l) => !looksLikePersonName(l))
+    .slice(0, 12)
+    .filter((l) => !looksLikePersonName(l) && !looksLikeSectionHeader(l))
     .join(" ");
   const resumeTitleTokens = tokenize(
-    [titleSnippet, String(input.candidateTitle || ""), headerLines].join("\n"),
+    [titleSnippet, formTitle, headerLines].join("\n"),
   );
   const resumeBodyTokens = tokenize(source);
   const resumeAll = new Set<string>([
@@ -916,23 +974,21 @@ export function scoreResumeAgainstJob(input: {
   ]);
   const resumeExpanded = expandTechAliases(resumeAll);
 
-  // Title fit against role lines (not the person name).
   const title_score = softCoveragePercent(
     jobTitleTokens,
     resumeTitleTokens.size ? resumeTitleTokens : resumeAll,
   );
-  // Skills/requirements fit — alias-aware, coverage-first.
   const bodyCoverage = softCoveragePercent(jobImportant, resumeAll);
   const bodyJaccard = jaccardPercent(jobImportant, resumeExpanded);
-  const body_score = Math.round(bodyCoverage * 0.9 + bodyJaccard * 0.1);
+  const body_score = Math.round(bodyCoverage * 0.85 + bodyJaccard * 0.15);
 
-  const sourceLower = source.toLowerCase();
-  const titlePhrase = String(input.jobTitle || "")
+  const sourceLower = normalizeRoleTypos(source).toLowerCase();
+  const titlePhrase = jobTitleNorm
     .toLowerCase()
     .replace(/[^a-z0-9+#.\s-]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  // Close role phrases (Network Specialist ≈ Network Administrator)
+  // Exact / close role phrase in CV or form title.
   const closePhrases = [
     titlePhrase,
     "network administrator",
@@ -940,66 +996,26 @@ export function scoreResumeAgainstJob(input: {
     "network specialist",
     "it network administrator",
     "full stack developer",
-    "full-stack developer",
     "software engineer",
   ].filter((p) => p.length >= 4);
 
   let phraseBoost = 0;
-  if (closePhrases.some((p) => sourceLower.includes(p))) {
-    phraseBoost = titlePhrase && sourceLower.includes(titlePhrase) ? 20 : 14;
+  if (titlePhrase.length >= 4 && sourceLower.includes(titlePhrase)) {
+    phraseBoost = 15;
+  } else if (closePhrases.some((p) => sourceLower.includes(p))) {
+    phraseBoost = 10;
   } else if (title_score >= 80) {
-    phraseBoost = 12;
-  } else if (title_score >= 50) {
     phraseBoost = 8;
-  } else if (title_score >= 30) {
+  } else if (title_score >= 50) {
     phraseBoost = 4;
   }
 
-  // Stack signal: web OR network skills shared by JD + CV
-  const stackNeedles = [
-    "react",
-    "next",
-    "next.js",
-    "nextjs",
-    "node",
-    "nodejs",
-    "typescript",
-    "javascript",
-    "laravel",
-    "php",
-    "firewall",
-    "firewalls",
-    "vpn",
-    "vlan",
-    "vlans",
-    "lan",
-    "wan",
-    "cisco",
-    "routing",
-    "switching",
-    "wireless",
-    "dhcp",
-    "dns",
-    "ccna",
-  ];
-  let stackHits = 0;
-  for (const s of stackNeedles) {
-    const jobHas =
-      jobImportant.has(s) ||
-      (TECH_ALIASES[s] || []).some((a) => jobImportant.has(a)) ||
-      jobTitleTokens.has(s);
-    const cvHas = resumeExpanded.has(s);
-    if (jobHas && cvHas) stackHits += 1;
-  }
-  const stackBoost = Math.min(14, stackHits * 2);
-
-  // Raw blend, then mild soft lift for solid domain CVs.
-  const raw = Math.round(
-    title_score * 0.3 + body_score * 0.5 + phraseBoost + stackBoost,
-  );
   const resume_score = Math.min(
     100,
-    Math.max(0, raw <= 0 ? 0 : Math.round(raw * 0.72 + 22)),
+    Math.max(
+      0,
+      Math.round(title_score * 0.35 + body_score * 0.55 + phraseBoost),
+    ),
   );
 
   return {
