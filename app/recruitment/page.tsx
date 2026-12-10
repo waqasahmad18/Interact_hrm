@@ -408,46 +408,16 @@ export default function RecruitmentPage() {
     }
   }, [tab, primaryJob?.id, builder.job_id, loadJobBuilder]);
 
-  /** Every 30 min: pull Google Form CVs (server also runs this) + refresh list. */
+  /** Browser-side backup every 30 min (server cron also runs independently). */
   useEffect(() => {
     if (!canManage) return;
     const AUTO_MS = 30 * 60 * 1000;
-    let cancelled = false;
-
-    const autoFetch = async () => {
-      try {
-        const res = await fetch("/api/recruitment", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...viewerHeaders(),
-          },
-          body: JSON.stringify({
-            action: "sync_all_open_jobs",
-            viewerId: viewerId() || undefined,
-          }),
-        });
-        const data = await res.json().catch(() => null);
-        if (cancelled) return;
-        if (data?.success && (data.imported > 0 || data.updated > 0)) {
-          toastSuccess(
-            `Auto-fetch: ${data.imported || 0} new CV(s), ${data.updated || 0} updated`,
-          );
-        }
-      } catch {
-        /* silent — next interval retries */
-      }
-      if (!cancelled) await load();
-    };
-
     const id = window.setInterval(() => {
-      void autoFetch();
+      void fetchNewCvs({ silent: true });
     }, AUTO_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, [canManage, load]);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: interval only when canManage flips
+  }, [canManage]);
 
   const filtered = useMemo(() => {
     if (tab === "best_match") {
@@ -535,6 +505,48 @@ export default function RecruitmentPage() {
       await load();
     } catch {
       toastError("Google Form create failed");
+    } finally {
+      setFormBusy(false);
+    }
+  }
+
+  /** Manual pull — same path the 30‑min server cron uses. */
+  async function fetchNewCvs(opts?: { silent?: boolean }) {
+    if (!canManage || formBusy) return;
+    setFormBusy(true);
+    try {
+      const res = await fetch("/api/recruitment", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...viewerHeaders(),
+        },
+        body: JSON.stringify({
+          action: "sync_all_open_jobs",
+          viewerId: viewerId() || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!data?.success) {
+        if (!opts?.silent) toastError(data?.error || "Fetch failed");
+        return;
+      }
+      const imported = Number(data.imported || 0);
+      const updated = Number(data.updated || 0);
+      if (!opts?.silent) {
+        if (imported > 0 || updated > 0) {
+          toastSuccess(`Fetched: ${imported} new CV(s), ${updated} updated`);
+        } else {
+          toastSuccess("No new responses — list is up to date");
+        }
+      } else if (imported > 0 || updated > 0) {
+        toastSuccess(
+          `Auto-fetch: ${imported} new CV(s), ${updated} updated`,
+        );
+      }
+      await load();
+    } catch {
+      if (!opts?.silent) toastError("Fetch failed");
     } finally {
       setFormBusy(false);
     }
@@ -1085,41 +1097,32 @@ export default function RecruitmentPage() {
                 {label}
               </button>
             ))}
+            {canManage ? (
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.btnPrimary}`}
+                disabled={formBusy}
+                onClick={() => void fetchNewCvs()}
+                title="Pull new Google Form responses into HRM now (also runs automatically every 30 minutes)"
+              >
+                Fetch CVs
+              </button>
+            ) : null}
             <button
               type="button"
               className={`${styles.btn} ${styles.btnGhost}`}
-              onClick={() => {
-                void (async () => {
-                  if (canManage) {
-                    try {
-                      const res = await fetch("/api/recruitment", {
-                        method: "POST",
-                        headers: {
-                          "Content-Type": "application/json",
-                          ...viewerHeaders(),
-                        },
-                        body: JSON.stringify({
-                          action: "sync_all_open_jobs",
-                          viewerId: viewerId() || undefined,
-                        }),
-                      });
-                      const data = await res.json().catch(() => null);
-                      if (data?.success && (data.imported > 0 || data.updated > 0)) {
-                        toastSuccess(
-                          `Fetched: ${data.imported || 0} new, ${data.updated || 0} updated`,
-                        );
-                      }
-                    } catch {
-                      /* still reload list */
-                    }
-                  }
-                  await load();
-                })();
-              }}
+              onClick={() => void load()}
+              title="Reload the applications list"
             >
               Refresh
             </button>
           </div>
+          {canManage ? (
+            <p className={styles.muted} style={{ margin: "6px 0 0", fontSize: 12 }}>
+              Auto-fetch every 30 minutes on the server — use <b>Fetch CVs</b> anytime for a
+              manual pull.
+            </p>
+          ) : null}
 
           {tab !== "job" && tab !== "builder" ? (
             <div className={styles.toolbar}>
