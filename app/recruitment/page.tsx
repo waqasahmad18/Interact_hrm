@@ -899,42 +899,8 @@ export default function RecruitmentPage() {
               </div>
 
               <p className={styles.muted} style={{ marginTop: 10 }}>
-                <b>Share with candidates / LinkedIn</b> — Interact Global
-                website apply page. Jobs list yahan iframe se aati hai (HRM
-                control).
-              </p>
-              <div className={styles.applyBox}>
-                <input
-                  className={styles.applyInput}
-                  readOnly
-                  value={careersHubUrl}
-                  onFocus={(e) => e.currentTarget.select()}
-                />
-                <button
-                  type="button"
-                  className={`${styles.btn} ${styles.btnPrimary}`}
-                  onClick={() =>
-                    void copyText(
-                      careersHubUrl,
-                      "Apply-for-job link copied (LinkedIn)",
-                    )
-                  }
-                >
-                  Copy apply-for-job link
-                </button>
-                <a
-                  className={`${styles.btn} ${styles.btnGhost}`}
-                  href={careersHubUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open website page
-                </a>
-              </div>
-
-              <p className={styles.muted} style={{ marginTop: 12 }}>
-                <b>This job share link</b> — same website page with role hint
-                (`?role=`). LinkedIn pe ye bhi use kar sakte ho.
+                <b>LinkedIn — direct form link</b> — candidate is role pe seedha
+                application form pe land karega (website apply page).
               </p>
               <div className={styles.applyBox}>
                 <input
@@ -953,12 +919,22 @@ export default function RecruitmentPage() {
                   onClick={() =>
                     void copyText(
                       careersUrl,
-                      "This job website link copied",
+                      "LinkedIn direct form link copied",
                     )
                   }
                 >
-                  Copy apply link
+                  Copy LinkedIn form link
                 </button>
+                {careersUrl ? (
+                  <a
+                    className={`${styles.btn} ${styles.btnGhost}`}
+                    href={careersUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open form
+                  </a>
+                ) : null}
                 {primaryJob ? (
                   <a
                     className={`${styles.btn} ${styles.btnGhost}`}
@@ -969,6 +945,38 @@ export default function RecruitmentPage() {
                     Preview on HRM
                   </a>
                 ) : null}
+              </div>
+
+              <p className={styles.muted} style={{ marginTop: 12 }}>
+                <b>All open roles</b> — jobs list page (optional).
+              </p>
+              <div className={styles.applyBox}>
+                <input
+                  className={styles.applyInput}
+                  readOnly
+                  value={careersHubUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.btnGhost}`}
+                  onClick={() =>
+                    void copyText(
+                      careersHubUrl,
+                      "All-roles apply page link copied",
+                    )
+                  }
+                >
+                  Copy all-roles link
+                </button>
+                <a
+                  className={`${styles.btn} ${styles.btnGhost}`}
+                  href={careersHubUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open website page
+                </a>
               </div>
 
               {canManage ? (

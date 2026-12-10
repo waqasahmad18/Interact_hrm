@@ -1,15 +1,15 @@
 <!--
-  FULL PAGE TAKEOVER snippet for:
-  https://interactglobals.com/apply-for-job/
+  WordPress: https://interactglobals.com/apply-for-job/
+  Elementor → HTML widget (one-time).
 
-  Paste once in Elementor → HTML widget.
-
-  LinkedIn share URL (from HRM Recruitment):
-    https://interactglobals.com/apply-for-job/
+  LinkedIn DIRECT FORM (candidate lands on that job's form):
     https://interactglobals.com/apply-for-job/?role=full-stack-developer
+    https://interactglobals.com/apply-for-job/?role=it-network-administrator
 
-  Staging iframe host (LAN): https://192.168.10.6:8443
-  Change HRM_EMBED_BASE below when production has a public HRM host.
+  All roles list:
+    https://interactglobals.com/apply-for-job/
+
+  Set HRM_EMBED_BASE to your HRM host (staging LAN or public HTTPS).
 -->
 <style id="ig-hrm-careers-takeover">
   body.page #secondary,
@@ -41,12 +41,12 @@
   }
 </style>
 
-<div class="ig-hrm-hide-wp ig-hrm-careers-shell">
+<div class="ig-hrm-hide-wp">
   <iframe
     id="ig-hrm-careers-frame"
     class="ig-hrm-careers-frame"
-    title="Interact Global — Open roles"
-    src="https://192.168.10.6:8443/careers?embed=1"
+    title="Interact Global — Apply"
+    src="about:blank"
     loading="eager"
     allow="fullscreen"
   ></iframe>
@@ -59,11 +59,17 @@
     if (!frame) return;
     try {
       var role = new URLSearchParams(window.location.search).get("role") || "";
-      var src = HRM_EMBED_BASE + "/careers?embed=1";
-      if (role) src += "&job=" + encodeURIComponent(role);
+      role = String(role).trim();
+      // Direct form when ?role=slug is present; otherwise open roles list.
+      var src = role
+        ? HRM_EMBED_BASE +
+          "/careers/apply/" +
+          encodeURIComponent(role) +
+          "?embed=1"
+        : HRM_EMBED_BASE + "/careers?embed=1";
       frame.src = src;
-      document.documentElement.classList.add("ig-hrm-careers-page");
-      document.body.classList.add("ig-hrm-careers-page");
-    } catch (e) {}
+    } catch (e) {
+      frame.src = HRM_EMBED_BASE + "/careers?embed=1";
+    }
   })();
 </script>
