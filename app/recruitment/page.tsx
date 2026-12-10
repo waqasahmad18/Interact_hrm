@@ -188,14 +188,37 @@ function summarizeSkills(text: string): string {
   return cleaned.length > 110 ? `${cleaned.slice(0, 110)}…` : cleaned;
 }
 
+const DEFAULT_JOB_LOCATION = "Wapda Town Phase 1 Lahore Pakistan";
+
+/** Build match keywords from the single Location field (no separate keywords UI). */
+function locationKeywordsFromAddress(loc: string): string {
+  const raw = String(loc || "").trim();
+  if (!raw) return "";
+  const lower = raw.toLowerCase().replace(/\s+/g, " ");
+  const bits = new Set<string>([lower]);
+  for (const p of lower.split(/[\s,/|;.-]+/)) {
+    if (p.length >= 3) bits.add(p);
+  }
+  if (lower.includes("wapda")) {
+    bits.add("wapda");
+    bits.add("wapda town");
+  }
+  if (lower.includes("phase")) {
+    bits.add("phase 1");
+    bits.add("phase-1");
+  }
+  if (lower.includes("lahore")) bits.add("lahore");
+  return [...bits].join(",");
+}
+
 function emptyBuilder() {
   return {
     job_id: 0,
     title: "",
     company: "Interact Global",
     department: "",
-    location: "",
-    location_keywords: "",
+    location: DEFAULT_JOB_LOCATION,
+    location_keywords: locationKeywordsFromAddress(DEFAULT_JOB_LOCATION),
     employment_type: "Full-time",
     min_experience_years: 3,
     description: "",
@@ -213,8 +236,8 @@ function softwareEngineerBuilderDraft() {
     ...emptyBuilder(),
     title: "Software Engineer",
     department: "Engineering",
-    location: "WAPDA Town Phase 1, Lahore",
-    location_keywords: "lahore,wapda,wapda town,phase 1,phase-1",
+    location: DEFAULT_JOB_LOCATION,
+    location_keywords: locationKeywordsFromAddress(DEFAULT_JOB_LOCATION),
     employment_type: "Full-time",
     min_experience_years: 2,
     brand_tagline: "On-site · Lahore · Full-stack · 2+ years",
@@ -725,6 +748,7 @@ export default function RecruitmentPage() {
         body: JSON.stringify({
           action,
           ...builder,
+          location_keywords: locationKeywordsFromAddress(builder.location),
           job_id: builder.job_id || undefined,
           fields,
           viewerId: viewerId() || undefined,
@@ -1194,23 +1218,15 @@ export default function RecruitmentPage() {
                     <input
                       className={styles.input}
                       value={builder.location}
-                      onChange={(e) =>
-                        setBuilder((b) => ({ ...b, location: e.target.value }))
-                      }
-                    />
-                  </label>
-                  <label className={styles.label}>
-                    Location keywords (comma-separated)
-                    <input
-                      className={styles.input}
-                      value={builder.location_keywords}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const location = e.target.value;
                         setBuilder((b) => ({
                           ...b,
-                          location_keywords: e.target.value,
-                        }))
-                      }
-                      placeholder="lahore, wapda town, phase 1"
+                          location,
+                          location_keywords: locationKeywordsFromAddress(location),
+                        }));
+                      }}
+                      placeholder={DEFAULT_JOB_LOCATION}
                     />
                   </label>
                   <label className={styles.label}>
