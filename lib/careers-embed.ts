@@ -12,3 +12,12 @@ export function careersPath(path: string, embed: boolean): string {
   if (!embed) return base;
   return base.includes("?") ? `${base}&embed=1` : `${base}?embed=1`;
 }
+
+/** Paint iframe chrome white (avoids leftover cyan/gray under short content). */
+export const CAREERS_EMBED_ROOT_CSS = `
+html, body {
+  background: #ffffff !important;
+  margin: 0 !important;
+  min-height: 100% !important;
+}
+`;

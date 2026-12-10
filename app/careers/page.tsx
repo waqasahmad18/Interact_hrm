@@ -3,7 +3,11 @@
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { careersPath, isCareersEmbed } from "@/lib/careers-embed";
+import {
+  CAREERS_EMBED_ROOT_CSS,
+  careersPath,
+  isCareersEmbed,
+} from "@/lib/careers-embed";
 import styles from "./careers.module.css";
 
 type PublicJob = {
@@ -58,6 +62,9 @@ function CareersHubInner() {
 
   return (
     <div className={`${styles.page}${embed ? ` ${styles.embed}` : ""}`}>
+      {embed ? (
+        <style dangerouslySetInnerHTML={{ __html: CAREERS_EMBED_ROOT_CSS }} />
+      ) : null}
       {/* WP site already has brand header — hide HRM hero in iframe embed */}
       {!embed ? (
         <div className={styles.hero}>

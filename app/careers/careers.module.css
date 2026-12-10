@@ -20,8 +20,8 @@
 
 /* WordPress iframe: no HRM brand header, full width, white like site */
 .embed {
-  min-height: 100%;
-  background: #ffffff;
+  min-height: 100vh;
+  background: #ffffff !important;
 }
 
 .embed .shell {

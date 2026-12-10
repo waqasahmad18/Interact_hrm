@@ -3,7 +3,11 @@
 import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { careersPath, isCareersEmbed } from "@/lib/careers-embed";
+import {
+  CAREERS_EMBED_ROOT_CSS,
+  careersPath,
+  isCareersEmbed,
+} from "@/lib/careers-embed";
 import styles from "./apply.module.css";
 
 type PublicJob = {
@@ -212,6 +216,9 @@ function PublicApplyInner() {
 
   return (
     <div className={`${styles.page}${embed ? ` ${styles.embed}` : ""}`}>
+      {embed ? (
+        <style dangerouslySetInnerHTML={{ __html: CAREERS_EMBED_ROOT_CSS }} />
+      ) : null}
       {!embed ? (
         <div className={styles.hero} style={coverStyle}>
           <div className={styles.heroInner}>
