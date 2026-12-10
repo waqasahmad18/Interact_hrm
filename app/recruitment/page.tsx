@@ -899,8 +899,8 @@ export default function RecruitmentPage() {
               </div>
 
               <p className={styles.muted} style={{ marginTop: 10 }}>
-                <b>LinkedIn — direct form link</b> — candidate is role pe seedha
-                application form pe land karega (website apply page).
+                <b>1) Direct job form (LinkedIn)</b> — website pe isi job ka form;
+                candidate seedha apply page pe land karega. HR ye share kare.
               </p>
               <div className={styles.applyBox}>
                 <input
@@ -908,7 +908,7 @@ export default function RecruitmentPage() {
                   readOnly
                   value={
                     careersUrl ||
-                    "(Select / save a job post to get apply link)"
+                    "(Select a job post to get this form link)"
                   }
                   onFocus={(e) => e.currentTarget.select()}
                 />
@@ -919,11 +919,11 @@ export default function RecruitmentPage() {
                   onClick={() =>
                     void copyText(
                       careersUrl,
-                      "LinkedIn direct form link copied",
+                      "Direct job form link copied",
                     )
                   }
                 >
-                  Copy LinkedIn form link
+                  Copy direct form link
                 </button>
                 {careersUrl ? (
                   <a
@@ -935,20 +935,11 @@ export default function RecruitmentPage() {
                     Open form
                   </a>
                 ) : null}
-                {primaryJob ? (
-                  <a
-                    className={`${styles.btn} ${styles.btnGhost}`}
-                    href={careersPreviewPath}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Preview on HRM
-                  </a>
-                ) : null}
               </div>
 
               <p className={styles.muted} style={{ marginTop: 12 }}>
-                <b>All open roles</b> — jobs list page (optional).
+                <b>2) Open positions</b> — saari open jobs list (website). HR chahe
+                to ye bhi share kar sakta hai.
               </p>
               <div className={styles.applyBox}>
                 <input
@@ -959,15 +950,15 @@ export default function RecruitmentPage() {
                 />
                 <button
                   type="button"
-                  className={`${styles.btn} ${styles.btnGhost}`}
+                  className={`${styles.btn} ${styles.btnPrimary}`}
                   onClick={() =>
                     void copyText(
                       careersHubUrl,
-                      "All-roles apply page link copied",
+                      "Open positions link copied",
                     )
                   }
                 >
-                  Copy all-roles link
+                  Copy open positions link
                 </button>
                 <a
                   className={`${styles.btn} ${styles.btnGhost}`}
@@ -975,8 +966,18 @@ export default function RecruitmentPage() {
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Open website page
+                  Open positions
                 </a>
+                {primaryJob ? (
+                  <a
+                    className={`${styles.btn} ${styles.btnGhost}`}
+                    href={careersPreviewPath}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Preview on HRM
+                  </a>
+                ) : null}
               </div>
 
               {canManage ? (
