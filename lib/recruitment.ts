@@ -229,6 +229,11 @@ export function scoreApplicationMatch(input: {
   // Overall score = resume similarity % (threshold does not change the number).
   const score = resume.resume_score;
   notes.push(`need ≥${threshold}% for Best`);
+  if (!String(input.resumeText || "").trim()) {
+    notes.push(
+      "CV text could not be read — score from form title only (re-upload or Refresh after fix)",
+    );
+  }
   if (locationHit) {
     notes.push(locationNote);
   } else {

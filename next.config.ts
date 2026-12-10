@@ -1,8 +1,15 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /** face-api / tfjs are browser-only; avoid server bundle resolution issues on Linux CI. */
-  serverExternalPackages: ["@tensorflow/tfjs", "@vladmandic/face-api", "tesseract.js"],
+  /** face-api / tfjs are browser-only; avoid server bundle resolution issues on Linux CI.
+   * pdf-parse must stay external — bundling picks the browser export and getText()
+   * fails silently on Node (empty CV text → ~58% title-only match scores). */
+  serverExternalPackages: [
+    "@tensorflow/tfjs",
+    "@vladmandic/face-api",
+    "tesseract.js",
+    "pdf-parse",
+  ],
   /** Smaller client graphs for icon-heavy admin/employee shells. */
   experimental: {
     optimizePackageImports: ["react-icons", "react-icons/fa", "react-icons/fi"],

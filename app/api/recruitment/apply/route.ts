@@ -11,7 +11,10 @@ import {
   listJobOpenings,
   scoreApplicationMatch,
 } from "@/lib/recruitment";
-import { extractTextFromResumeFile } from "@/lib/resume-match";
+import {
+  extractTextFromResumeBuffer,
+  extractTextFromResumeFile,
+} from "@/lib/resume-match";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -194,7 +197,7 @@ export async function POST(req: NextRequest) {
     let resume_file_name: string | null = null;
     let resume_path: string | null = null;
     let resume_size: number | null = null;
-    let resumeAbs: string | null = null;
+    let resumeText = "";
     const resume = form.get("resume") || (resumeField ? form.get(resumeField.field_key) : null);
     if (resume && resume instanceof File && resume.size > 0) {
       if (resume.size > MAX_RESUME_BYTES) {
@@ -218,21 +221,32 @@ export async function POST(req: NextRequest) {
       resume_file_name = resume.name || uniqueName;
       resume_path = `/uploads/recruitment/${uniqueName}`;
       resume_size = resume.size;
-      resumeAbs = filePath;
+
+      // Prefer in-memory extract (same bytes as upload), then path re-read.
+      try {
+        resumeText = await extractTextFromResumeBuffer(buf, ext);
+      } catch (err) {
+        console.error("[apply] buffer CV extract failed:", err);
+        resumeText = "";
+      }
+      if (!String(resumeText || "").trim()) {
+        try {
+          resumeText = await extractTextFromResumeFile(filePath);
+        } catch (err) {
+          console.error("[apply] path CV extract failed:", err);
+          resumeText = "";
+        }
+      }
+      if (!String(resumeText || "").trim()) {
+        console.error(
+          `[apply] empty CV text after extract (file=${resume_file_name}, bytes=${buf.length})`,
+        );
+      }
     } else if (resumeField?.required) {
       return NextResponse.json(
         { success: false, error: "Resume / CV is required" },
         { status: 400 },
       );
-    }
-
-    let resumeText = "";
-    if (resumeAbs) {
-      try {
-        resumeText = await extractTextFromResumeFile(resumeAbs);
-      } catch {
-        resumeText = "";
-      }
     }
 
     const match = scoreApplicationMatch({

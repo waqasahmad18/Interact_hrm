@@ -714,34 +714,80 @@ export function buildMatchHighlight(input: {
   return bits.join(" · ").slice(0, 600);
 }
 
+/** Load PDFParse from Node (not the browser export Next may bundle). */
+async function loadPdfParseCtor(): Promise<
+  (new (opts: { data: Buffer }) => {
+    getText: () => Promise<{ text?: string }>;
+    destroy?: () => Promise<void>;
+  }) | null
+> {
+  try {
+    const mod = await import("pdf-parse");
+    if (typeof mod?.PDFParse === "function") return mod.PDFParse as any;
+  } catch (err) {
+    console.error("[resume-match] pdf-parse import failed:", err);
+  }
+  try {
+    const { createRequire } = await import("module");
+    const req = createRequire(path.join(process.cwd(), "package.json"));
+    const mod = req("pdf-parse");
+    if (typeof mod?.PDFParse === "function") return mod.PDFParse as any;
+  } catch (err) {
+    console.error("[resume-match] pdf-parse createRequire failed:", err);
+  }
+  return null;
+}
+
+async function extractTextFromPdfBuffer(buf: Buffer): Promise<string> {
+  const PDFParse = await loadPdfParseCtor();
+  if (!PDFParse) {
+    console.error(
+      "[resume-match] PDFParse unavailable — CV text will be empty",
+    );
+    return "";
+  }
+  try {
+    const parser = new PDFParse({ data: buf });
+    const result = await parser.getText();
+    try {
+      await parser.destroy?.();
+    } catch {
+      /* ignore */
+    }
+    return String(result?.text || "").trim();
+  } catch (err) {
+    console.error("[resume-match] PDF getText failed:", err);
+    return "";
+  }
+}
+
+/** Extract plain text from a resume on disk (PDF / DOCX / best-effort). */
 export async function extractTextFromResumeFile(
   absolutePath: string,
 ): Promise<string> {
   const ext = path.extname(absolutePath).toLowerCase();
   const buf = await fs.readFile(absolutePath);
+  return extractTextFromResumeBuffer(buf, ext);
+}
+
+/** Same as extractTextFromResumeFile but from an in-memory buffer (apply upload). */
+export async function extractTextFromResumeBuffer(
+  buf: Buffer,
+  extHint = ".pdf",
+): Promise<string> {
+  const ext = String(extHint || ".pdf").toLowerCase();
   let raw = "";
   if (ext === ".docx") {
     try {
       const mammoth = await import("mammoth");
       const result = await mammoth.extractRawText({ buffer: buf });
       raw = String(result.value || "").trim();
-    } catch {
+    } catch (err) {
+      console.error("[resume-match] mammoth extract failed:", err);
       raw = "";
     }
   } else if (ext === ".pdf") {
-    try {
-      const { PDFParse } = await import("pdf-parse");
-      const parser = new PDFParse({ data: buf });
-      const result = await parser.getText();
-      try {
-        await parser.destroy();
-      } catch {
-        /* ignore */
-      }
-      raw = String(result?.text || "").trim();
-    } catch {
-      raw = "";
-    }
+    raw = await extractTextFromPdfBuffer(buf);
   } else {
     // .doc or unknown — best-effort UTF-8 strip
     try {
@@ -753,7 +799,13 @@ export async function extractTextFromResumeFile(
       raw = "";
     }
   }
-  return normalizeResumeText(raw);
+  const normalized = normalizeResumeText(raw);
+  if (ext === ".pdf" && buf.length > 200 && normalized.length < 40) {
+    console.error(
+      `[resume-match] PDF extract too short (${normalized.length} chars from ${buf.length} bytes)`,
+    );
+  }
+  return normalized;
 }
 
 /** Tech aliases so React / Next.js / Node.js / network variants count as the same skill. */
