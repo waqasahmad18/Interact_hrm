@@ -13,6 +13,7 @@ import {
   ATTENDANCE_DATA_CHANGED,
   BREAK_DATA_CHANGED,
   MEETING_DATA_CHANGED,
+  OPEN_FACE_SELF_ENROLL,
   PRAYER_DATA_CHANGED,
   REFRESHMENT_DATA_CHANGED,
 } from "@/lib/ui-sync/breakPrayerDataRefresh";
@@ -166,6 +167,13 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
     const onChanged = () => {
       void refresh();
     };
+    const onForceOpen = () => {
+      // Employee must capture their own photos — clear snooze and re-check now.
+      completeRef.current = false;
+      dismissedUntilRef.current = 0;
+      clearSnoozeTimer();
+      void refresh();
+    };
     const events = [
       ATTENDANCE_DATA_CHANGED,
       BREAK_DATA_CHANGED,
@@ -174,10 +182,12 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
       MEETING_DATA_CHANGED,
     ];
     for (const ev of events) window.addEventListener(ev, onChanged);
+    window.addEventListener(OPEN_FACE_SELF_ENROLL, onForceOpen);
     return () => {
       for (const ev of events) window.removeEventListener(ev, onChanged);
+      window.removeEventListener(OPEN_FACE_SELF_ENROLL, onForceOpen);
     };
-  }, [refresh]);
+  }, [refresh, clearSnoozeTimer]);
 
   // Keep checking while enrollment still required (admin turned on mid-shift, etc.).
   useEffect(() => {
@@ -349,11 +359,11 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
     <div className={styles.overlay} role="dialog" aria-modal="true" aria-labelledby="face-self-enroll-title">
       <div className={styles.modal}>
         <h2 id="face-self-enroll-title" className={styles.title}>
-          Verify your face
+          Enroll your face (self)
         </h2>
         <p className={styles.sub}>
-          Capture <strong>5 clear photos</strong> of yourself. These are saved for HR —
-          face verification stays inactive until an admin activates it.
+          You enroll yourself — capture <strong>5 clear photos</strong> now. HR does not take
+          these for you. Verification stays off until an admin activates it later.
         </p>
 
         <div className={styles.poseCard}>

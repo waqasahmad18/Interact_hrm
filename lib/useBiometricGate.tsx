@@ -5,6 +5,7 @@ import type { BiometricAction } from "@/lib/face-types";
 import { FaceVerifyModal } from "@/app/components/FaceVerifyModal";
 import { ensureFaceModelsLoaded } from "@/lib/face-client-engine";
 import { toastInfo } from "@/lib/app-toast";
+import { notifyOpenFaceSelfEnroll } from "@/lib/ui-sync/breakPrayerDataRefresh";
 
 type PendingAction = {
   action: BiometricAction;
@@ -217,13 +218,14 @@ export function useBiometricGate(
 
         if (!status.enrolled) {
           if (status.selfEnrollRequired && !status.selfEnrollComplete) {
-            // Should be rare (status race) — still never block clock-in for self-enroll.
+            // Employee enrolls themselves — never "Ask HR", never FaceVerify modal.
             if (action === "clock_in") {
               void callback(null);
               return;
             }
+            notifyOpenFaceSelfEnroll();
             toastInfo(
-              "Clock in first — then capture your face photos when the enrollment window opens.",
+              "Capture your 5 face photos first (self-enroll). HR does not enroll this for you.",
             );
             return;
           }
