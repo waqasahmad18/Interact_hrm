@@ -358,106 +358,118 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
   return createPortal(
     <div className={styles.overlay} role="dialog" aria-modal="true" aria-labelledby="face-self-enroll-title">
       <div className={styles.modal}>
-        <h2 id="face-self-enroll-title" className={styles.title}>
-          Enroll your face (self)
-        </h2>
-        <p className={styles.sub}>
-          You enroll yourself — capture <strong>5 clear photos</strong> now. HR does not take
-          these for you. Verification stays off until an admin activates it later.
-        </p>
-
-        <div className={styles.poseCard}>
-          <p className={styles.poseTitle}>
-            Photo {Math.min(photos.length + 1, RECOMMENDED_ENROLLMENT_MAX)} of{" "}
-            {RECOMMENDED_ENROLLMENT_MAX}: {pose.label}
+        <div className={styles.head}>
+          <h2 id="face-self-enroll-title" className={styles.title}>
+            Enroll your face (self)
+          </h2>
+          <p className={styles.sub}>
+            Capture <strong>5 clear photos</strong> yourself. Face the camera · even light · one
+            person. Admin activates verification later.
           </p>
-          <p className={styles.poseHint}>{pose.hint}</p>
         </div>
 
-        <div className={styles.viewport}>
-          <video ref={videoRef} className={styles.video} playsInline muted autoPlay />
-        </div>
+        <div className={styles.main}>
+          <div className={styles.viewport}>
+            <video ref={videoRef} className={styles.video} playsInline muted autoPlay />
+          </div>
 
-        <ul className={styles.guideList}>
-          {LIVE_GUIDES.map((g) => (
-            <li key={g}>{g}</li>
-          ))}
-        </ul>
-
-        <p className={styles.progress}>
-          Saved {photos.length}/{RECOMMENDED_ENROLLMENT_MAX}
-          {!modelsReady ? " · Loading face models…" : !cameraReady ? " · Starting camera…" : ""}
-        </p>
-
-        <div className={styles.thumbs}>
-          {slots.map((p, i) => (
-            <div
-              key={p ? `p-${p.id}` : `empty-${i}`}
-              className={`${styles.thumb} ${p ? styles.thumbFilled : ""}`}
-            >
-              {p ? (
-                <>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    className={styles.thumbImg}
-                    src={enrollmentPhotoApiUrl(p.id)}
-                    alt={`Enrollment ${i + 1}`}
-                  />
-                  <button
-                    type="button"
-                    className={styles.thumbDel}
-                    disabled={busy}
-                    aria-label={`Delete photo ${i + 1}`}
-                    onClick={() => void removePhoto(p.id)}
-                  >
-                    ×
-                  </button>
-                </>
-              ) : (
-                <div className={styles.thumbEmpty}>{i + 1}</div>
-              )}
+          <div className={styles.side}>
+            <div className={styles.poseCard}>
+              <p className={styles.poseTitle}>
+                Photo {Math.min(photos.length + 1, RECOMMENDED_ENROLLMENT_MAX)} of{" "}
+                {RECOMMENDED_ENROLLMENT_MAX}: {pose.label}
+              </p>
+              <p className={styles.poseHint}>{pose.hint}</p>
             </div>
-          ))}
+
+            <ul className={styles.guideList}>
+              {LIVE_GUIDES.map((g) => (
+                <li key={g}>{g}</li>
+              ))}
+            </ul>
+
+            <p className={styles.progress}>
+              Saved {photos.length}/{RECOMMENDED_ENROLLMENT_MAX}
+              {!modelsReady
+                ? " · Loading face models…"
+                : !cameraReady
+                  ? " · Starting camera…"
+                  : ""}
+            </p>
+
+            <div className={styles.thumbs}>
+              {slots.map((p, i) => (
+                <div
+                  key={p ? `p-${p.id}` : `empty-${i}`}
+                  className={`${styles.thumb} ${p ? styles.thumbFilled : ""}`}
+                >
+                  {p ? (
+                    <>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        className={styles.thumbImg}
+                        src={enrollmentPhotoApiUrl(p.id)}
+                        alt={`Enrollment ${i + 1}`}
+                      />
+                      <button
+                        type="button"
+                        className={styles.thumbDel}
+                        disabled={busy}
+                        aria-label={`Delete photo ${i + 1}`}
+                        onClick={() => void removePhoto(p.id)}
+                      >
+                        ×
+                      </button>
+                    </>
+                  ) : (
+                    <div className={styles.thumbEmpty}>{i + 1}</div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {error ? <p className={styles.error}>{error}</p> : null}
+            {doneMsg ? <p className={styles.done}>{doneMsg}</p> : null}
+
+            <div className={styles.actions}>
+              <button
+                type="button"
+                className={styles.btnPrimary}
+                disabled={
+                  busy ||
+                  !cameraReady ||
+                  !modelsReady ||
+                  photos.length >= RECOMMENDED_ENROLLMENT_MAX
+                }
+                onClick={() => void capture()}
+              >
+                {busy ? "Saving…" : "Capture photo"}
+              </button>
+              <button
+                type="button"
+                className={styles.btnGhost}
+                disabled={busy}
+                onClick={() => void startCamera()}
+              >
+                Retry cam
+              </button>
+            </div>
+          </div>
         </div>
 
-        {error ? <p className={styles.error}>{error}</p> : null}
-        {doneMsg ? <p className={styles.done}>{doneMsg}</p> : null}
-
-        <div className={styles.actions}>
+        <div className={styles.footer}>
           <button
             type="button"
-            className={styles.btnPrimary}
-            disabled={
-              busy ||
-              !cameraReady ||
-              !modelsReady ||
-              photos.length >= RECOMMENDED_ENROLLMENT_MAX
-            }
-            onClick={() => void capture()}
-          >
-            {busy ? "Saving…" : "Capture photo"}
-          </button>
-          <button
-            type="button"
-            className={styles.btnGhost}
+            className={styles.btnClose}
             disabled={busy}
-            onClick={() => void startCamera()}
+            onClick={dismissForNow}
           >
-            Retry cam
+            Close
           </button>
+          <p className={styles.closeHint}>
+            You can close for now — this will ask again until all 5 photos are saved.
+          </p>
         </div>
-
-        <button
-          type="button"
-          className={styles.btnClose}
-          disabled={busy}
-          onClick={dismissForNow}
-        >
-          Close
-        </button>
-        <p className={styles.closeHint}>
-          You can close for now — this will ask again until all 5 photos are saved.
-        </p>
       </div>
     </div>,
     document.body,
