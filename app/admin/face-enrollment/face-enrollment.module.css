@@ -594,25 +594,30 @@
 
 .faceEnrollTableFit th:nth-child(1),
 .faceEnrollTableFit td:nth-child(1) {
-  width: 8%;
+  width: 7%;
 }
 
 .faceEnrollTableFit th:nth-child(2),
 .faceEnrollTableFit td:nth-child(2) {
-  width: 34%;
+  width: 26%;
 }
 
 .faceEnrollTableFit th:nth-child(3),
 .faceEnrollTableFit td:nth-child(3) {
-  width: 22%;
+  width: 16%;
 }
 
 .faceEnrollTableFit th:nth-child(4),
 .faceEnrollTableFit td:nth-child(4) {
-  width: 12%;
+  width: 10%;
 }
 
 .faceEnrollTableFit th:nth-child(5),
 .faceEnrollTableFit td:nth-child(5) {
-  width: 24%;
+  width: 20%;
+}
+
+.faceEnrollTableFit th:nth-child(6),
+.faceEnrollTableFit td:nth-child(6) {
+  width: 21%;
 }

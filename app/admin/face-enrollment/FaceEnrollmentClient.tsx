@@ -145,8 +145,13 @@ export default function FaceEnrollmentAdminPage() {
   const loadEmployeeList = React.useCallback(async () => {
     setListLoading(true);
     setListError(null);
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 12000);
     try {
-      const res = await fetch("/api/admin/face-enrollment/employees", { cache: "no-store" });
+      const res = await fetch("/api/admin/face-enrollment/employees", {
+        cache: "no-store",
+        signal: ctrl.signal,
+      });
       const data = await res.json();
       if (data.success) {
         applyEmployeeRows(data.employees || []);
@@ -154,9 +159,16 @@ export default function FaceEnrollmentAdminPage() {
       } else {
         setListError(data.error || "Could not load employee list.");
       }
-    } catch {
-      setListError("Could not load employee list. Check server is running.");
+    } catch (err) {
+      const aborted =
+        err instanceof DOMException && err.name === "AbortError";
+      setListError(
+        aborted
+          ? "Employee list timed out — refresh. Self-enroll toggles need this list."
+          : "Could not load employee list. Check server is running.",
+      );
     } finally {
+      window.clearTimeout(timer);
       setListLoading(false);
     }
   }, [applyEmployeeRows]);
@@ -188,16 +200,10 @@ export default function FaceEnrollmentAdminPage() {
 
   React.useEffect(() => {
     let cancelled = false;
-    (async () => {
-      try {
-        // Paint UI as soon as list + status return — do NOT wait for face models.
-        await Promise.all([refreshServiceStatus(), loadEmployeeList()]);
-      } catch {
-        if (!cancelled) setError("Failed to load page data");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
+    // Unlock shell immediately — list loads in parallel, models stay deferred.
+    setLoading(false);
+    void refreshServiceStatus();
+    void loadEmployeeList();
 
     const startModels = () => {
       if (cancelled) return;
@@ -205,9 +211,10 @@ export default function FaceEnrollmentAdminPage() {
     };
     const canIdle =
       typeof window !== "undefined" && "requestIdleCallback" in window;
+    // Face models are only needed for capture — delay heavily so table stays snappy.
     const idleId = canIdle
-      ? window.requestIdleCallback(startModels, { timeout: 2500 })
-      : window.setTimeout(startModels, 600);
+      ? window.requestIdleCallback(startModels, { timeout: 8000 })
+      : window.setTimeout(startModels, 2500);
 
     return () => {
       cancelled = true;
@@ -1034,10 +1041,14 @@ export default function FaceEnrollmentAdminPage() {
         </div>
 
         <div className={styles.card}>
-          <h2 className={styles.cardTitle}>Face verification</h2>
+          <h2 className={styles.cardTitle}>Self-enroll &amp; verification</h2>
+          <p className={styles.pageSub} style={{ marginTop: 4, marginBottom: 10 }}>
+            Use <strong>Self-enroll</strong> to require 5 photos after clock-in (save only).
+            Use <strong>Verification</strong> separately to activate face check.
+          </p>
           {listError && <div className={`${styles.alert} ${styles.alertError}`}>{listError}</div>}
           {listLoading ? (
-            <p className={styles.loadingText}>Loading…</p>
+            <p className={styles.loadingText}>Loading employees…</p>
           ) : tableRows.length === 0 ? (
             <p className={styles.emptyState}>No employees</p>
           ) : (
