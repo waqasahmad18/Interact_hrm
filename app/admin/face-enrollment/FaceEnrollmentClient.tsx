@@ -52,6 +52,7 @@ type EmployeeVerificationRow = {
   employee_code: string | null;
   department: string | null;
   face_verification_enabled: boolean;
+  face_self_enroll_required: boolean;
   photo_count: number;
   descriptor_count: number;
 };
@@ -248,6 +249,48 @@ export default function FaceEnrollmentAdminPage() {
         )
       );
       setError("Could not update face verification setting.");
+    }
+  };
+
+  const handleSelfEnrollToggle = async (row: EmployeeVerificationRow) => {
+    const next = !row.face_self_enroll_required;
+    setEmployeeRows((prev) =>
+      prev.map((e) =>
+        e.id === row.id ? { ...e, face_self_enroll_required: next } : e,
+      ),
+    );
+    try {
+      const res = await fetch("/api/admin/face-enrollment/employees", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ employeeId: row.id, selfEnrollRequired: next }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        setEmployeeRows((prev) =>
+          prev.map((e) =>
+            e.id === row.id
+              ? { ...e, face_self_enroll_required: row.face_self_enroll_required }
+              : e,
+          ),
+        );
+        toastError(data.error || "Could not update self-enroll flag.");
+        return;
+      }
+      toastSuccess(
+        next
+          ? `${row.name}: will see face capture after clock-in (photos only).`
+          : `${row.name}: self face capture turned off.`,
+      );
+    } catch {
+      setEmployeeRows((prev) =>
+        prev.map((e) =>
+          e.id === row.id
+            ? { ...e, face_self_enroll_required: row.face_self_enroll_required }
+            : e,
+        ),
+      );
+      toastError("Could not update self-enroll flag.");
     }
   };
 
@@ -620,6 +663,7 @@ export default function FaceEnrollmentAdminPage() {
       employee_code: e.employee_code ?? null,
       department: null,
       face_verification_enabled: false,
+      face_self_enroll_required: false,
       photo_count: 0,
       descriptor_count: 0,
     }));
@@ -687,6 +731,40 @@ export default function FaceEnrollmentAdminPage() {
     }
   }
 
+  async function setSelfEnrollBulk(required: boolean) {
+    if (filteredTableRows.length === 0 || bulkBusy) return;
+    const ids = filteredTableRows.map((r) => r.id);
+    setBulkBusy(true);
+    setEmployeeRows((prev) =>
+      prev.map((e) =>
+        ids.includes(e.id) ? { ...e, face_self_enroll_required: required } : e,
+      ),
+    );
+    try {
+      const res = await fetch("/api/admin/face-enrollment/employees", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ employeeIds: ids, selfEnrollRequired: required }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        await loadEmployeeList();
+        toastError(data.error || "Bulk self-enroll update failed");
+        return;
+      }
+      toastSuccess(
+        required
+          ? `Self-enroll required: ${data.updated ?? ids.length} (filtered)`
+          : `Self-enroll cleared: ${data.updated ?? ids.length} (filtered)`,
+      );
+    } catch {
+      await loadEmployeeList();
+      toastError("Bulk self-enroll update failed");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
   const serviceOk = modelsReady && (service?.configured ?? true);
   const canAddPhotos =
     !!employeeId && !busy && modelsReady && photos.length < (service?.recommendedMax ?? 5);
@@ -699,7 +777,8 @@ export default function FaceEnrollmentAdminPage() {
           <div>
             <h1 className={adminStyles.pageHeaderTitle}>Face Enrollment</h1>
             <p className={styles.pageSub}>
-              Enroll face photos and control verification for employees
+              Enroll faces, require self-capture after clock-in (photos only), and activate
+              verification separately
             </p>
           </div>
           <div className={styles.statusBar}>
@@ -1046,6 +1125,24 @@ export default function FaceEnrollmentAdminPage() {
                 >
                   Inactive all
                 </button>
+                <button
+                  type="button"
+                  className={tableStyles.mgmtAttGhostBtn}
+                  disabled={bulkBusy || filteredTableRows.length === 0}
+                  onClick={() => void setSelfEnrollBulk(true)}
+                  title="Require self face capture after clock-in for filtered rows (photos only)"
+                >
+                  Require self-enroll
+                </button>
+                <button
+                  type="button"
+                  className={tableStyles.mgmtAttGhostBtn}
+                  disabled={bulkBusy || filteredTableRows.length === 0}
+                  onClick={() => void setSelfEnrollBulk(false)}
+                  title="Clear self-enroll requirement for filtered rows"
+                >
+                  Clear self-enroll
+                </button>
               </div>
               <div className={leaveStyles.reqTableShell}>
                 <div className={`${tableStyles.mgmtAttScroll} ${styles.enrollCompactWrapper}`}>
@@ -1056,13 +1153,14 @@ export default function FaceEnrollmentAdminPage() {
                         <th>Full Name</th>
                         <th>Department</th>
                         <th>Photos</th>
+                        <th>Self-enroll</th>
                         <th>Verification</th>
                       </tr>
                     </thead>
                     <tbody>
                       {filteredTableRows.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className={leaveStyles.reqEmpty}>
+                          <td colSpan={6} className={leaveStyles.reqEmpty}>
                             No employees match your search
                           </td>
                         </tr>
@@ -1104,8 +1202,34 @@ export default function FaceEnrollmentAdminPage() {
                                     : styles.enrollPending
                                 }`}
                               >
-                                {row.descriptor_count}/3
+                                {row.photo_count}/5
                               </span>
+                            </td>
+                            <td>
+                              <div
+                                className={styles.toggleCell}
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  className={`${styles.toggleBtn} ${
+                                    row.face_self_enroll_required
+                                      ? styles.toggleOn
+                                      : styles.toggleOff
+                                  }`}
+                                  onClick={() => void handleSelfEnrollToggle(row)}
+                                  title="After clock-in, employee must capture 5 face photos (not activated)"
+                                >
+                                  {row.face_self_enroll_required ? (
+                                    <FaToggleOn />
+                                  ) : (
+                                    <FaToggleOff />
+                                  )}
+                                </button>
+                                <span className={styles.toggleLabel}>
+                                  {row.face_self_enroll_required ? "Required" : "Off"}
+                                </span>
+                              </div>
                             </td>
                             <td>
                               <div

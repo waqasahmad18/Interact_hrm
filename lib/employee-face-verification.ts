@@ -4,6 +4,7 @@ import { isFaceVerificationEnabled } from "@/lib/face-matching";
 import { resolveEmployeeDbId } from "@/lib/resolve-employee-id";
 
 let columnReady: Promise<void> | null = null;
+let selfEnrollColumnReady: Promise<void> | null = null;
 
 export async function ensureFaceVerificationColumn(): Promise<void> {
   if (columnReady) return columnReady;
@@ -18,6 +19,22 @@ export async function ensureFaceVerificationColumn(): Promise<void> {
     }
   })();
   return columnReady;
+}
+
+/** Require self face capture after clock-in (photos only — does not activate verification). */
+export async function ensureFaceSelfEnrollColumn(): Promise<void> {
+  if (selfEnrollColumnReady) return selfEnrollColumnReady;
+  selfEnrollColumnReady = (async () => {
+    try {
+      await pool.execute(
+        `ALTER TABLE hrm_employees
+         ADD COLUMN face_self_enroll_required TINYINT(1) NOT NULL DEFAULT 0`
+      );
+    } catch {
+      // column already exists
+    }
+  })();
+  return selfEnrollColumnReady;
 }
 
 export async function isEmployeeFaceVerificationEnabled(
@@ -95,12 +112,80 @@ export type EmployeeFaceVerificationRow = {
   employee_code: string | null;
   department: string | null;
   face_verification_enabled: boolean;
+  face_self_enroll_required: boolean;
   photo_count: number;
   descriptor_count: number;
 };
 
+export async function isEmployeeFaceSelfEnrollRequired(
+  employeeId: string,
+): Promise<boolean> {
+  await ensureFaceSelfEnrollColumn();
+  const id =
+    (await resolveEmployeeDbId(employeeId)) || String(employeeId || "").trim();
+  if (!id) return false;
+  try {
+    const [rows] = await pool.execute(
+      `SELECT face_self_enroll_required FROM hrm_employees WHERE id = ? LIMIT 1`,
+      [id],
+    );
+    const row = (rows as Array<{ face_self_enroll_required?: number }>)[0];
+    return Number(row?.face_self_enroll_required ?? 0) === 1;
+  } catch {
+    return false;
+  }
+}
+
+export async function setEmployeeFaceSelfEnrollRequired(
+  employeeId: string,
+  required: boolean,
+): Promise<boolean> {
+  await ensureFaceSelfEnrollColumn();
+  const id =
+    (await resolveEmployeeDbId(employeeId)) || String(employeeId || "").trim();
+  if (!id) return false;
+  try {
+    const [result] = await pool.execute(
+      `UPDATE hrm_employees SET face_self_enroll_required = ? WHERE id = ?`,
+      [required ? 1 : 0, id],
+    );
+    return Number((result as { affectedRows?: number }).affectedRows ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
+export async function setEmployeesFaceSelfEnrollRequired(
+  employeeIds: Array<string | number>,
+  required: boolean,
+): Promise<number> {
+  await ensureFaceSelfEnrollColumn();
+  const ids = [
+    ...new Set(
+      employeeIds
+        .map((v) => String(v ?? "").trim())
+        .filter((v) => v.length > 0 && /^\d+$/.test(v)),
+    ),
+  ];
+  if (ids.length === 0) return 0;
+  const placeholders = ids.map(() => "?").join(",");
+  try {
+    const [result] = await pool.execute(
+      `UPDATE hrm_employees SET face_self_enroll_required = ? WHERE id IN (${placeholders})`,
+      [required ? 1 : 0, ...ids],
+    );
+    return Number((result as { affectedRows?: number }).affectedRows ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
 export async function listEmployeesFaceVerification(): Promise<EmployeeFaceVerificationRow[]> {
-  await Promise.all([ensureFaceVerificationColumn(), ensureFaceEnrollmentTable()]);
+  await Promise.all([
+    ensureFaceVerificationColumn(),
+    ensureFaceSelfEnrollColumn(),
+    ensureFaceEnrollmentTable(),
+  ]);
 
   // One joined query (was 3 full-table scans) — keeps Face Enrollment page snappy.
   const [rows] = await pool.query(`
@@ -112,6 +197,7 @@ export async function listEmployeesFaceVerification(): Promise<EmployeeFaceVerif
       e.employee_code,
       d.name AS department_name,
       COALESCE(e.face_verification_enabled, 0) AS face_verification_enabled,
+      COALESCE(e.face_self_enroll_required, 0) AS face_self_enroll_required,
       COALESCE(fe.photo_count, 0) AS photo_count,
       COALESCE(fe.descriptor_count, 0) AS descriptor_count
     FROM hrm_employees e
@@ -146,6 +232,7 @@ export async function listEmployeesFaceVerification(): Promise<EmployeeFaceVerif
       employee_code: raw.employee_code != null ? String(raw.employee_code) : null,
       department: raw.department_name != null ? String(raw.department_name) : null,
       face_verification_enabled: Number(raw.face_verification_enabled ?? 0) === 1,
+      face_self_enroll_required: Number(raw.face_self_enroll_required ?? 0) === 1,
       photo_count: Number(raw.photo_count ?? 0),
       descriptor_count: Number(raw.descriptor_count ?? 0),
     });
