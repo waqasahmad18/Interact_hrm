@@ -212,7 +212,7 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
       const form = new FormData();
       form.append("employee_id", String(employeeId));
       form.append("file", blob, "self-enroll.jpg");
-      form.append("descriptor", descriptorToJson(descriptor));
+      form.append("descriptor", JSON.stringify(descriptorToJson(descriptor)));
       form.append("source", "webcam");
 
       const res = await fetch("/api/face-self-enroll", {
