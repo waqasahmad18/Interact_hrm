@@ -21,6 +21,7 @@ import { RECOMMENDED_ENROLLMENT_MIN } from "@/lib/face-types";
 import { computeClockInLateStatus } from "@/lib/monthly-attendance-status";
 import { getTardyNoteByAttendanceId } from "@/lib/tardy-notes-table";
 import { resolveEmployeeDbId } from "@/lib/resolve-employee-id";
+import { findOpenSessionBreak } from "@/lib/open-session-break";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -122,8 +123,13 @@ export async function GET(req: NextRequest) {
     const needsEnrollment =
       required && photoCount < RECOMMENDED_ENROLLMENT_MAX;
     const gate = await getClockInGate(emp.id);
+    const openBreak = await findOpenSessionBreak(emp.id);
+    // Hide while on break/prayer/refreshment/meeting; show again when break ends.
     const showModal =
-      needsEnrollment && gate.isClockedIn && !gate.tardyPending;
+      needsEnrollment &&
+      gate.isClockedIn &&
+      !gate.tardyPending &&
+      !openBreak.active;
 
     return NextResponse.json({
       success: true,
@@ -137,6 +143,8 @@ export async function GET(req: NextRequest) {
       isClockedIn: gate.isClockedIn,
       isLate: gate.isLate,
       tardyPending: gate.tardyPending,
+      breakActive: openBreak.active,
+      breakKind: openBreak.kind,
       showModal,
       photos: photos.map((p) => ({
         id: p.id,

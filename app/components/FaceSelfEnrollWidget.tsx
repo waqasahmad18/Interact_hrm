@@ -9,7 +9,10 @@ import {
   scanVideoFrame,
 } from "@/lib/face-client-engine";
 import { enrollmentPhotoApiUrl } from "@/lib/enrollment-photo-url";
-import { ATTENDANCE_DATA_CHANGED } from "@/lib/ui-sync/breakPrayerDataRefresh";
+import {
+  ATTENDANCE_DATA_CHANGED,
+  BREAK_DATA_CHANGED,
+} from "@/lib/ui-sync/breakPrayerDataRefresh";
 import { RECOMMENDED_ENROLLMENT_MAX } from "@/lib/face-types";
 import styles from "./face-self-enroll.module.css";
 
@@ -19,6 +22,11 @@ type PhotoRow = {
   source?: string;
   created_at?: string;
 };
+
+/** After Close, wait this long then prompt again until 5 photos are done. */
+const SNOOZE_MS = 90_000;
+/** While enrollment still needed, re-check even if no clock/break event fired. */
+const POLL_MS = 45_000;
 
 const POSE_STEPS = [
   {
@@ -60,9 +68,13 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
   const [doneMsg, setDoneMsg] = useState("");
   const [cameraReady, setCameraReady] = useState(false);
   const [modelsReady, setModelsReady] = useState(false);
+  const [needsEnrollment, setNeedsEnrollment] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const dismissedUntilRef = useRef(0);
+  const snoozeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const completeRef = useRef(false);
 
   useEffect(() => {
     setMounted(true);
@@ -72,6 +84,13 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     setCameraReady(false);
+  }, []);
+
+  const clearSnoozeTimer = useCallback(() => {
+    if (snoozeTimerRef.current) {
+      clearTimeout(snoozeTimerRef.current);
+      snoozeTimerRef.current = null;
+    }
   }, []);
 
   const startCamera = useCallback(async () => {
@@ -97,6 +116,7 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
     const id = String(employeeId || "").trim();
     if (!id) {
       setVisible(false);
+      setNeedsEnrollment(false);
       return;
     }
     try {
@@ -107,31 +127,58 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
       const data = await res.json();
       if (!data.success) {
         setVisible(false);
+        setNeedsEnrollment(false);
         return;
       }
       setPhotos(Array.isArray(data.photos) ? data.photos : []);
-      const show = Boolean(data.showModal);
+      const needs = Boolean(data.needsEnrollment);
+      setNeedsEnrollment(needs);
+      if (!needs) {
+        completeRef.current = true;
+        dismissedUntilRef.current = 0;
+        clearSnoozeTimer();
+      }
+
+      const apiShow = Boolean(data.showModal);
+      const snoozed = Date.now() < dismissedUntilRef.current;
+      const show = apiShow && !snoozed && !completeRef.current;
       setVisible(show);
       if (!show) {
         setError("");
-        setDoneMsg("");
+        if (!apiShow) setDoneMsg("");
       }
     } catch {
       setVisible(false);
     }
-  }, [employeeId]);
+  }, [employeeId, clearSnoozeTimer]);
 
   useEffect(() => {
+    completeRef.current = false;
+    dismissedUntilRef.current = 0;
+    clearSnoozeTimer();
     void refresh();
-  }, [refresh]);
+  }, [refresh, clearSnoozeTimer]);
 
   useEffect(() => {
     const onChanged = () => {
       void refresh();
     };
     window.addEventListener(ATTENDANCE_DATA_CHANGED, onChanged);
-    return () => window.removeEventListener(ATTENDANCE_DATA_CHANGED, onChanged);
+    window.addEventListener(BREAK_DATA_CHANGED, onChanged);
+    return () => {
+      window.removeEventListener(ATTENDANCE_DATA_CHANGED, onChanged);
+      window.removeEventListener(BREAK_DATA_CHANGED, onChanged);
+    };
   }, [refresh]);
+
+  // Keep checking while enrollment still required (admin turned on mid-shift, etc.).
+  useEffect(() => {
+    if (!needsEnrollment || completeRef.current) return;
+    const id = window.setInterval(() => {
+      void refresh();
+    }, POLL_MS);
+    return () => window.clearInterval(id);
+  }, [needsEnrollment, refresh]);
 
   useEffect(() => {
     if (!visible) {
@@ -165,6 +212,21 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [visible]);
+
+  useEffect(() => () => clearSnoozeTimer(), [clearSnoozeTimer]);
+
+  const dismissForNow = () => {
+    if (busy) return;
+    setVisible(false);
+    setError("");
+    stopCamera();
+    dismissedUntilRef.current = Date.now() + SNOOZE_MS;
+    clearSnoozeTimer();
+    snoozeTimerRef.current = setTimeout(() => {
+      snoozeTimerRef.current = null;
+      void refresh();
+    }, SNOOZE_MS);
+  };
 
   const capture = async () => {
     if (busy || !cameraReady || !modelsReady || !videoRef.current) return;
@@ -226,6 +288,10 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
       }
       setPhotos(Array.isArray(data.photos) ? data.photos : []);
       if (data.complete) {
+        completeRef.current = true;
+        setNeedsEnrollment(false);
+        dismissedUntilRef.current = 0;
+        clearSnoozeTimer();
         setDoneMsg("All 5 photos saved. HR will activate face verification later.");
         setTimeout(() => {
           setVisible(false);
@@ -254,8 +320,10 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
         setError(data.error || "Delete failed.");
         return;
       }
+      completeRef.current = false;
+      dismissedUntilRef.current = 0;
+      clearSnoozeTimer();
       await refresh();
-      setVisible(true);
     } catch {
       setError("Delete failed.");
     } finally {
@@ -360,6 +428,18 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
             Retry cam
           </button>
         </div>
+
+        <button
+          type="button"
+          className={styles.btnClose}
+          disabled={busy}
+          onClick={dismissForNow}
+        >
+          Close
+        </button>
+        <p className={styles.closeHint}>
+          You can close for now — this will ask again until all 5 photos are saved.
+        </p>
       </div>
     </div>,
     document.body,
