@@ -12,6 +12,9 @@ import { enrollmentPhotoApiUrl } from "@/lib/enrollment-photo-url";
 import {
   ATTENDANCE_DATA_CHANGED,
   BREAK_DATA_CHANGED,
+  MEETING_DATA_CHANGED,
+  PRAYER_DATA_CHANGED,
+  REFRESHMENT_DATA_CHANGED,
 } from "@/lib/ui-sync/breakPrayerDataRefresh";
 import { RECOMMENDED_ENROLLMENT_MAX } from "@/lib/face-types";
 import styles from "./face-self-enroll.module.css";
@@ -163,11 +166,16 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
     const onChanged = () => {
       void refresh();
     };
-    window.addEventListener(ATTENDANCE_DATA_CHANGED, onChanged);
-    window.addEventListener(BREAK_DATA_CHANGED, onChanged);
+    const events = [
+      ATTENDANCE_DATA_CHANGED,
+      BREAK_DATA_CHANGED,
+      PRAYER_DATA_CHANGED,
+      REFRESHMENT_DATA_CHANGED,
+      MEETING_DATA_CHANGED,
+    ];
+    for (const ev of events) window.addEventListener(ev, onChanged);
     return () => {
-      window.removeEventListener(ATTENDANCE_DATA_CHANGED, onChanged);
-      window.removeEventListener(BREAK_DATA_CHANGED, onChanged);
+      for (const ev of events) window.removeEventListener(ev, onChanged);
     };
   }, [refresh]);
 
