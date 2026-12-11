@@ -83,6 +83,12 @@ export default function FaceEnrollmentAdminPage() {
   const [listSearch, setListSearch] = React.useState("");
   const [listSearchMode, setListSearchMode] = React.useState<ListSearchMode>("both");
   const [deptFilter, setDeptFilter] = React.useState("");
+  const [selfSearch, setSelfSearch] = React.useState("");
+  const [selfSearchMode, setSelfSearchMode] = React.useState<ListSearchMode>("both");
+  const [selfDeptFilter, setSelfDeptFilter] = React.useState("");
+  const [selfStatusFilter, setSelfStatusFilter] = React.useState<"all" | "required" | "off">(
+    "all",
+  );
   const [bulkBusy, setBulkBusy] = React.useState(false);
   const [employeePickerQuery, setEmployeePickerQuery] = React.useState("");
   const [employeePickerOpen, setEmployeePickerOpen] = React.useState(false);
@@ -676,24 +682,43 @@ export default function FaceEnrollmentAdminPage() {
     }));
   }, [employeeRows, employees]);
 
-  const filteredTableRows = React.useMemo(() => {
-    const q = listSearch.trim().toLowerCase();
-    return tableRows.filter((row) => {
-      if (deptFilter && (row.department || "") !== deptFilter) return false;
+  const matchesSearch = React.useCallback(
+    (row: EmployeeVerificationRow, q: string, mode: ListSearchMode) => {
       if (!q) return true;
       const name = row.name.toLowerCase();
       const pseudo = (row.pseudonym || "").toLowerCase();
       const id = String(row.id);
-
-      if (listSearchMode === "name") {
-        return name.includes(q) || id.includes(q);
-      }
-      if (listSearchMode === "pseudonym") {
-        return pseudo.includes(q);
-      }
+      if (mode === "name") return name.includes(q) || id.includes(q);
+      if (mode === "pseudonym") return pseudo.includes(q);
       return name.includes(q) || pseudo.includes(q) || id.includes(q);
+    },
+    [],
+  );
+
+  const filteredTableRows = React.useMemo(() => {
+    const q = listSearch.trim().toLowerCase();
+    return tableRows.filter((row) => {
+      if (deptFilter && (row.department || "") !== deptFilter) return false;
+      return matchesSearch(row, q, listSearchMode);
     });
-  }, [listSearch, listSearchMode, tableRows, deptFilter]);
+  }, [listSearch, listSearchMode, tableRows, deptFilter, matchesSearch]);
+
+  const filteredSelfEnrollRows = React.useMemo(() => {
+    const q = selfSearch.trim().toLowerCase();
+    return tableRows.filter((row) => {
+      if (selfDeptFilter && (row.department || "") !== selfDeptFilter) return false;
+      if (selfStatusFilter === "required" && !row.face_self_enroll_required) return false;
+      if (selfStatusFilter === "off" && row.face_self_enroll_required) return false;
+      return matchesSearch(row, q, selfSearchMode);
+    });
+  }, [
+    selfSearch,
+    selfSearchMode,
+    tableRows,
+    selfDeptFilter,
+    selfStatusFilter,
+    matchesSearch,
+  ]);
 
   const departmentOptions = React.useMemo(() => {
     const set = new Set<string>();
@@ -703,6 +728,11 @@ export default function FaceEnrollmentAdminPage() {
     }
     return [...set].sort((a, b) => a.localeCompare(b));
   }, [tableRows]);
+
+  const selfRequiredCount = React.useMemo(
+    () => tableRows.filter((r) => r.face_self_enroll_required).length,
+    [tableRows],
+  );
 
   async function setVerificationBulk(enabled: boolean) {
     if (!globalFaceEnabled || filteredTableRows.length === 0 || bulkBusy) return;
@@ -739,8 +769,8 @@ export default function FaceEnrollmentAdminPage() {
   }
 
   async function setSelfEnrollBulk(required: boolean) {
-    if (filteredTableRows.length === 0 || bulkBusy) return;
-    const ids = filteredTableRows.map((r) => r.id);
+    if (filteredSelfEnrollRows.length === 0 || bulkBusy) return;
+    const ids = filteredSelfEnrollRows.map((r) => r.id);
     setBulkBusy(true);
     setEmployeeRows((prev) =>
       prev.map((e) =>
@@ -761,8 +791,8 @@ export default function FaceEnrollmentAdminPage() {
       }
       toastSuccess(
         required
-          ? `Self-enroll required: ${data.updated ?? ids.length} (filtered)`
-          : `Self-enroll cleared: ${data.updated ?? ids.length} (filtered)`,
+          ? `Self-enroll ON for ${data.updated ?? ids.length} (filtered)`
+          : `Self-enroll OFF for ${data.updated ?? ids.length} (filtered)`,
       );
     } catch {
       await loadEmployeeList();
@@ -771,6 +801,36 @@ export default function FaceEnrollmentAdminPage() {
       setBulkBusy(false);
     }
   }
+
+  const renderSearchModeGroup = (
+    mode: ListSearchMode,
+    setMode: (m: ListSearchMode) => void,
+    label: string,
+  ) => (
+    <div className={styles.searchModeGroup} role="group" aria-label={label}>
+      <button
+        type="button"
+        className={mode === "name" ? styles.searchModeActive : styles.searchModeBtn}
+        onClick={() => setMode("name")}
+      >
+        Name
+      </button>
+      <button
+        type="button"
+        className={mode === "pseudonym" ? styles.searchModeActive : styles.searchModeBtn}
+        onClick={() => setMode("pseudonym")}
+      >
+        Pseudonym
+      </button>
+      <button
+        type="button"
+        className={mode === "both" ? styles.searchModeActive : styles.searchModeBtn}
+        onClick={() => setMode("both")}
+      >
+        Both
+      </button>
+    </div>
+  );
 
   const serviceOk = modelsReady && (service?.configured ?? true);
   const canAddPhotos =
@@ -784,8 +844,8 @@ export default function FaceEnrollmentAdminPage() {
           <div>
             <h1 className={adminStyles.pageHeaderTitle}>Face Enrollment</h1>
             <p className={styles.pageSub}>
-              Enroll faces, require self-capture after clock-in (photos only), and activate
-              verification separately
+              Enroll photos · require self-enroll by department/employee · activate verification
+              separately
             </p>
           </div>
           <div className={styles.statusBar}>
@@ -1039,13 +1099,21 @@ export default function FaceEnrollmentAdminPage() {
             </div>
           )}
         </div>
+        </div>
 
-        <div className={styles.card}>
-          <h2 className={styles.cardTitle}>Self-enroll &amp; verification</h2>
-          <p className={styles.pageSub} style={{ marginTop: 4, marginBottom: 10 }}>
-            Use <strong>Self-enroll</strong> to require 5 photos after clock-in (save only).
-            Use <strong>Verification</strong> separately to activate face check.
-          </p>
+        <div className={`${styles.card} ${styles.selfEnrollSection}`}>
+          <div className={styles.sectionHead}>
+            <div>
+              <h2 className={styles.cardTitle}>Require self-enroll</h2>
+              <p className={styles.sectionHint}>
+                Filter by department or employee, then turn ON. After clock-in they capture 5
+                photos (saved only — verification stays Inactive until you activate below).
+              </p>
+            </div>
+            <span className={styles.sectionStat}>
+              {selfRequiredCount} required
+            </span>
+          </div>
           {listError && <div className={`${styles.alert} ${styles.alertError}`}>{listError}</div>}
           {listLoading ? (
             <p className={styles.loadingText}>Loading employees…</p>
@@ -1054,37 +1122,172 @@ export default function FaceEnrollmentAdminPage() {
           ) : (
             <>
               <div className={leaveStyles.toolbar}>
-                <div className={styles.searchModeGroup} role="group" aria-label="Search by">
-                  <button
-                    type="button"
-                    className={
-                      listSearchMode === "name" ? styles.searchModeActive : styles.searchModeBtn
-                    }
-                    onClick={() => setListSearchMode("name")}
-                  >
-                    Name
-                  </button>
-                  <button
-                    type="button"
-                    className={
-                      listSearchMode === "pseudonym"
-                        ? styles.searchModeActive
-                        : styles.searchModeBtn
-                    }
-                    onClick={() => setListSearchMode("pseudonym")}
-                  >
-                    Pseudonym
-                  </button>
-                  <button
-                    type="button"
-                    className={
-                      listSearchMode === "both" ? styles.searchModeActive : styles.searchModeBtn
-                    }
-                    onClick={() => setListSearchMode("both")}
-                  >
-                    Both
-                  </button>
+                {renderSearchModeGroup(selfSearchMode, setSelfSearchMode, "Self-enroll search by")}
+                <div className={leaveStyles.searchWrap}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                    <circle cx="11" cy="11" r="7" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                  </svg>
+                  <input
+                    type="search"
+                    className={leaveStyles.toolbarSearch}
+                    placeholder="Search employee…"
+                    value={selfSearch}
+                    onChange={(e) => setSelfSearch(e.target.value)}
+                    autoComplete="off"
+                  />
                 </div>
+                <select
+                  className={leaveStyles.toolbarSelect}
+                  value={selfDeptFilter}
+                  onChange={(e) => setSelfDeptFilter(e.target.value)}
+                  aria-label="Self-enroll department"
+                >
+                  <option value="">All departments</option>
+                  {departmentOptions.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className={leaveStyles.toolbarSelect}
+                  value={selfStatusFilter}
+                  onChange={(e) =>
+                    setSelfStatusFilter(e.target.value as "all" | "required" | "off")
+                  }
+                  aria-label="Self-enroll status"
+                >
+                  <option value="all">All status</option>
+                  <option value="required">Required only</option>
+                  <option value="off">Off only</option>
+                </select>
+                <button
+                  type="button"
+                  className={styles.selfEnrollOnBtn}
+                  disabled={bulkBusy || filteredSelfEnrollRows.length === 0}
+                  onClick={() => void setSelfEnrollBulk(true)}
+                  title="Turn self-enroll ON for filtered employees"
+                >
+                  Turn ON ({filteredSelfEnrollRows.length})
+                </button>
+                <button
+                  type="button"
+                  className={styles.selfEnrollOffBtn}
+                  disabled={bulkBusy || filteredSelfEnrollRows.length === 0}
+                  onClick={() => void setSelfEnrollBulk(false)}
+                  title="Turn self-enroll OFF for filtered employees"
+                >
+                  Turn OFF ({filteredSelfEnrollRows.length})
+                </button>
+              </div>
+              <div className={leaveStyles.reqTableShell}>
+                <div className={`${tableStyles.mgmtAttScroll} ${styles.enrollCompactWrapper}`}>
+                  <table className={`${leaveStyles.reqTable} ${styles.selfEnrollTable}`}>
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Full Name</th>
+                        <th>Department</th>
+                        <th>Photos</th>
+                        <th>Self-enroll</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredSelfEnrollRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className={leaveStyles.reqEmpty}>
+                            No employees match these filters
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredSelfEnrollRows.map((row) => (
+                          <tr key={`self-${row.id}`}>
+                            <td className={leaveStyles.reqId}>{row.id}</td>
+                            <td>
+                              <EmployeeTableNameCell
+                                name={row.name}
+                                employeeId={row.id}
+                                photo={getPhoto(row.id)}
+                                onOpen={() =>
+                                  openFromRow({
+                                    employee_id: row.id,
+                                    employee_name: row.name,
+                                    pseudonym: row.pseudonym,
+                                    department_name: row.department,
+                                  })
+                                }
+                              />
+                              {row.pseudonym ? (
+                                <div className={styles.empCode}>{row.pseudonym}</div>
+                              ) : row.employee_code ? (
+                                <div className={styles.empCode}>{row.employee_code}</div>
+                              ) : null}
+                            </td>
+                            <td>{row.department || "—"}</td>
+                            <td>
+                              <span
+                                className={`${styles.enrollBadge} ${
+                                  row.photo_count >= 5
+                                    ? styles.enrollReady
+                                    : styles.enrollPending
+                                }`}
+                              >
+                                {row.photo_count}/5
+                              </span>
+                            </td>
+                            <td>
+                              <div className={styles.toggleCell}>
+                                <button
+                                  type="button"
+                                  className={`${styles.toggleBtn} ${
+                                    row.face_self_enroll_required
+                                      ? styles.toggleOn
+                                      : styles.toggleOff
+                                  }`}
+                                  onClick={() => void handleSelfEnrollToggle(row)}
+                                  title="Require 5 face photos after clock-in (not activated)"
+                                >
+                                  {row.face_self_enroll_required ? (
+                                    <FaToggleOn />
+                                  ) : (
+                                    <FaToggleOff />
+                                  )}
+                                </button>
+                                <span className={styles.toggleLabel}>
+                                  {row.face_self_enroll_required ? "Required" : "Off"}
+                                </span>
+                              </div>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className={styles.card}>
+          <div className={styles.sectionHead}>
+            <div>
+              <h2 className={styles.cardTitle}>Face verification (Active / Inactive)</h2>
+              <p className={styles.sectionHint}>
+                Separate from self-enroll. Activate only after photos are ready — this turns on
+                face check for clock / breaks.
+              </p>
+            </div>
+          </div>
+          {listLoading ? (
+            <p className={styles.loadingText}>Loading employees…</p>
+          ) : tableRows.length === 0 ? (
+            <p className={styles.emptyState}>No employees</p>
+          ) : (
+            <>
+              <div className={leaveStyles.toolbar}>
+                {renderSearchModeGroup(listSearchMode, setListSearchMode, "Verification search by")}
                 <div className={leaveStyles.searchWrap}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
                     <circle cx="11" cy="11" r="7" />
@@ -1109,7 +1312,7 @@ export default function FaceEnrollmentAdminPage() {
                   className={leaveStyles.toolbarSelect}
                   value={deptFilter}
                   onChange={(e) => setDeptFilter(e.target.value)}
-                  aria-label="Department"
+                  aria-label="Verification department"
                 >
                   <option value="">All departments</option>
                   {departmentOptions.map((d) => (
@@ -1136,49 +1339,30 @@ export default function FaceEnrollmentAdminPage() {
                 >
                   Inactive all
                 </button>
-                <button
-                  type="button"
-                  className={tableStyles.mgmtAttGhostBtn}
-                  disabled={bulkBusy || filteredTableRows.length === 0}
-                  onClick={() => void setSelfEnrollBulk(true)}
-                  title="Require self face capture after clock-in for filtered rows (photos only)"
-                >
-                  Require self-enroll
-                </button>
-                <button
-                  type="button"
-                  className={tableStyles.mgmtAttGhostBtn}
-                  disabled={bulkBusy || filteredTableRows.length === 0}
-                  onClick={() => void setSelfEnrollBulk(false)}
-                  title="Clear self-enroll requirement for filtered rows"
-                >
-                  Clear self-enroll
-                </button>
               </div>
               <div className={leaveStyles.reqTableShell}>
                 <div className={`${tableStyles.mgmtAttScroll} ${styles.enrollCompactWrapper}`}>
-                  <table className={`${leaveStyles.reqTable} ${styles.faceEnrollTableFit}`}>
+                  <table className={`${leaveStyles.reqTable} ${styles.verifyTable}`}>
                     <thead>
                       <tr>
                         <th>ID</th>
                         <th>Full Name</th>
                         <th>Department</th>
                         <th>Photos</th>
-                        <th>Self-enroll</th>
                         <th>Verification</th>
                       </tr>
                     </thead>
                     <tbody>
                       {filteredTableRows.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className={leaveStyles.reqEmpty}>
+                          <td colSpan={5} className={leaveStyles.reqEmpty}>
                             No employees match your search
                           </td>
                         </tr>
                       ) : (
                         filteredTableRows.map((row) => (
                           <tr
-                            key={row.id}
+                            key={`verify-${row.id}`}
                             className={String(row.id) === employeeId ? styles.selectedRow : undefined}
                             onClick={() => setEmployeeId(String(row.id))}
                             style={{ cursor: "pointer" }}
@@ -1224,32 +1408,6 @@ export default function FaceEnrollmentAdminPage() {
                                 <button
                                   type="button"
                                   className={`${styles.toggleBtn} ${
-                                    row.face_self_enroll_required
-                                      ? styles.toggleOn
-                                      : styles.toggleOff
-                                  }`}
-                                  onClick={() => void handleSelfEnrollToggle(row)}
-                                  title="After clock-in, employee must capture 5 face photos (not activated)"
-                                >
-                                  {row.face_self_enroll_required ? (
-                                    <FaToggleOn />
-                                  ) : (
-                                    <FaToggleOff />
-                                  )}
-                                </button>
-                                <span className={styles.toggleLabel}>
-                                  {row.face_self_enroll_required ? "Required" : "Off"}
-                                </span>
-                              </div>
-                            </td>
-                            <td>
-                              <div
-                                className={styles.toggleCell}
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <button
-                                  type="button"
-                                  className={`${styles.toggleBtn} ${
                                     row.face_verification_enabled
                                       ? styles.toggleOn
                                       : styles.toggleOff
@@ -1277,7 +1435,6 @@ export default function FaceEnrollmentAdminPage() {
               </div>
             </>
           )}
-        </div>
         </div>
       </div>
       {popup}
