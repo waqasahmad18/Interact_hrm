@@ -111,10 +111,6 @@ function HeroSearch() {
 type NavTab = { name: string; path: string; icon: React.ReactNode };
 type MenuItem = { name?: string; path?: string };
 
-function sidebarDropdownMaxHeightPx(itemCount: number) {
-  return Math.max(100, itemCount * 48 + 16);
-}
-
 function pathBase(p: string) {
   return String(p || "").split("?")[0];
 }
@@ -502,7 +498,6 @@ function buildManualHrNav(tabs: NavTab[]): {
 function EmployeeSidebarNav({ tabs }: { tabs: NavTab[] }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const router = useRouter();
   const [query, setQuery] = React.useState("");
   const [openMap, setOpenMap] = React.useState<Record<string, boolean>>({});
 
@@ -564,7 +559,7 @@ function EmployeeSidebarNav({ tabs }: { tabs: NavTab[] }) {
     const childActive = items.some((t) => navTabIsActive(pathname, searchParams, t.path));
 
     return (
-      <React.Fragment key={def.key}>
+      <div key={def.key} className={empStyles.navDropdownBlock}>
         <div
           className={`${styles.navItem} ${empStyles.navItemPdf} ${
             isOpen || childActive ? styles.navItemOpen : ""
@@ -586,56 +581,33 @@ function EmployeeSidebarNav({ tabs }: { tabs: NavTab[] }) {
             {isOpen ? <FiChevronDown /> : <FiChevronRight />}
           </span>
         </div>
-        <div
-          style={{
-            overflow: "hidden",
-            maxHeight: isOpen ? sidebarDropdownMaxHeightPx(items.length) : 0,
-            opacity: isOpen ? 1 : 0,
-            marginBottom: isOpen ? 2 : 0,
-            transition:
-              "max-height 0.38s cubic-bezier(0.4,0,0.2,1), opacity 0.25s, margin 0.3s",
-          }}
-        >
-          <div
-            className={`${styles.navDropdownPanel} ${
-              isOpen ? styles.navDropdownPanelOpen : ""
-            }`}
-            style={{ padding: isOpen ? "4px 0" : "0" }}
-          >
+        {isOpen ? (
+          <div className={empStyles.navDropdownPanel}>
             {items.map((sub) => {
               const isActive = navTabIsActive(pathname, searchParams, sub.path);
               const label = displayTabName(sub);
               return (
-                <div
+                <Link
                   key={sub.path}
-                  role="link"
-                  tabIndex={0}
-                  onClick={() => router.push(sub.path)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      router.push(sub.path);
-                    }
-                  }}
+                  href={sub.path}
+                  prefetch={false}
                   className={
                     isActive
-                      ? `${styles.navItem} ${styles.navSubItem} ${styles.navItemActive} ${empStyles.navItemPdf} ${empStyles.navItemPdfActive}`
-                      : `${styles.navItem} ${styles.navSubItem} ${empStyles.navItemPdf}`
+                      ? `${empStyles.navSubItem} ${empStyles.navSubItemActive}`
+                      : empStyles.navSubItem
                   }
+                  onClick={(e) => {
+                    if (isActive) e.preventDefault();
+                  }}
                 >
-                  <span
-                    className={`${styles.navIcon} ${empStyles.navIconPdf}`}
-                    style={{ fontSize: "1.02rem", minWidth: 22 }}
-                  >
-                    {sub.icon}
-                  </span>
-                  <span className={empStyles.navLabelPdf}>{label}</span>
-                </div>
+                  <span className={empStyles.navSubIcon}>{sub.icon}</span>
+                  <span className={empStyles.navSubLabel}>{label}</span>
+                </Link>
               );
             })}
           </div>
-        </div>
-      </React.Fragment>
+        ) : null}
+      </div>
     );
   };
 
