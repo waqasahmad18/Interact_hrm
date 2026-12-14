@@ -134,14 +134,20 @@ function navTabIsActive(
   // Exact path match (Break / Prayer / Attendance each have their own path).
   if (path === tabBase) return true;
 
-  // Attendance hub root must NOT stay active on /summaries/break|prayer|meeting.
+  // Single Summaries hub tab stays active on all summary views (admin-style).
   if (
     tabBase === "/employee-dashboard/summaries" ||
     tabBase === "/summaries"
   ) {
-    if (path === tabBase) {
-      const view = searchParams?.get("view");
-      return !view || view === "attendance";
+    if (
+      path === tabBase ||
+      path.startsWith(`${tabBase}/`) ||
+      path === "/employee-dashboard/summaries" ||
+      path.startsWith("/employee-dashboard/summaries/") ||
+      path === "/summaries" ||
+      path.startsWith("/summaries/")
+    ) {
+      return true;
     }
     return false;
   }
@@ -337,13 +343,16 @@ function isFinanceTab(tab: NavTab) {
 
 function displayTabName(tab: NavTab) {
   const p = pathBase(tab.path);
-  if (p === "/employee-dashboard/summaries") return "Attendance Summary";
-  if (p === "/employee-dashboard/summaries/break") return "Break Summary";
-  if (p === "/employee-dashboard/summaries/prayer") return "Prayer Summary";
-  if (p === "/employee-dashboard/summaries/meeting") return "Meeting Summary";
-  if (tab.name === "Prayer Break Summary") return "Prayer Summary";
+  if (p === "/employee-dashboard/summaries" || p.startsWith("/employee-dashboard/summaries/")) {
+    return "Summaries";
+  }
   if (tab.name === "Leaves") return "Leave";
   return tab.name;
+}
+
+function isSummariesHubPath(path: string) {
+  const p = pathBase(path);
+  return p === "/employee-dashboard/summaries" || p.startsWith("/employee-dashboard/summaries/");
 }
 
 function takeMatching(tabs: NavTab[], pred: (t: NavTab) => boolean, used: Set<string>) {
@@ -363,13 +372,6 @@ function buildManualHrNav(tabs: NavTab[]): {
   rest: NavTab[];
 } {
   const used = new Set<string>();
-  const byPath = new Map(tabs.map((t) => [t.path, t]));
-  const ensure = (path: string, name: string) => {
-    const existing = byPath.get(path) || tabs.find((t) => pathBase(t.path) === pathBase(path));
-    if (existing) return existing;
-    return { name, path, icon: iconForPath(path, name) };
-  };
-
   const top: NavTab[] = [];
   for (const path of [
     "/employee-dashboard",
@@ -397,19 +399,27 @@ function buildManualHrNav(tabs: NavTab[]): {
     return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
   });
 
-  const attendanceRaw = takeMatching(tabs, isAttendanceTab, used);
-  // If any summary/manage attendance permission exists, also offer Meeting Summary.
-  const hasSummaryAccess = attendanceRaw.some((t) =>
-    pathBase(t.path).includes("/summaries"),
-  );
-  if (hasSummaryAccess && !attendanceRaw.some((t) => pathBase(t.path).endsWith("/meeting"))) {
-    attendanceRaw.push(ensure("/employee-dashboard/summaries/meeting", "Meeting Summary"));
+  // Admin-style: one Summaries hub (page dropdown switches Attendance/Break/Prayer/…)
+  // plus Manage Attendance / Manage Breaks — not separate summary sidebar tabs.
+  const attendanceCollected = takeMatching(tabs, isAttendanceTab, used);
+  const hasSummaryAccess = attendanceCollected.some((t) => isSummariesHubPath(t.path));
+  const attendanceRaw: NavTab[] = [];
+  if (hasSummaryAccess) {
+    attendanceRaw.push({
+      name: "Summaries",
+      path: "/employee-dashboard/summaries",
+      icon: <FaClipboardList />,
+    });
+  }
+  for (const t of attendanceCollected) {
+    const p = pathBase(t.path);
+    if (isSummariesHubPath(t.path)) continue;
+    if (p === "/employee-dashboard/manage-attendance" || p === "/employee-dashboard/manage-breaks") {
+      attendanceRaw.push(t);
+    }
   }
   const attendanceOrder = [
     "/employee-dashboard/summaries",
-    "/employee-dashboard/summaries/break",
-    "/employee-dashboard/summaries/prayer",
-    "/employee-dashboard/summaries/meeting",
     "/employee-dashboard/manage-attendance",
     "/employee-dashboard/manage-breaks",
   ];
