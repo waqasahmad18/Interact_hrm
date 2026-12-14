@@ -30,16 +30,7 @@ import {
   FaEdit,
   FaKey,
   FaBoxes,
-  FaUserPlus,
-  FaListAlt,
-  FaCalendarCheck,
-  FaClock,
-  FaBuilding,
-  FaFolderOpen,
-  FaImages,
-  FaChartBar,
 } from "react-icons/fa";
-import { FiChevronDown, FiChevronRight } from "react-icons/fi";
 import styles from "../layout-dashboard.module.css";
 import empStyles from "./emp-shell.module.css";
 import { fetchShellBranding } from "../shell-branding-api";
@@ -114,81 +105,8 @@ function HeroSearch() {
   );
 }
 
-type NavTab = {
-  name: string;
-  path: string;
-  icon: React.ReactNode;
-  group?: string;
-};
-type MenuItem = { name?: string; path?: string; group?: string };
-
-function sidebarDropdownMaxHeightPx(itemCount: number) {
-  return Math.max(100, itemCount * 50 + 16);
-}
-
-const ONBOARD_PATHS = new Set([
-  "/employee-dashboard/add-employee",
-  "/employee-dashboard/employee-list",
-  "/employee-dashboard/face-enrollment",
-  "/employee-dashboard/employee-credentials",
-]);
-
-const PEOPLE_FLAT_PATHS = new Set([
-  "/employee-dashboard/recruitment",
-  "/employee-dashboard/employee-files",
-  "/employee-dashboard/formats-library",
-  "/employee-dashboard/pending-appraisals",
-  "/employee-dashboard/medical-tracker",
-]);
-
-function pathBase(p: string) {
-  return String(p || "").split("?")[0];
-}
-
-function inferTabGroup(path: string, name: string, group?: string): string {
-  if (group) return group;
-  const p = pathBase(path);
-  const n = name.toLowerCase();
-  if (p.includes("leave") || p.includes("calendar") || n.includes("leave")) return "leave";
-  if (
-    p.includes("attendance") ||
-    p.includes("summaries") ||
-    p.includes("break") ||
-    p.includes("prayer") ||
-    p.includes("tungsten") ||
-    p.includes("presence") ||
-    p.includes("/time")
-  ) {
-    return "attendance";
-  }
-  if (p.includes("payroll") || p.includes("commission") || p.includes("advance") || p.includes("loan") || p.includes("claims") || p.includes("financial") || p.includes("salary")) {
-    return "payroll";
-  }
-  if (p.includes("shift")) return "shifts";
-  if (ONBOARD_PATHS.has(p) || PEOPLE_FLAT_PATHS.has(p)) return "people";
-  if (p.includes("system-control")) return "system";
-  if (
-    p.includes("ticket") ||
-    p.includes("department") ||
-    p.includes("inventory") ||
-    p.includes("login-carousel") ||
-    p.includes("company-policy") ||
-    p.includes("events")
-  ) {
-    return "ops";
-  }
-  if (
-    p === "/employee-dashboard" ||
-    p.includes("my-info") ||
-    p.includes("my-team") ||
-    p.includes("leave-ledger") ||
-    p.includes("my-tickets") ||
-    p.includes("performance")
-  ) {
-    return "core";
-  }
-  return "ops";
-}
+type NavTab = { name: string; path: string; icon: React.ReactNode };
+type MenuItem = { name?: string; path?: string };
 
 /** Match sidebar tab — summaries use distinct paths (/summaries/break). */
 function navTabIsActive(
@@ -243,14 +161,14 @@ function navTabIsActive(
 }
 
 /** Bump when menu paths change so stale localStorage links (e.g. ?view=) refresh. */
-const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v6";
+const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v5";
 
 const BASE_EMPLOYEE_TABS: NavTab[] = [
-  { name: "Employee Dashboard", path: "/employee-dashboard", icon: <FaTachometerAlt />, group: "core" },
-  { name: "My Info", path: "/employee-dashboard/my-info", icon: <FaUser />, group: "core" },
-  { name: "My Team", path: "/employee-dashboard/my-team", icon: <FaUsers />, group: "core" },
-  { name: "Leave Ledger", path: "/employee-dashboard/leave-ledger", icon: <FaFileAlt />, group: "core" },
-  { name: "My Ticket Inbox", path: "/employee-dashboard/my-tickets", icon: <FaInbox />, group: "core" },
+  { name: "Employee Dashboard", path: "/employee-dashboard", icon: <FaTachometerAlt /> },
+  { name: "My Info", path: "/employee-dashboard/my-info", icon: <FaUser /> },
+  { name: "My Team", path: "/employee-dashboard/my-team", icon: <FaUsers /> },
+  { name: "Leave Ledger", path: "/employee-dashboard/leave-ledger", icon: <FaFileAlt /> },
+  { name: "My Ticket Inbox", path: "/employee-dashboard/my-tickets", icon: <FaInbox /> },
 ];
 
 function buildAccessTabsFromPayload(
@@ -264,7 +182,6 @@ function buildAccessTabsFromPayload(
       name: "Ticket Inbox",
       path: "/employee-dashboard/tickets",
       icon: iconForPath("/employee-dashboard/tickets", "Ticket Inbox"),
-      group: "ops",
     });
   }
   for (const item of menu) {
@@ -272,8 +189,7 @@ function buildAccessTabsFromPayload(
     const name = String(item.name || "");
     if (!path || !name || basePaths.has(path)) continue;
     if (tabs.some((t) => t.path === path)) continue;
-    const group = inferTabGroup(path, name, item.group);
-    tabs.push({ name, path, icon: iconForPath(path, name), group });
+    tabs.push({ name, path, icon: iconForPath(path, name) });
   }
   return tabs;
 }
@@ -327,22 +243,16 @@ function iconForPath(path: string, name: string): React.ReactNode {
   if (path.includes("commission")) return <FaChartLine />;
   if (path.includes("advance")) return <FaCreditCard />;
   if (path.includes("loan")) return <FaHandshake />;
-  if (path.includes("claims") || path.includes("medical")) return <FaNotesMedical />;
+  if (path.includes("claims")) return <FaNotesMedical />;
   if (path.includes("payroll")) return <FaWallet />;
   if (path.includes("financial")) return <FaLandmark />;
   if (path.includes("system-control")) return <FaCog />;
   if (path.includes("inventory") || name.includes("Inventory")) return <FaBoxes />;
-  if (path.includes("credential")) return <FaKey />;
-  if (path.includes("face-enrollment")) return <FaUser />;
-  if (path.includes("recruitment") || path.includes("add-employee")) return <FaUserPlus />;
-  if (path.includes("employee-list")) return <FaListAlt />;
-  if (path.includes("files")) return <FaFolderOpen />;
-  if (path.includes("formats")) return <FaFileAlt />;
-  if (path.includes("departments")) return <FaBuilding />;
-  if (path.includes("login-carousel") || path.includes("events")) return <FaImages />;
-  if (path.includes("performance")) return <FaChartBar />;
-  if (path.includes("shift-scheduler")) return <FaCalendarCheck />;
-  if (path.includes("shift-management")) return <FaClock />;
+  if (path.includes("credential") || path.includes("face-enrollment")) return <FaKey />;
+  if (path.includes("files") || path.includes("formats")) return <FaFileAlt />;
+  if (path.includes("employee-list") || path.includes("add-employee") || path.includes("departments")) {
+    return <FaUsers />;
+  }
   if (path.includes("manage-") || path.includes("shift")) return <FaEdit />;
   if (path.includes("monthly") || path.includes("summary") || path.includes("tungsten") || path.includes("presence")) {
     return <FaFileAlt />;
@@ -368,306 +278,42 @@ const PREFETCH_PATHS = [
   "/employee-dashboard/employee-files",
 ];
 
-type HrNavDropdown = {
-  kind: "dropdown";
-  key: string;
-  name: string;
-  icon: React.ReactNode;
-  items: NavTab[];
-};
-type HrNavFlat = { kind: "flat"; tab: NavTab };
-type HrNavEntry = HrNavDropdown | HrNavFlat;
-
-function buildHrSidebarEntries(tabs: NavTab[]): {
-  personal: NavTab[];
-  hr: HrNavEntry[];
-} {
-  const personal: NavTab[] = [];
-  const used = new Set<string>();
-
-  for (const base of BASE_EMPLOYEE_TABS) {
-    const hit = tabs.find((t) => t.path === base.path) || base;
-    personal.push(hit);
-    used.add(hit.path);
-  }
-  for (const tab of tabs) {
-    if (used.has(tab.path)) continue;
-    const g = inferTabGroup(tab.path, tab.name, tab.group);
-    if (g === "core" || pathBase(tab.path).includes("performance")) {
-      personal.push(tab);
-      used.add(tab.path);
-    }
-  }
-
-  const rest = tabs.filter((t) => !used.has(t.path));
-  const take = (pred: (t: NavTab) => boolean) => {
-    const out: NavTab[] = [];
-    for (const t of rest) {
-      if (used.has(t.path)) continue;
-      if (pred(t)) {
-        out.push(t);
-        used.add(t.path);
-      }
-    }
-    return out;
-  };
-
-  const leave = take((t) => inferTabGroup(t.path, t.name, t.group) === "leave");
-  const attendance = take(
-    (t) => inferTabGroup(t.path, t.name, t.group) === "attendance",
-  );
-  const recruitment = take((t) => pathBase(t.path) === "/employee-dashboard/recruitment");
-  const ticketInbox = take((t) => pathBase(t.path) === "/employee-dashboard/tickets");
-  const employeeFiles = take((t) => pathBase(t.path) === "/employee-dashboard/employee-files");
-  const formTemplates = take((t) => pathBase(t.path) === "/employee-dashboard/formats-library");
-  const medical = take((t) => pathBase(t.path) === "/employee-dashboard/medical-tracker");
-  const appraisals = take((t) => pathBase(t.path) === "/employee-dashboard/pending-appraisals");
-  const onboard = take((t) => ONBOARD_PATHS.has(pathBase(t.path)));
-  const shifts = take((t) => inferTabGroup(t.path, t.name, t.group) === "shifts");
-  const payroll = take((t) => inferTabGroup(t.path, t.name, t.group) === "payroll");
-  const leftover = take(() => true);
-
-  const hr: HrNavEntry[] = [];
-  if (leave.length) {
-    hr.push({ kind: "dropdown", key: "pto", name: "PTO", icon: <FaCalendarAlt />, items: leave });
-  }
-  if (attendance.length) {
-    hr.push({
-      kind: "dropdown",
-      key: "attendance",
-      name: "Attendance",
-      icon: <FaClipboardList />,
-      items: attendance,
-    });
-  }
-  for (const t of [
-    ...recruitment,
-    ...ticketInbox,
-    ...employeeFiles,
-    ...formTemplates,
-    ...medical,
-    ...appraisals,
-  ]) {
-    hr.push({ kind: "flat", tab: t });
-  }
-  if (onboard.length) {
-    hr.push({
-      kind: "dropdown",
-      key: "onboard",
-      name: "Onboard",
-      icon: <FaUserPlus />,
-      items: onboard,
-    });
-  }
-  if (shifts.length) {
-    hr.push({
-      kind: "dropdown",
-      key: "shifts",
-      name: "Shifts",
-      icon: <FaCalendarCheck />,
-      items: shifts,
-    });
-  }
-  if (payroll.length) {
-    hr.push({
-      kind: "dropdown",
-      key: "payroll",
-      name: "Payroll",
-      icon: <FaWallet />,
-      items: payroll,
-    });
-  }
-  for (const t of leftover) {
-    hr.push({ kind: "flat", tab: t });
-  }
-
-  return { personal, hr };
-}
-
 function EmployeeSidebarNav({ tabs }: { tabs: NavTab[] }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const router = useRouter();
-  const [query, setQuery] = React.useState("");
-  const [openMap, setOpenMap] = React.useState<Record<string, boolean>>({});
-
-  const { personal, hr } = React.useMemo(() => buildHrSidebarEntries(tabs), [tabs]);
-  const q = query.trim().toLowerCase();
-
-  React.useEffect(() => {
-    setOpenMap((prev) => {
-      const next = { ...prev };
-      let changed = false;
-      for (const entry of hr) {
-        if (entry.kind !== "dropdown") continue;
-        const active = entry.items.some((t) =>
-          navTabIsActive(pathname, searchParams, t.path),
-        );
-        if (active && !next[entry.key]) {
-          next[entry.key] = true;
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [pathname, searchParams, hr]);
-
-  const matchesQuery = (name: string) =>
-    !q || name.toLowerCase().includes(q);
-
-  const renderFlatLink = (tab: NavTab, idx?: number) => {
-    const isActive = navTabIsActive(pathname, searchParams, tab.path);
-    return (
-      <Link
-        key={tab.path || idx}
-        href={tab.path}
-        prefetch={false}
-        className={
-          isActive
-            ? `${styles.navItem} ${styles.navItemActive} ${empStyles.navItemPdf} ${empStyles.navItemPdfActive}`
-            : `${styles.navItem} ${empStyles.navItemPdf}`
-        }
-        onClick={(e) => {
-          if (isActive) e.preventDefault();
-        }}
-      >
-        <span className={`${styles.navIcon} ${empStyles.navIconPdf}`}>{tab.icon}</span>
-        {tab.name === "Employee Dashboard" ? (
-          <span className={`${empStyles.navLabelPdf} ${empStyles.navLabelStacked}`}>
-            <span className={empStyles.navLabelLine}>Employee</span>
-            <span className={empStyles.navLabelLine}>Dashboard</span>
-          </span>
-        ) : (
-          <span className={empStyles.navLabelPdf}>{tab.name}</span>
-        )}
-      </Link>
-    );
-  };
-
-  const renderDropdown = (entry: HrNavDropdown) => {
-    const items = q
-      ? entry.items.filter((t) => matchesQuery(t.name) || matchesQuery(entry.name))
-      : entry.items;
-    if (!items.length) return null;
-    const isOpen = q ? true : Boolean(openMap[entry.key]);
-    const childActive = items.some((t) =>
-      navTabIsActive(pathname, searchParams, t.path),
-    );
-    return (
-      <React.Fragment key={entry.key}>
-        <div
-          className={`${styles.navItem} ${empStyles.navItemPdf} ${
-            isOpen || childActive ? styles.navItemOpen : ""
-          }`}
-          onClick={() =>
-            setOpenMap((m) => ({ ...m, [entry.key]: !m[entry.key] }))
-          }
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              setOpenMap((m) => ({ ...m, [entry.key]: !m[entry.key] }));
-            }
-          }}
-        >
-          <span className={`${styles.navIcon} ${empStyles.navIconPdf}`}>{entry.icon}</span>
-          <span className={empStyles.navLabelPdf}>{entry.name}</span>
-          <span className={styles.navChevron}>
-            {isOpen ? <FiChevronDown /> : <FiChevronRight />}
-          </span>
-        </div>
-        <div
-          style={{
-            overflow: "hidden",
-            maxHeight: isOpen ? sidebarDropdownMaxHeightPx(items.length) : 0,
-            opacity: isOpen ? 1 : 0,
-            marginBottom: isOpen ? 2 : 0,
-            transition:
-              "max-height 0.38s cubic-bezier(0.4,0,0.2,1), opacity 0.25s, margin 0.3s",
-          }}
-        >
-          <div
-            className={`${styles.navDropdownPanel} ${
-              isOpen ? styles.navDropdownPanelOpen : ""
-            }`}
-            style={{ padding: isOpen ? "4px 0" : "0 0" }}
-          >
-            {items.map((sub) => {
-              const isActive = navTabIsActive(pathname, searchParams, sub.path);
-              return (
-                <div
-                  key={sub.path}
-                  role="link"
-                  tabIndex={0}
-                  onClick={() => router.push(sub.path)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      router.push(sub.path);
-                    }
-                  }}
-                  className={
-                    isActive
-                      ? `${styles.navItem} ${styles.navSubItem} ${styles.navItemActive} ${empStyles.navItemPdf} ${empStyles.navItemPdfActive}`
-                      : `${styles.navItem} ${styles.navSubItem} ${empStyles.navItemPdf}`
-                  }
-                >
-                  <span
-                    className={`${styles.navIcon} ${empStyles.navIconPdf}`}
-                    style={{ fontSize: "1.02rem", minWidth: 22 }}
-                  >
-                    {sub.icon}
-                  </span>
-                  <span className={empStyles.navLabelPdf}>{sub.name}</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </React.Fragment>
-    );
-  };
-
-  const personalVisible = personal.filter((t) => matchesQuery(t.name));
-  const hrVisible = hr.filter((entry) => {
-    if (entry.kind === "flat") return matchesQuery(entry.tab.name);
-    if (matchesQuery(entry.name)) return true;
-    return entry.items.some((t) => matchesQuery(t.name));
-  });
-
   return (
     <nav className={`${styles.nav} ${styles.navEmployee} ${empStyles.sidebarNav}`}>
-      <label className={empStyles.sidebarSearch}>
-        <FaSearch className={empStyles.sidebarSearchIcon} aria-hidden />
-        <input
-          type="search"
-          className={empStyles.sidebarSearchInput}
-          placeholder="Search tabs…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search sidebar tabs"
-        />
-      </label>
-
-      {personalVisible.map((tab, idx) => renderFlatLink(tab, idx))}
-
-      {hrVisible.length > 0 ? (
-        <>
-          <div className={styles.navGroupLabel}>HR</div>
-          {hrVisible.map((entry) =>
-            entry.kind === "dropdown"
-              ? renderDropdown(entry)
-              : matchesQuery(entry.tab.name)
-                ? renderFlatLink(entry.tab)
-                : null,
-          )}
-        </>
-      ) : null}
-
-      {q && personalVisible.length === 0 && hrVisible.length === 0 ? (
-        <p className={empStyles.sidebarSearchEmpty}>No tabs match “{query.trim()}”</p>
-      ) : null}
+      {tabs.map((tab, idx) => {
+        const isActive = navTabIsActive(pathname, searchParams, tab.path);
+        return (
+          <Link
+            key={tab.path || idx}
+            href={tab.path}
+            prefetch={false}
+            className={
+              isActive
+                ? `${styles.navItem} ${styles.navItemActive} ${empStyles.navItemPdf} ${empStyles.navItemPdfActive}`
+                : `${styles.navItem} ${empStyles.navItemPdf}`
+            }
+            onClick={(e) => {
+              // Soft client nav — layout stays mounted so sidebar does not reload.
+              if (isActive) {
+                e.preventDefault();
+              }
+            }}
+          >
+            <span className={`${styles.navIcon} ${empStyles.navIconPdf}`}>{tab.icon}</span>
+            {tab.name === "Employee Dashboard" ? (
+              <span className={`${empStyles.navLabelPdf} ${empStyles.navLabelStacked}`}>
+                <span className={empStyles.navLabelLine}>Employee</span>
+                <span className={empStyles.navLabelLine}>Dashboard</span>
+              </span>
+            ) : (
+              <span className={empStyles.navLabelPdf}>{tab.name}</span>
+            )}
+          </Link>
+        );
+      })}
     </nav>
   );
 }
