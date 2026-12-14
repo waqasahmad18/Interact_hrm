@@ -32,6 +32,7 @@ import {
   FaBoxes,
   FaUserPlus,
   FaListAlt,
+  FaCalendarCheck,
 } from "react-icons/fa";
 import { FiChevronDown, FiChevronRight } from "react-icons/fi";
 import styles from "../layout-dashboard.module.css";
@@ -320,7 +321,16 @@ function isAttendanceTab(tab: NavTab) {
   if (p.startsWith("/employee-dashboard/summaries/")) return true;
   if (p === "/employee-dashboard/manage-attendance") return true;
   if (p === "/employee-dashboard/manage-breaks") return true;
+  if (p === "/employee-dashboard/monthly-attendance") return true;
   return false;
+}
+
+function isShiftsTab(tab: NavTab) {
+  const p = pathBase(tab.path);
+  return (
+    p === "/employee-dashboard/shift-scheduler" ||
+    p === "/employee-dashboard/shift-management"
+  );
 }
 
 function isOnboardTab(tab: NavTab) {
@@ -414,7 +424,11 @@ function buildManualHrNav(tabs: NavTab[]): {
   for (const t of attendanceCollected) {
     const p = pathBase(t.path);
     if (isSummariesHubPath(t.path)) continue;
-    if (p === "/employee-dashboard/manage-attendance" || p === "/employee-dashboard/manage-breaks") {
+    if (
+      p === "/employee-dashboard/manage-attendance" ||
+      p === "/employee-dashboard/manage-breaks" ||
+      p === "/employee-dashboard/monthly-attendance"
+    ) {
       attendanceRaw.push(t);
     }
   }
@@ -422,12 +436,23 @@ function buildManualHrNav(tabs: NavTab[]): {
     "/employee-dashboard/summaries",
     "/employee-dashboard/manage-attendance",
     "/employee-dashboard/manage-breaks",
+    "/employee-dashboard/monthly-attendance",
   ];
   attendanceRaw.sort((a, b) => {
     const ai = attendanceOrder.indexOf(pathBase(a.path));
     const bi = attendanceOrder.indexOf(pathBase(b.path));
     return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
   });
+
+  const shifts = takeMatching(tabs, isShiftsTab, used);
+  const shiftsOrder = [
+    "/employee-dashboard/shift-scheduler",
+    "/employee-dashboard/shift-management",
+  ];
+  shifts.sort(
+    (a, b) =>
+      shiftsOrder.indexOf(pathBase(a.path)) - shiftsOrder.indexOf(pathBase(b.path)),
+  );
 
   const onboard = takeMatching(tabs, isOnboardTab, used);
   const onboardOrder = [
@@ -466,6 +491,14 @@ function buildManualHrNav(tabs: NavTab[]): {
       name: "Attendance",
       icon: <FaClipboardList />,
       items: attendanceRaw,
+    });
+  }
+  if (shifts.length) {
+    dropdowns.push({
+      key: "shifts",
+      name: "Shifts",
+      icon: <FaCalendarCheck />,
+      items: shifts,
     });
   }
   if (onboard.length) {
