@@ -661,7 +661,7 @@ function EmployeeSidebarNav({ tabs }: { tabs: NavTab[] }) {
   const restVisible = rest.filter((t) => match(displayTabName(t)));
 
   return (
-    <nav className={`${styles.nav} ${styles.navEmployee} ${empStyles.sidebarNav}`}>
+    <div className={empStyles.sidebarNavShell}>
       <label className={empStyles.sidebarSearch}>
         <FaSearch className={empStyles.sidebarSearchIcon} aria-hidden />
         <input
@@ -673,18 +673,19 @@ function EmployeeSidebarNav({ tabs }: { tabs: NavTab[] }) {
           aria-label="Search"
         />
       </label>
+      <nav className={`${styles.nav} ${styles.navEmployee} ${empStyles.sidebarNav}`}>
+        {topVisible.map((tab) => renderFlatLink(tab))}
+        {dropdownsVisible.map((d) => renderDropdown(d))}
+        {restVisible.map((tab) => renderFlatLink(tab))}
 
-      {topVisible.map((tab) => renderFlatLink(tab))}
-      {dropdownsVisible.map((d) => renderDropdown(d))}
-      {restVisible.map((tab) => renderFlatLink(tab))}
-
-      {q &&
-      topVisible.length === 0 &&
-      dropdownsVisible.length === 0 &&
-      restVisible.length === 0 ? (
-        <p className={empStyles.sidebarSearchEmpty}>No tabs match “{query.trim()}”</p>
-      ) : null}
-    </nav>
+        {q &&
+        topVisible.length === 0 &&
+        dropdownsVisible.length === 0 &&
+        restVisible.length === 0 ? (
+          <p className={empStyles.sidebarSearchEmpty}>No tabs match “{query.trim()}”</p>
+        ) : null}
+      </nav>
+    </div>
   );
 }
 
