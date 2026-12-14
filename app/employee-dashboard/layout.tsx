@@ -454,16 +454,36 @@ function buildManualHrNav(tabs: NavTab[]): {
       shiftsOrder.indexOf(pathBase(a.path)) - shiftsOrder.indexOf(pathBase(b.path)),
   );
 
-  const onboard = takeMatching(tabs, isOnboardTab, used);
-  const onboardOrder = [
-    "/employee-dashboard/add-employee",
-    "/employee-dashboard/employee-list",
-    "/employee-dashboard/face-enrollment",
+  // Admin-style Onboard: always offer Add Employee + Employee List + Face Enrollment
+  // when any people/onboard tab is available (list alone used to hide Add Employee).
+  const onboardCollected = takeMatching(tabs, isOnboardTab, used);
+  const onboardWanted: NavTab[] = [
+    {
+      name: "Add Employee",
+      path: "/employee-dashboard/add-employee",
+      icon: <FaUserPlus />,
+    },
+    {
+      name: "Employee List",
+      path: "/employee-dashboard/employee-list",
+      icon: <FaListAlt />,
+    },
+    {
+      name: "Face Enrollment",
+      path: "/employee-dashboard/face-enrollment",
+      icon: <FaUser />,
+    },
   ];
-  onboard.sort(
-    (a, b) =>
-      onboardOrder.indexOf(pathBase(a.path)) - onboardOrder.indexOf(pathBase(b.path)),
-  );
+  const onboard: NavTab[] = [];
+  if (onboardCollected.length > 0) {
+    for (const want of onboardWanted) {
+      const hit =
+        onboardCollected.find((t) => pathBase(t.path) === want.path) ||
+        tabs.find((t) => pathBase(t.path) === want.path);
+      onboard.push(hit || want);
+      used.add(want.path);
+    }
+  }
 
   const finance = takeMatching(tabs, isFinanceTab, used);
   const financeOrder = [
