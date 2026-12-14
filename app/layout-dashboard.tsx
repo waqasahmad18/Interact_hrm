@@ -4,7 +4,7 @@ import { useRouter, usePathname } from "next/navigation";
 import styles from "./layout-dashboard.module.css";
 import "./globals.css";
 import "./dashboard/nexatech-theme.module.css";
-import { FaTachometerAlt, FaUserShield, FaCalendarAlt, FaClock, FaUserPlus, FaIdBadge, FaListAlt, FaClipboardList, FaBuilding, FaCog, FaUser, FaChartBar, FaKey, FaCalendarCheck, FaEdit, FaCoffee, FaFileAlt, FaWallet, FaChartLine, FaCreditCard, FaHandshake, FaNotesMedical, FaExchangeAlt, FaTicketAlt, FaFolderOpen, FaDesktop, FaImages, FaBoxes } from "react-icons/fa";
+import { FaTachometerAlt, FaUserShield, FaCalendarAlt, FaClock, FaUserPlus, FaIdBadge, FaListAlt, FaClipboardList, FaBuilding, FaCog, FaUser, FaChartBar, FaKey, FaCalendarCheck, FaEdit, FaCoffee, FaFileAlt, FaWallet, FaChartLine, FaCreditCard, FaHandshake, FaNotesMedical, FaExchangeAlt, FaTicketAlt, FaFolderOpen, FaDesktop, FaImages, FaBoxes, FaSearch } from "react-icons/fa";
 import { FiChevronDown, FiChevronRight } from "react-icons/fi";
 import { EmployeeAvatar } from "./components/EmployeeAvatar";
 import { AdminProfileMenu } from "./components/AdminProfileMenu";
@@ -164,7 +164,30 @@ export default function LayoutDashboard({ children }: { children: React.ReactNod
 	const [isDesktopNav, setIsDesktopNav] = React.useState(true);
 	const [companyLogo, setCompanyLogo] = React.useState<string | null>(null);
 	const [adminAvatar, setAdminAvatar] = React.useState<string | null>(null);
-	const navGroups = sidebarLinks;
+	const [navSearch, setNavSearch] = React.useState("");
+	const navSearchQ = navSearch.trim().toLowerCase();
+	const navGroups = React.useMemo(() => {
+		if (!navSearchQ) return sidebarLinks;
+		const match = (name: string) => name.toLowerCase().includes(navSearchQ);
+		return sidebarLinks
+			.map((group) => {
+				const links = group.links
+					.map((link) => {
+						if (link.dropdown?.length) {
+							if (match(link.name)) return link;
+							const dropdown = link.dropdown.filter((d) => match(d.name));
+							if (!dropdown.length) return null;
+							return { ...link, dropdown };
+						}
+						if (link.path && match(link.name)) return link;
+						return null;
+					})
+					.filter(Boolean) as typeof group.links;
+				if (!links.length) return null;
+				return { ...group, links };
+			})
+			.filter(Boolean) as typeof sidebarLinks;
+	}, [navSearchQ]);
 	const [accessRestricted, setAccessRestricted] = React.useState(false);
 	const router = useRouter();
 	const pathname = usePathname();
@@ -364,6 +387,17 @@ export default function LayoutDashboard({ children }: { children: React.ReactNod
 						</div>
 					</div>
 					<nav className={styles.nav}>
+						<label className={styles.sidebarSearch}>
+							<FaSearch className={styles.sidebarSearchIcon} aria-hidden />
+							<input
+								type="search"
+								className={styles.sidebarSearchInput}
+								placeholder="Search tabs…"
+								value={navSearch}
+								onChange={(e) => setNavSearch(e.target.value)}
+								aria-label="Search sidebar tabs"
+							/>
+						</label>
 						{navGroups.map((group, idx) => (
 							<div key={group.group}>
 								{group.group !== "Main" && (
@@ -372,36 +406,38 @@ export default function LayoutDashboard({ children }: { children: React.ReactNod
 									</div>
 								)}
 								{group.links.map((link) => {
+									const forceOpen = Boolean(navSearchQ);
 									// Payroll dropdown logic
 									if (link.name === "Payroll" && link.dropdown) {
-										const isPayrollSelected = payrollDropdownOpen || link.dropdown.some(subLink => pathname === subLink.path);
+										const payrollOpen = forceOpen || payrollDropdownOpen;
+										const isPayrollSelected = payrollOpen || link.dropdown.some(subLink => pathname === subLink.path);
 										return (
 											<React.Fragment key={link.name}>
 												<div key={link.name} style={{ position: "relative", zIndex: 2 }}>
 													<div
-														className={`${styles.navItem} ${(payrollDropdownOpen || link.dropdown.some(subLink => pathname === subLink.path)) ? styles.navItemOpen : ""}`}
+														className={`${styles.navItem} ${isPayrollSelected ? styles.navItemOpen : ""}`}
 														onClick={() => setPayrollDropdownOpen(open => !open)}
 													>
 														<span className={styles.navIcon}>{link.icon}</span>
 														<span>{link.name}</span>
 														<span className={styles.navChevron}>
-															{payrollDropdownOpen ? <FiChevronDown /> : <FiChevronRight />}
+															{payrollOpen ? <FiChevronDown /> : <FiChevronRight />}
 														</span>
 													</div>
 												</div>
 												<div
 													style={{
 														overflow: "hidden",
-														maxHeight: payrollDropdownOpen ? sidebarDropdownMaxHeightPx(link.dropdown.length) : 0,
-														opacity: payrollDropdownOpen ? 1 : 0,
-														marginBottom: payrollDropdownOpen ? 2 : 0,
+														maxHeight: payrollOpen ? sidebarDropdownMaxHeightPx(link.dropdown.length) : 0,
+														opacity: payrollOpen ? 1 : 0,
+														marginBottom: payrollOpen ? 2 : 0,
 														transition: "max-height 0.38s cubic-bezier(0.4,0,0.2,1), opacity 0.25s, margin 0.3s",
 													}}
 												>
 													<div
-														className={`${styles.navDropdownPanel} ${payrollDropdownOpen ? styles.navDropdownPanelOpen : ""}`}
+														className={`${styles.navDropdownPanel} ${payrollOpen ? styles.navDropdownPanelOpen : ""}`}
 														style={{
-															padding: payrollDropdownOpen ? "4px 0" : "0 0",
+															padding: payrollOpen ? "4px 0" : "0 0",
 														}}
 													>
 														{link.dropdown.map((subLink) => {
@@ -432,34 +468,35 @@ export default function LayoutDashboard({ children }: { children: React.ReactNod
 									}
 									// PTO dropdown logic
 									if (link.name === "PTO" && link.dropdown) {
-										const isPtoSelected = ptoDropdownOpen || link.dropdown.some(subLink => pathname === subLink.path);
+										const ptoOpen = forceOpen || ptoDropdownOpen;
+										const isPtoSelected = ptoOpen || link.dropdown.some(subLink => pathname === subLink.path);
 										return (
 											<React.Fragment key={link.name}>
 												<div key={link.name} style={{ position: "relative", zIndex: 2 }}>
 													<div
-														className={`${styles.navItem} ${(ptoDropdownOpen || link.dropdown.some(subLink => pathname === subLink.path)) ? styles.navItemOpen : ""}`}
+														className={`${styles.navItem} ${isPtoSelected ? styles.navItemOpen : ""}`}
 														onClick={() => setPtoDropdownOpen(open => !open)}
 													>
 														<span className={styles.navIcon}>{link.icon}</span>
 														<span>{link.name}</span>
 														<span className={styles.navChevron}>
-															{ptoDropdownOpen ? <FiChevronDown /> : <FiChevronRight />}
+															{ptoOpen ? <FiChevronDown /> : <FiChevronRight />}
 														</span>
 													</div>
 												</div>
 												<div
 													style={{
 														overflow: "hidden",
-														maxHeight: ptoDropdownOpen ? sidebarDropdownMaxHeightPx(link.dropdown.length) : 0,
-														opacity: ptoDropdownOpen ? 1 : 0,
-														marginBottom: ptoDropdownOpen ? 2 : 0,
+														maxHeight: ptoOpen ? sidebarDropdownMaxHeightPx(link.dropdown.length) : 0,
+														opacity: ptoOpen ? 1 : 0,
+														marginBottom: ptoOpen ? 2 : 0,
 														transition: "max-height 0.38s cubic-bezier(0.4,0,0.2,1), opacity 0.25s, margin 0.3s",
 													}}
 												>
 													<div
-														className={`${styles.navDropdownPanel} ${ptoDropdownOpen ? styles.navDropdownPanelOpen : ""}`}
+														className={`${styles.navDropdownPanel} ${ptoOpen ? styles.navDropdownPanelOpen : ""}`}
 														style={{
-															padding: ptoDropdownOpen ? "4px 0" : "0 0",
+															padding: ptoOpen ? "4px 0" : "0 0",
 														}}
 													>
 														{link.dropdown.map((subLink) => {
@@ -486,34 +523,35 @@ export default function LayoutDashboard({ children }: { children: React.ReactNod
 									}
 									// Shifts dropdown logic
 									if (link.name === "Shifts" && link.dropdown) {
-										const isShiftsSelected = shiftsDropdownOpen || link.dropdown.some(subLink => pathname === subLink.path);
+										const shiftsOpen = forceOpen || shiftsDropdownOpen;
+										const isShiftsSelected = shiftsOpen || link.dropdown.some(subLink => pathname === subLink.path);
 										return (
 											<React.Fragment key={link.name}>
 												<div key={link.name} style={{ position: "relative", zIndex: 2 }}>
 													<div
-														className={`${styles.navItem} ${(shiftsDropdownOpen || link.dropdown.some(subLink => pathname === subLink.path)) ? styles.navItemOpen : ""}`}
+														className={`${styles.navItem} ${isShiftsSelected ? styles.navItemOpen : ""}`}
 														onClick={() => setShiftsDropdownOpen(open => !open)}
 													>
 														<span className={styles.navIcon}>{link.icon}</span>
 														<span>{link.name}</span>
 														<span className={styles.navChevron}>
-															{shiftsDropdownOpen ? <FiChevronDown /> : <FiChevronRight />}
+															{shiftsOpen ? <FiChevronDown /> : <FiChevronRight />}
 														</span>
 													</div>
 												</div>
 												<div
 													style={{
 														overflow: "hidden",
-														maxHeight: shiftsDropdownOpen ? sidebarDropdownMaxHeightPx(link.dropdown.length) : 0,
-														opacity: shiftsDropdownOpen ? 1 : 0,
-														marginBottom: shiftsDropdownOpen ? 2 : 0,
+														maxHeight: shiftsOpen ? sidebarDropdownMaxHeightPx(link.dropdown.length) : 0,
+														opacity: shiftsOpen ? 1 : 0,
+														marginBottom: shiftsOpen ? 2 : 0,
 														transition: "max-height 0.38s cubic-bezier(0.4,0,0.2,1), opacity 0.25s, margin 0.3s",
 													}}
 												>
 													<div
-														className={`${styles.navDropdownPanel} ${shiftsDropdownOpen ? styles.navDropdownPanelOpen : ""}`}
+														className={`${styles.navDropdownPanel} ${shiftsOpen ? styles.navDropdownPanelOpen : ""}`}
 														style={{
-															padding: shiftsDropdownOpen ? "4px 0" : "0 0",
+															padding: shiftsOpen ? "4px 0" : "0 0",
 														}}
 													>
 														{link.dropdown.map((subLink) => {
@@ -540,35 +578,35 @@ export default function LayoutDashboard({ children }: { children: React.ReactNod
 									}
 									// Attendance dropdown logic
 									if (link.name === "Attendance" && link.dropdown) {
-										// Attendance is selected if dropdown is open or any sublink is active
-										const isAttendanceSelected = attendanceDropdownOpen || link.dropdown.some(subLink => pathname === subLink.path);
+										const attendanceOpen = forceOpen || attendanceDropdownOpen;
+										const isAttendanceSelected = attendanceOpen || link.dropdown.some(subLink => pathname === subLink.path);
 										return (
 											<React.Fragment key={link.name}>
 												<div key={link.name} style={{ position: "relative", zIndex: 2 }}>
 													<div
-														className={`${styles.navItem} ${(attendanceDropdownOpen || link.dropdown.some(subLink => pathname === subLink.path)) ? styles.navItemOpen : ""}`}
+														className={`${styles.navItem} ${isAttendanceSelected ? styles.navItemOpen : ""}`}
 														onClick={() => setAttendanceDropdownOpen(open => !open)}
 													>
 														<span className={styles.navIcon}>{link.icon}</span>
 														<span>{link.name}</span>
 														<span className={styles.navChevron}>
-															{attendanceDropdownOpen ? <FiChevronDown /> : <FiChevronRight />}
+															{attendanceOpen ? <FiChevronDown /> : <FiChevronRight />}
 														</span>
 													</div>
 												</div>
 												<div
 													style={{
 														overflow: "hidden",
-														maxHeight: attendanceDropdownOpen ? sidebarDropdownMaxHeightPx(link.dropdown.length) : 0,
-														opacity: attendanceDropdownOpen ? 1 : 0,
-														marginBottom: attendanceDropdownOpen ? 2 : 0,
+														maxHeight: attendanceOpen ? sidebarDropdownMaxHeightPx(link.dropdown.length) : 0,
+														opacity: attendanceOpen ? 1 : 0,
+														marginBottom: attendanceOpen ? 2 : 0,
 														transition: "max-height 0.38s cubic-bezier(0.4,0,0.2,1), opacity 0.25s, margin 0.3s",
 													}}
 												>
 													<div
-														className={`${styles.navDropdownPanel} ${attendanceDropdownOpen ? styles.navDropdownPanelOpen : ""}`}
+														className={`${styles.navDropdownPanel} ${attendanceOpen ? styles.navDropdownPanelOpen : ""}`}
 														style={{
-															padding: attendanceDropdownOpen ? "4px 0" : "0 0",
+															padding: attendanceOpen ? "4px 0" : "0 0",
 														}}
 													>
 														{link.dropdown.map((subLink) => {
@@ -595,34 +633,35 @@ export default function LayoutDashboard({ children }: { children: React.ReactNod
 									}
 									// Onboard dropdown logic
 									if (link.name === "Onboard" && link.dropdown) {
-										const isOnboardSelected = onboardDropdownOpen || link.dropdown.some(subLink => pathname === subLink.path);
+										const onboardOpen = forceOpen || onboardDropdownOpen;
+										const isOnboardSelected = onboardOpen || link.dropdown.some(subLink => pathname === subLink.path);
 										return (
 											<React.Fragment key={link.name}>
 												<div key={link.name} style={{ position: "relative", zIndex: 2 }}>
 													<div
-														className={`${styles.navItem} ${(onboardDropdownOpen || link.dropdown.some(subLink => pathname === subLink.path)) ? styles.navItemOpen : ""}`}
+														className={`${styles.navItem} ${isOnboardSelected ? styles.navItemOpen : ""}`}
 														onClick={() => setOnboardDropdownOpen(open => !open)}
 													>
 														<span className={styles.navIcon}>{link.icon}</span>
 														<span>{link.name}</span>
 														<span className={styles.navChevron}>
-															{onboardDropdownOpen ? <FiChevronDown /> : <FiChevronRight />}
+															{onboardOpen ? <FiChevronDown /> : <FiChevronRight />}
 														</span>
 													</div>
 												</div>
 												<div
 													style={{
 														overflow: "hidden",
-														maxHeight: onboardDropdownOpen ? sidebarDropdownMaxHeightPx(link.dropdown.length) : 0,
-														opacity: onboardDropdownOpen ? 1 : 0,
-														marginBottom: onboardDropdownOpen ? 2 : 0,
+														maxHeight: onboardOpen ? sidebarDropdownMaxHeightPx(link.dropdown.length) : 0,
+														opacity: onboardOpen ? 1 : 0,
+														marginBottom: onboardOpen ? 2 : 0,
 														transition: "max-height 0.38s cubic-bezier(0.4,0,0.2,1), opacity 0.25s, margin 0.3s",
 													}}
 												>
 													<div
-														className={`${styles.navDropdownPanel} ${onboardDropdownOpen ? styles.navDropdownPanelOpen : ""}`}
+														className={`${styles.navDropdownPanel} ${onboardOpen ? styles.navDropdownPanelOpen : ""}`}
 														style={{
-															padding: onboardDropdownOpen ? "4px 0" : "0 0",
+															padding: onboardOpen ? "4px 0" : "0 0",
 														}}
 													>
 														{link.dropdown.map((subLink) => {
