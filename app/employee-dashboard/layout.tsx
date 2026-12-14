@@ -30,7 +30,10 @@ import {
   FaEdit,
   FaKey,
   FaBoxes,
+  FaUserPlus,
+  FaListAlt,
 } from "react-icons/fa";
+import { FiChevronDown, FiChevronRight } from "react-icons/fi";
 import styles from "../layout-dashboard.module.css";
 import empStyles from "./emp-shell.module.css";
 import { fetchShellBranding } from "../shell-branding-api";
@@ -108,6 +111,14 @@ function HeroSearch() {
 type NavTab = { name: string; path: string; icon: React.ReactNode };
 type MenuItem = { name?: string; path?: string };
 
+function sidebarDropdownMaxHeightPx(itemCount: number) {
+  return Math.max(100, itemCount * 48 + 16);
+}
+
+function pathBase(p: string) {
+  return String(p || "").split("?")[0];
+}
+
 /** Match sidebar tab — summaries use distinct paths (/summaries/break). */
 function navTabIsActive(
   pathname: string | null | undefined,
@@ -127,7 +138,7 @@ function navTabIsActive(
   // Exact path match (Break / Prayer / Attendance each have their own path).
   if (path === tabBase) return true;
 
-  // Attendance hub root must NOT stay active on /summaries/break|prayer.
+  // Attendance hub root must NOT stay active on /summaries/break|prayer|meeting.
   if (
     tabBase === "/employee-dashboard/summaries" ||
     tabBase === "/summaries"
@@ -161,7 +172,7 @@ function navTabIsActive(
 }
 
 /** Bump when menu paths change so stale localStorage links (e.g. ?view=) refresh. */
-const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v5";
+const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v7";
 
 const BASE_EMPLOYEE_TABS: NavTab[] = [
   { name: "Employee Dashboard", path: "/employee-dashboard", icon: <FaTachometerAlt /> },
@@ -237,6 +248,7 @@ function iconForPath(path: string, name: string): React.ReactNode {
   if (path.includes("leave") || name.includes("Leave") || path.includes("calendar")) {
     return <FaCalendarAlt />;
   }
+  if (path.includes("meeting")) return <FaUsers />;
   if (path.includes("break") || path.includes("prayer")) return <FaCoffee />;
   if (path.includes("leave-ledger") || name.includes("Leave Ledger")) return <FaFileAlt />;
   if (path.includes("ticket") || name.includes("Ticket")) return <FaTicketAlt />;
@@ -248,11 +260,12 @@ function iconForPath(path: string, name: string): React.ReactNode {
   if (path.includes("financial")) return <FaLandmark />;
   if (path.includes("system-control")) return <FaCog />;
   if (path.includes("inventory") || name.includes("Inventory")) return <FaBoxes />;
-  if (path.includes("credential") || path.includes("face-enrollment")) return <FaKey />;
+  if (path.includes("credential")) return <FaKey />;
+  if (path.includes("face-enrollment")) return <FaUser />;
   if (path.includes("files") || path.includes("formats")) return <FaFileAlt />;
-  if (path.includes("employee-list") || path.includes("add-employee") || path.includes("departments")) {
-    return <FaUsers />;
-  }
+  if (path.includes("add-employee") || name.includes("Add Employee")) return <FaUserPlus />;
+  if (path.includes("employee-list")) return <FaListAlt />;
+  if (path.includes("departments")) return <FaUsers />;
   if (path.includes("manage-") || path.includes("shift")) return <FaEdit />;
   if (path.includes("monthly") || path.includes("summary") || path.includes("tungsten") || path.includes("presence")) {
     return <FaFileAlt />;
@@ -271,6 +284,9 @@ const PREFETCH_PATHS = [
   "/employee-dashboard/attendance",
   "/employee-dashboard/leave",
   "/employee-dashboard/summaries",
+  "/employee-dashboard/summaries/break",
+  "/employee-dashboard/summaries/prayer",
+  "/employee-dashboard/summaries/meeting",
   "/employee-dashboard/monthly-attendance",
   "/employee-dashboard/tickets",
   "/employee-dashboard/employee-list",
@@ -278,42 +294,381 @@ const PREFETCH_PATHS = [
   "/employee-dashboard/employee-files",
 ];
 
+type NavDropdownDef = {
+  key: string;
+  name: string;
+  icon: React.ReactNode;
+  items: NavTab[];
+};
+
+function isRequestsTab(tab: NavTab) {
+  const p = pathBase(tab.path);
+  const n = tab.name.toLowerCase();
+  if (p === "/employee-dashboard/leave-ledger") return true;
+  if (p === "/employee-dashboard/my-tickets") return true;
+  if (p === "/employee-dashboard/tickets") return true;
+  if (p.startsWith("/employee-dashboard/manage-leaves")) return true;
+  if (n === "leaves" || n === "leave") return true;
+  return false;
+}
+
+function isAttendanceTab(tab: NavTab) {
+  const p = pathBase(tab.path);
+  if (p === "/employee-dashboard/summaries") return true;
+  if (p.startsWith("/employee-dashboard/summaries/")) return true;
+  if (p === "/employee-dashboard/manage-attendance") return true;
+  if (p === "/employee-dashboard/manage-breaks") return true;
+  return false;
+}
+
+function isOnboardTab(tab: NavTab) {
+  const p = pathBase(tab.path);
+  return (
+    p === "/employee-dashboard/add-employee" ||
+    p === "/employee-dashboard/employee-list" ||
+    p === "/employee-dashboard/face-enrollment"
+  );
+}
+
+function isFinanceTab(tab: NavTab) {
+  const p = pathBase(tab.path);
+  return (
+    p === "/employee-dashboard/advance" ||
+    p === "/employee-dashboard/loan" ||
+    p === "/employee-dashboard/employee-financial-history"
+  );
+}
+
+function displayTabName(tab: NavTab) {
+  const p = pathBase(tab.path);
+  if (p === "/employee-dashboard/summaries") return "Attendance Summary";
+  if (p === "/employee-dashboard/summaries/break") return "Break Summary";
+  if (p === "/employee-dashboard/summaries/prayer") return "Prayer Summary";
+  if (p === "/employee-dashboard/summaries/meeting") return "Meeting Summary";
+  if (tab.name === "Prayer Break Summary") return "Prayer Summary";
+  if (tab.name === "Leaves") return "Leave";
+  return tab.name;
+}
+
+function takeMatching(tabs: NavTab[], pred: (t: NavTab) => boolean, used: Set<string>) {
+  const out: NavTab[] = [];
+  for (const t of tabs) {
+    if (used.has(t.path)) continue;
+    if (!pred(t)) continue;
+    out.push(t);
+    used.add(t.path);
+  }
+  return out;
+}
+
+function buildManualHrNav(tabs: NavTab[]): {
+  top: NavTab[];
+  dropdowns: NavDropdownDef[];
+  rest: NavTab[];
+} {
+  const used = new Set<string>();
+  const byPath = new Map(tabs.map((t) => [t.path, t]));
+  const ensure = (path: string, name: string) => {
+    const existing = byPath.get(path) || tabs.find((t) => pathBase(t.path) === pathBase(path));
+    if (existing) return existing;
+    return { name, path, icon: iconForPath(path, name) };
+  };
+
+  const top: NavTab[] = [];
+  for (const path of [
+    "/employee-dashboard",
+    "/employee-dashboard/my-info",
+    "/employee-dashboard/my-team",
+  ]) {
+    const hit = tabs.find((t) => t.path === path);
+    if (hit) {
+      top.push(hit);
+      used.add(hit.path);
+    }
+  }
+
+  const requests = takeMatching(tabs, isRequestsTab, used);
+  // Stable order inside Requests
+  const requestOrder = [
+    "/employee-dashboard/leave-ledger",
+    "/employee-dashboard/manage-leaves?tab=requests",
+    "/employee-dashboard/tickets",
+    "/employee-dashboard/my-tickets",
+  ];
+  requests.sort((a, b) => {
+    const ai = requestOrder.findIndex((p) => pathBase(a.path) === pathBase(p) || a.path === p);
+    const bi = requestOrder.findIndex((p) => pathBase(b.path) === pathBase(p) || b.path === p);
+    return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+  });
+
+  const attendanceRaw = takeMatching(tabs, isAttendanceTab, used);
+  // If any summary/manage attendance permission exists, also offer Meeting Summary.
+  const hasSummaryAccess = attendanceRaw.some((t) =>
+    pathBase(t.path).includes("/summaries"),
+  );
+  if (hasSummaryAccess && !attendanceRaw.some((t) => pathBase(t.path).endsWith("/meeting"))) {
+    attendanceRaw.push(ensure("/employee-dashboard/summaries/meeting", "Meeting Summary"));
+  }
+  const attendanceOrder = [
+    "/employee-dashboard/summaries",
+    "/employee-dashboard/summaries/break",
+    "/employee-dashboard/summaries/prayer",
+    "/employee-dashboard/summaries/meeting",
+    "/employee-dashboard/manage-attendance",
+    "/employee-dashboard/manage-breaks",
+  ];
+  attendanceRaw.sort((a, b) => {
+    const ai = attendanceOrder.indexOf(pathBase(a.path));
+    const bi = attendanceOrder.indexOf(pathBase(b.path));
+    return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+  });
+
+  const onboard = takeMatching(tabs, isOnboardTab, used);
+  const onboardOrder = [
+    "/employee-dashboard/add-employee",
+    "/employee-dashboard/employee-list",
+    "/employee-dashboard/face-enrollment",
+  ];
+  onboard.sort(
+    (a, b) =>
+      onboardOrder.indexOf(pathBase(a.path)) - onboardOrder.indexOf(pathBase(b.path)),
+  );
+
+  const finance = takeMatching(tabs, isFinanceTab, used);
+  const financeOrder = [
+    "/employee-dashboard/advance",
+    "/employee-dashboard/loan",
+    "/employee-dashboard/employee-financial-history",
+  ];
+  finance.sort(
+    (a, b) =>
+      financeOrder.indexOf(pathBase(a.path)) - financeOrder.indexOf(pathBase(b.path)),
+  );
+
+  const dropdowns: NavDropdownDef[] = [];
+  if (requests.length) {
+    dropdowns.push({
+      key: "requests",
+      name: "Requests",
+      icon: <FaInbox />,
+      items: requests,
+    });
+  }
+  if (attendanceRaw.length) {
+    dropdowns.push({
+      key: "attendance",
+      name: "Attendance",
+      icon: <FaClipboardList />,
+      items: attendanceRaw,
+    });
+  }
+  if (onboard.length) {
+    dropdowns.push({
+      key: "onboard",
+      name: "Onboard",
+      icon: <FaUserPlus />,
+      items: onboard,
+    });
+  }
+  if (finance.length) {
+    dropdowns.push({
+      key: "finance",
+      name: "Finance",
+      icon: <FaLandmark />,
+      items: finance,
+    });
+  }
+
+  const preferredFlat = [
+    "/employee-dashboard/claims",
+    "/employee-dashboard/system-control",
+  ];
+  const restPreferred: NavTab[] = [];
+  for (const p of preferredFlat) {
+    const hit = tabs.find((t) => pathBase(t.path) === p && !used.has(t.path));
+    if (hit) {
+      restPreferred.push(hit);
+      used.add(hit.path);
+    }
+  }
+  const rest = [
+    ...restPreferred,
+    ...tabs.filter((t) => !used.has(t.path)),
+  ];
+
+  return { top, dropdowns, rest };
+}
+
 function EmployeeSidebarNav({ tabs }: { tabs: NavTab[] }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const [query, setQuery] = React.useState("");
+  const [openMap, setOpenMap] = React.useState<Record<string, boolean>>({});
+
+  const { top, dropdowns, rest } = React.useMemo(() => buildManualHrNav(tabs), [tabs]);
+  const q = query.trim().toLowerCase();
+  const match = (name: string) => !q || name.toLowerCase().includes(q);
+
+  React.useEffect(() => {
+    setOpenMap((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const d of dropdowns) {
+        const active = d.items.some((t) => navTabIsActive(pathname, searchParams, t.path));
+        if (active && !next[d.key]) {
+          next[d.key] = true;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [pathname, searchParams, dropdowns]);
+
+  const renderFlatLink = (tab: NavTab, label?: string) => {
+    const isActive = navTabIsActive(pathname, searchParams, tab.path);
+    const name = label || displayTabName(tab);
+    return (
+      <Link
+        key={tab.path}
+        href={tab.path}
+        prefetch={false}
+        className={
+          isActive
+            ? `${styles.navItem} ${styles.navItemActive} ${empStyles.navItemPdf} ${empStyles.navItemPdfActive}`
+            : `${styles.navItem} ${empStyles.navItemPdf}`
+        }
+        onClick={(e) => {
+          if (isActive) e.preventDefault();
+        }}
+      >
+        <span className={`${styles.navIcon} ${empStyles.navIconPdf}`}>{tab.icon}</span>
+        {tab.name === "Employee Dashboard" ? (
+          <span className={`${empStyles.navLabelPdf} ${empStyles.navLabelStacked}`}>
+            <span className={empStyles.navLabelLine}>Employee</span>
+            <span className={empStyles.navLabelLine}>Dashboard</span>
+          </span>
+        ) : (
+          <span className={empStyles.navLabelPdf}>{name}</span>
+        )}
+      </Link>
+    );
+  };
+
+  const renderDropdown = (def: NavDropdownDef) => {
+    const items = q
+      ? def.items.filter((t) => match(displayTabName(t)) || match(def.name))
+      : def.items;
+    if (!items.length) return null;
+    const isOpen = q ? true : Boolean(openMap[def.key]);
+    const childActive = items.some((t) => navTabIsActive(pathname, searchParams, t.path));
+
+    return (
+      <React.Fragment key={def.key}>
+        <div
+          className={`${styles.navItem} ${empStyles.navItemPdf} ${
+            isOpen || childActive ? styles.navItemOpen : ""
+          }`}
+          onClick={() => setOpenMap((m) => ({ ...m, [def.key]: !m[def.key] }))}
+          role="button"
+          tabIndex={0}
+          aria-expanded={isOpen}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setOpenMap((m) => ({ ...m, [def.key]: !m[def.key] }));
+            }
+          }}
+        >
+          <span className={`${styles.navIcon} ${empStyles.navIconPdf}`}>{def.icon}</span>
+          <span className={empStyles.navLabelPdf}>{def.name}</span>
+          <span className={styles.navChevron}>
+            {isOpen ? <FiChevronDown /> : <FiChevronRight />}
+          </span>
+        </div>
+        <div
+          style={{
+            overflow: "hidden",
+            maxHeight: isOpen ? sidebarDropdownMaxHeightPx(items.length) : 0,
+            opacity: isOpen ? 1 : 0,
+            marginBottom: isOpen ? 2 : 0,
+            transition:
+              "max-height 0.38s cubic-bezier(0.4,0,0.2,1), opacity 0.25s, margin 0.3s",
+          }}
+        >
+          <div
+            className={`${styles.navDropdownPanel} ${
+              isOpen ? styles.navDropdownPanelOpen : ""
+            }`}
+            style={{ padding: isOpen ? "4px 0" : "0" }}
+          >
+            {items.map((sub) => {
+              const isActive = navTabIsActive(pathname, searchParams, sub.path);
+              const label = displayTabName(sub);
+              return (
+                <div
+                  key={sub.path}
+                  role="link"
+                  tabIndex={0}
+                  onClick={() => router.push(sub.path)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      router.push(sub.path);
+                    }
+                  }}
+                  className={
+                    isActive
+                      ? `${styles.navItem} ${styles.navSubItem} ${styles.navItemActive} ${empStyles.navItemPdf} ${empStyles.navItemPdfActive}`
+                      : `${styles.navItem} ${styles.navSubItem} ${empStyles.navItemPdf}`
+                  }
+                >
+                  <span
+                    className={`${styles.navIcon} ${empStyles.navIconPdf}`}
+                    style={{ fontSize: "1.02rem", minWidth: 22 }}
+                  >
+                    {sub.icon}
+                  </span>
+                  <span className={empStyles.navLabelPdf}>{label}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </React.Fragment>
+    );
+  };
+
+  const topVisible = top.filter((t) => match(displayTabName(t)));
+  const dropdownsVisible = dropdowns.filter(
+    (d) => match(d.name) || d.items.some((t) => match(displayTabName(t))),
+  );
+  const restVisible = rest.filter((t) => match(displayTabName(t)));
+
   return (
     <nav className={`${styles.nav} ${styles.navEmployee} ${empStyles.sidebarNav}`}>
-      {tabs.map((tab, idx) => {
-        const isActive = navTabIsActive(pathname, searchParams, tab.path);
-        return (
-          <Link
-            key={tab.path || idx}
-            href={tab.path}
-            prefetch={false}
-            className={
-              isActive
-                ? `${styles.navItem} ${styles.navItemActive} ${empStyles.navItemPdf} ${empStyles.navItemPdfActive}`
-                : `${styles.navItem} ${empStyles.navItemPdf}`
-            }
-            onClick={(e) => {
-              // Soft client nav — layout stays mounted so sidebar does not reload.
-              if (isActive) {
-                e.preventDefault();
-              }
-            }}
-          >
-            <span className={`${styles.navIcon} ${empStyles.navIconPdf}`}>{tab.icon}</span>
-            {tab.name === "Employee Dashboard" ? (
-              <span className={`${empStyles.navLabelPdf} ${empStyles.navLabelStacked}`}>
-                <span className={empStyles.navLabelLine}>Employee</span>
-                <span className={empStyles.navLabelLine}>Dashboard</span>
-              </span>
-            ) : (
-              <span className={empStyles.navLabelPdf}>{tab.name}</span>
-            )}
-          </Link>
-        );
-      })}
+      <label className={empStyles.sidebarSearch}>
+        <FaSearch className={empStyles.sidebarSearchIcon} aria-hidden />
+        <input
+          type="search"
+          className={empStyles.sidebarSearchInput}
+          placeholder="Search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search"
+        />
+      </label>
+
+      {topVisible.map((tab) => renderFlatLink(tab))}
+      {dropdownsVisible.map((d) => renderDropdown(d))}
+      {restVisible.map((tab) => renderFlatLink(tab))}
+
+      {q &&
+      topVisible.length === 0 &&
+      dropdownsVisible.length === 0 &&
+      restVisible.length === 0 ? (
+        <p className={empStyles.sidebarSearchEmpty}>No tabs match “{query.trim()}”</p>
+      ) : null}
     </nav>
   );
 }
