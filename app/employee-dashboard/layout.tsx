@@ -175,12 +175,19 @@ function navTabIsActive(
 }
 
 /** Bump when menu paths change so stale localStorage links (e.g. ?view=) refresh. */
-const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v7";
+const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v9";
+
+const LOAN_ADVANCE_TAB: NavTab = {
+  name: "Loan & Advance",
+  path: "/employee-dashboard/loan-advance",
+  icon: <FaHandshake />,
+};
 
 const BASE_EMPLOYEE_TABS: NavTab[] = [
   { name: "Employee Dashboard", path: "/employee-dashboard", icon: <FaTachometerAlt /> },
   { name: "My Info", path: "/employee-dashboard/my-info", icon: <FaUser /> },
   { name: "My Team", path: "/employee-dashboard/my-team", icon: <FaUsers /> },
+  LOAN_ADVANCE_TAB,
   { name: "Leave Ledger", path: "/employee-dashboard/leave-ledger", icon: <FaFileAlt /> },
   { name: "My Ticket Inbox", path: "/employee-dashboard/my-tickets", icon: <FaInbox /> },
 ];
@@ -256,8 +263,8 @@ function iconForPath(path: string, name: string): React.ReactNode {
   if (path.includes("leave-ledger") || name.includes("Leave Ledger")) return <FaFileAlt />;
   if (path.includes("ticket") || name.includes("Ticket")) return <FaTicketAlt />;
   if (path.includes("commission")) return <FaChartLine />;
-  if (path.includes("advance")) return <FaCreditCard />;
   if (path.includes("loan")) return <FaHandshake />;
+  if (path.includes("advance")) return <FaCreditCard />;
   if (path.includes("claims")) return <FaNotesMedical />;
   if (path.includes("payroll")) return <FaWallet />;
   if (path.includes("financial")) return <FaLandmark />;
@@ -308,10 +315,12 @@ function isRequestsTab(tab: NavTab) {
   const p = pathBase(tab.path);
   const n = tab.name.toLowerCase();
   if (p === "/employee-dashboard/leave-ledger") return true;
+  if (p === "/employee-dashboard/loan-advance") return true;
   if (p === "/employee-dashboard/my-tickets") return true;
   if (p === "/employee-dashboard/tickets") return true;
   if (p.startsWith("/employee-dashboard/manage-leaves")) return true;
   if (n === "leaves" || n === "leave") return true;
+  if (n.includes("loan") || n.includes("advance")) return true;
   return false;
 }
 
@@ -344,8 +353,8 @@ function isOnboardTab(tab: NavTab) {
 
 function isFinanceTab(tab: NavTab) {
   const p = pathBase(tab.path);
+  // Loan & Advance lives under Requests — keep Finance for history / legacy only
   return (
-    p === "/employee-dashboard/loan-advance" ||
     p === "/employee-dashboard/advance" ||
     p === "/employee-dashboard/loan" ||
     p === "/employee-dashboard/employee-financial-history"
@@ -397,9 +406,15 @@ function buildManualHrNav(tabs: NavTab[]): {
   }
 
   const requests = takeMatching(tabs, isRequestsTab, used);
+  // Always offer Loan & Advance under Requests (page is always-allowed).
+  if (!requests.some((t) => pathBase(t.path) === "/employee-dashboard/loan-advance")) {
+    requests.push(LOAN_ADVANCE_TAB);
+    used.add(LOAN_ADVANCE_TAB.path);
+  }
   // Stable order inside Requests
   const requestOrder = [
     "/employee-dashboard/leave-ledger",
+    "/employee-dashboard/loan-advance",
     "/employee-dashboard/manage-leaves?tab=requests",
     "/employee-dashboard/tickets",
     "/employee-dashboard/my-tickets",
@@ -931,16 +946,18 @@ export default function EmployeeDashboardLayout({ children }: { children: React.
     const rest = accessTabs.filter(
       (t) =>
         t.path !== "/employee-dashboard/my-team" &&
-        t.path !== "/employee-dashboard/tickets",
+        t.path !== "/employee-dashboard/tickets" &&
+        pathBase(t.path) !== "/employee-dashboard/loan-advance",
     );
-    const [home, myInfo, myTeam, generateTicket, myTicketInbox, ...tail] =
+    const [home, myInfo, myTeam, loanAdvance, leaveLedger, myTicketInbox, ...tail] =
       BASE_EMPLOYEE_TABS;
-    // Home → My Info → My Team → Leave Ledger → My Ticket Inbox → Ticket Inbox (HR) → …
+    // Loan & Advance sits in Requests dropdown (via isRequestsTab); keep in tab list.
     return [
       home,
       myInfo,
       myTeam,
-      generateTicket,
+      loanAdvance,
+      leaveLedger,
       myTicketInbox,
       ...ticketInbox,
       ...tail,

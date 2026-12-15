@@ -428,6 +428,7 @@ export function allowedPathsFromPermissions(permissions: string[]): Set<string> 
   paths.add("/employee-dashboard");
   paths.add("/employee-dashboard/my-info");
   paths.add("/employee-dashboard/my-team");
+  paths.add("/employee-dashboard/loan-advance");
   paths.add("/employee-dashboard/leave-ledger");
   paths.add("/employee-dashboard/generate-ticket");
   paths.add("/employee-dashboard/my-tickets");
