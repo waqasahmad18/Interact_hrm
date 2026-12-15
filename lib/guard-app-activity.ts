@@ -214,7 +214,7 @@ export async function listAppActivity(
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const [countRows] = await pool.execute(
     `SELECT COUNT(*) AS c FROM guard_app_activity ${whereSql}`,
-    params
+    params as any
   );
   const total = Number((countRows as { c: number }[])[0]?.c || 0);
   const offset = (page - 1) * pageSize;
@@ -222,7 +222,7 @@ export async function listAppActivity(
     `SELECT * FROM guard_app_activity ${whereSql}
      ORDER BY last_seen_at DESC, id DESC
      LIMIT ${pageSize} OFFSET ${offset}`,
-    params
+    params as any
   );
   return {
     rows: (rows as Record<string, unknown>[]).map(mapRow),

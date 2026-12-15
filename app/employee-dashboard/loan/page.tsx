@@ -1,7 +1,13 @@
 "use client";
 
-import LoanPage from "../../admin/loan/page";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 
-export default function EmployeeLoanPage() {
-  return <LoanPage />;
+/** Legacy path — redirects into Loan & Advance hub (Register). */
+export default function EmployeeLoanRedirect() {
+  const router = useRouter();
+  useEffect(() => {
+    router.replace("/employee-dashboard/loan-advance?tab=register");
+  }, [router]);
+  return null;
 }

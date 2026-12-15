@@ -256,7 +256,7 @@ export async function updateLoginCarouselSlide(
   values.push(id);
   await pool.execute(
     `UPDATE hrm_login_carousel_slides SET ${fields.join(", ")} WHERE id = ?`,
-    values
+    values as any
   );
   const all = await listLoginCarouselSlides();
   return all.find((s) => s.id === id) ?? null;

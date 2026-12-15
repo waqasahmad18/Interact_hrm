@@ -1,7 +1,13 @@
 "use client";
 
-import AdminPage from "../../admin/financial-requests/page";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 
-export default function EmployeeFinancialRequestsPage() {
-  return <AdminPage />;
+/** Legacy path — redirects into Loan & Advance hub (Requests). */
+export default function EmployeeFinancialRequestsRedirect() {
+  const router = useRouter();
+  useEffect(() => {
+    router.replace("/employee-dashboard/loan-advance?tab=requests");
+  }, [router]);
+  return null;
 }

@@ -36,7 +36,7 @@ async function loadAssignment(id: number): Promise<Record<string, unknown> | nul
   try {
     const [tRows] = await pool.execute<RowDataPacket[]>(
       `SELECT title, category, form_schema FROM hrm_form_templates WHERE id = ? LIMIT 1`,
-      [a.template_id]
+      [a.template_id] as any
     );
     if (tRows[0]) {
       template_title = tRows[0].title != null ? String(tRows[0].title) : null;
@@ -50,7 +50,7 @@ async function loadAssignment(id: number): Promise<Record<string, unknown> | nul
   try {
     const [eRows] = await pool.execute<RowDataPacket[]>(
       `SELECT first_name, last_name FROM hrm_employees WHERE id = ? LIMIT 1`,
-      [a.employee_id]
+      [a.employee_id] as any
     );
     if (eRows[0]) {
       employee_name =
@@ -278,7 +278,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
       action === "start" ? "in_progress" : action === "draft" ? "draft" : row.status;
     await pool.execute(
       `UPDATE hrm_form_assignments SET form_data = ?, status = ?, updated_at = NOW() WHERE id = ?`,
-      [JSON.stringify(mergedEmployee), status, assignmentId]
+      [JSON.stringify(mergedEmployee), status, assignmentId] as any
     );
     return NextResponse.json({ success: true });
   } catch (err) {

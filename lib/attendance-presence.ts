@@ -17,10 +17,8 @@ export type OpenAttendanceRow = {
 };
 
 export type DbExecuteConn = {
-  execute: (
-    sql: string,
-    params?: unknown[],
-  ) => Promise<[unknown[], unknown]>;
+  // mysql2 PoolConnection overload is stricter than our call sites need
+  execute: (...args: any[]) => Promise<any>;
 };
 
 function employeeIdQueryVariants(employeeId: string): Array<string | number> {

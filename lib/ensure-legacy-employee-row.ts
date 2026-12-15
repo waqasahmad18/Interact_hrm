@@ -58,7 +58,7 @@ export async function ensureLegacyEmployeeRow(
       hrm.password ?? null,
       hrm.profile_img ?? null,
       hrm.status ?? "active",
-    ]
+    ] as any
   );
 
   return id;

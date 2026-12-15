@@ -178,14 +178,20 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
   },
   {
     permission: "payroll.advance",
-    name: "Advance",
-    path: "/employee-dashboard/advance",
+    name: "Loan & Advance",
+    path: "/employee-dashboard/loan-advance",
     group: "payroll",
   },
   {
     permission: "payroll.loan",
-    name: "Loan",
-    path: "/employee-dashboard/loan",
+    name: "Loan & Advance",
+    path: "/employee-dashboard/loan-advance",
+    group: "payroll",
+  },
+  {
+    permission: "payroll.financial_requests.view",
+    name: "Loan & Advance",
+    path: "/employee-dashboard/loan-advance",
     group: "payroll",
   },
   {
@@ -204,12 +210,6 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
     permission: "payroll.salary_disbursement",
     name: "Salary Disbursement",
     path: "/employee-dashboard/salary-disbursement",
-    group: "payroll",
-  },
-  {
-    permission: "payroll.financial_requests.view",
-    name: "Financial Requests",
-    path: "/employee-dashboard/financial-requests",
     group: "payroll",
   },
 
@@ -373,8 +373,8 @@ export const ADMIN_PATH_TO_EMPLOYEE: Record<string, string> = {
   "/admin/manage-breaks": "/employee-dashboard/manage-breaks",
   "/admin/monthly-payroll": "/employee-dashboard/monthly-payroll",
   "/admin/commissions": "/employee-dashboard/commissions",
-  "/admin/advance": "/employee-dashboard/advance",
-  "/admin/loan": "/employee-dashboard/loan",
+  "/admin/advance": "/employee-dashboard/loan-advance?tab=register",
+  "/admin/loan": "/employee-dashboard/loan-advance?tab=register",
   "/admin/claims": "/employee-dashboard/claims",
   "/admin/employee-financial-history": "/employee-dashboard/employee-financial-history",
   "/admin/salary-disbursement": "/employee-dashboard/salary-disbursement",
@@ -395,7 +395,7 @@ export const ADMIN_PATH_TO_EMPLOYEE: Record<string, string> = {
   "/admin/presence-idle": "/employee-dashboard/presence-idle",
   "/admin/monthly-leave-summary": "/employee-dashboard/manage-leaves?tab=requests",
   "/admin/calendar": "/employee-dashboard/calendar",
-  "/admin/financial-requests": "/employee-dashboard/financial-requests",
+  "/admin/financial-requests": "/employee-dashboard/loan-advance?tab=requests",
   "/admin/shift-scheduler": "/employee-dashboard/shift-scheduler",
   "/admin/shift-management": "/employee-dashboard/shift-management",
 };

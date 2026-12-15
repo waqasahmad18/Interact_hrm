@@ -803,7 +803,7 @@ export async function updateApplicationResume(
   params.push(id);
   const [result] = (await pool.execute(
     `UPDATE job_applications SET ${sets.join(", ")} WHERE id = ?`,
-    params,
+    params as any,
   )) as any;
   return Number(result?.affectedRows || 0) > 0;
 }

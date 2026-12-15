@@ -1,8 +1,7 @@
 export const ATTENDANCE_TABLE = "employee_attendance";
 
-export async function ensureAttendanceTable(conn: {
-  execute: (sql: string, params?: unknown[]) => Promise<unknown>;
-}) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- mysql2 PoolConnection execute typing
+export async function ensureAttendanceTable(conn: { execute: (...args: any[]) => Promise<any> }) {
   const createSql = `
     CREATE TABLE IF NOT EXISTS ${ATTENDANCE_TABLE} (
       id INT AUTO_INCREMENT PRIMARY KEY,

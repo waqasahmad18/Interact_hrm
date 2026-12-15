@@ -7,7 +7,7 @@ import {
 } from "./shift-timing";
 
 type Conn = {
-  execute: (sql: string, params?: unknown[]) => Promise<unknown>;
+  execute: (...args: any[]) => Promise<any>;
 };
 
 /** Server-side auto clock-out after promptAt + 5 min popup window. */
