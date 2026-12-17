@@ -35,6 +35,33 @@ export const HR_DEPARTMENT_DEFAULT_PERMISSIONS: string[] = [
   "payroll.monthly.view",
   "payroll.advance",
   "payroll.loan",
+  "payroll.financial_requests.view",
+  "payroll.claims",
+  "payroll.financial_history",
+  "people.employee_list.view",
+  "portal.tickets.create",
+  "portal.my_info.view",
+];
+
+/**
+ * Joe / Max / Mubeen (dept-head CEOs) — same practical sidebar pack as HR:
+ * attendance, people list, loan/advance inbox, tickets. Scoped by data-scope
+ * to owned departments (not @all_departments).
+ */
+export const CEO_DASHBOARD_DEFAULT_PERMISSIONS: string[] = [
+  "attendance.summary.view",
+  "attendance.breaks.manage",
+  "attendance.monthly.view",
+  "attendance.manage.edit",
+  "department.attendance.view",
+  "department.breaks.view",
+  "department.leaves.view",
+  "department.monthly.view",
+  "leave.approval_status.view",
+  "payroll.monthly.view",
+  "payroll.advance",
+  "payroll.loan",
+  "payroll.financial_requests.view",
   "payroll.claims",
   "payroll.financial_history",
   "people.employee_list.view",
@@ -231,6 +258,23 @@ export function mergeHrAccessPermissions(opts: {
     if (finance) {
       for (const k of FINANCE_DEPARTMENT_DEFAULT_PERMISSIONS) set.add(k);
     }
+    // Dept-head CEOs keep a full operational sidebar (like HR), even when the
+    // "everyone on employee dashboard" master switch is on.
+    if (deptHeadCeo) {
+      for (const k of CEO_DASHBOARD_DEFAULT_PERMISSIONS) set.add(k);
+      for (const k of HR_TICKET_VIEW_PERMISSIONS) set.add(k);
+      for (const k of HR_TICKET_MODERATOR_PERMISSIONS) set.add(k);
+      for (const k of DEPT_LEAVE_PAGE_PERMISSIONS) set.delete(k);
+      set.delete("leave.list.view");
+      set.delete("leave.approve.manager");
+      set.delete("department.leaves.view");
+    } else if (hr) {
+      // HR staff: see Loan/Advance Requests table (view only — CEO approves).
+      for (const k of HR_DEPARTMENT_DEFAULT_PERMISSIONS) set.add(k);
+      for (const k of HR_TICKET_VIEW_PERMISSIONS) set.add(k);
+    } else if (manager) {
+      for (const k of DEPT_LEAVE_PAGE_PERMISSIONS) set.add(k);
+    }
     if (canEditLeaveBalances) set.add("leave.balances.edit");
     return [...set];
   }
@@ -245,6 +289,7 @@ export function mergeHrAccessPermissions(opts: {
 
   // Joe / Max / Mubeen (and BOD/CEO): leave tickets in Ticket Inbox — not Leaves page.
   if (deptHeadCeo) {
+    for (const k of CEO_DASHBOARD_DEFAULT_PERMISSIONS) set.add(k);
     for (const k of HR_TICKET_VIEW_PERMISSIONS) set.add(k);
     for (const k of HR_TICKET_MODERATOR_PERMISSIONS) set.add(k);
     for (const k of DEPT_LEAVE_PAGE_PERMISSIONS) set.delete(k);

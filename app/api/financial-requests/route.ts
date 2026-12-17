@@ -10,6 +10,10 @@ import {
   loadEmployeePhotoMaps,
   resolveEmployeePhoto,
 } from "@/lib/employee-photo";
+import {
+  resolveFinancialApproverContext,
+  rowInFinancialScope,
+} from "@/lib/financial-request-scope";
 
 function nextMonth(ym: string): string {
   const [y, m] = ym.split("-").map(Number);
@@ -17,13 +21,75 @@ function nextMonth(ym: string): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
-async function enrichWithPhotos<T extends { employee_id: string }>(rows: T[]) {
+async function enrichRows(list: Record<string, unknown>[]) {
   const maps = await loadEmployeePhotoMaps();
-  return rows.map((row) => ({
-    ...row,
-    photo: resolveEmployeePhoto(row.employee_id, maps.employeePhotos, maps.shellAvatars),
-    initials: employeeInitials((row as { employee_name?: string }).employee_name || "Employee"),
-  }));
+  const ids = [
+    ...new Set(
+      list
+        .map((r) => String(r.employee_id || "").trim())
+        .filter((id) => /^\d+$/.test(id)),
+    ),
+  ];
+  const metaById = new Map<
+    string,
+    {
+      employee_code: string | null;
+      pseudonym: string | null;
+      department_name: string | null;
+      employment_status: string | null;
+      full_name: string | null;
+    }
+  >();
+  if (ids.length) {
+    const placeholders = ids.map(() => "?").join(",");
+    const [metaRows]: any = await query(
+      `SELECT e.id,
+              e.employee_code,
+              e.pseudonym,
+              e.status AS employment_status,
+              d.name AS department_name,
+              TRIM(CONCAT(COALESCE(e.first_name,''), ' ', COALESCE(e.last_name,''))) AS full_name
+       FROM hrm_employees e
+       LEFT JOIN departments d ON e.department_id = d.id
+       WHERE e.id IN (${placeholders})`,
+      ids.map(Number),
+    );
+    for (const m of Array.isArray(metaRows) ? metaRows : []) {
+      metaById.set(String(m.id), {
+        employee_code: m.employee_code ? String(m.employee_code) : null,
+        pseudonym: m.pseudonym ? String(m.pseudonym) : null,
+        department_name: m.department_name ? String(m.department_name) : null,
+        employment_status: m.employment_status ? String(m.employment_status) : null,
+        full_name: m.full_name ? String(m.full_name).trim() : null,
+      });
+    }
+  }
+
+  return list.map((row) => {
+    const eid = String(row.employee_id || "");
+    const meta = metaById.get(eid);
+    const amount = Number(row.amount) || 0;
+    const installments = row.installments != null ? Number(row.installments) : null;
+    const installmentAmount =
+      row.request_type === "loan" && installments && installments > 0
+        ? Math.round((amount / installments) * 100) / 100
+        : null;
+    const name =
+      String(row.employee_name || "").trim() ||
+      meta?.full_name ||
+      "Employee";
+    return {
+      ...row,
+      employee_name: name,
+      employee_code: meta?.employee_code || eid,
+      pseudonym: meta?.pseudonym || null,
+      department_name: meta?.department_name || null,
+      employment_status: meta?.employment_status || null,
+      installment_amount: installmentAmount,
+      photo: resolveEmployeePhoto(eid, maps.employeePhotos, maps.shellAvatars),
+      initials: employeeInitials(name),
+    };
+  });
 }
 
 async function fetchEmployeePayrollMeta(employeeId: string) {
@@ -34,7 +100,7 @@ async function fetchEmployeePayrollMeta(employeeId: string) {
      LEFT JOIN departments d ON e.department_id = d.id
      WHERE CAST(e.id AS CHAR) = ? OR e.employee_code = ?
      LIMIT 1`,
-    [employeeId, employeeId]
+    [employeeId, employeeId],
   );
   return Array.isArray(rows) && rows[0] ? rows[0] : null;
 }
@@ -43,7 +109,7 @@ async function createLoanInstallments(
   employeeId: string,
   loanAmount: number,
   installments: number,
-  startMonth: string
+  startMonth: string,
 ) {
   const perMonth = Math.round((loanAmount / installments) * 100) / 100;
   const [y, m] = startMonth.split("-").map(Number);
@@ -54,7 +120,7 @@ async function createLoanInstallments(
       `INSERT INTO loan_installments
        (employee_id, month, original_amount, paid_amount, payable_this_month, status, created_at, updated_at)
        VALUES (?, ?, ?, 0, ?, 'pending', NOW(), NOW())`,
-      [employeeId, month, perMonth, perMonth]
+      [employeeId, month, perMonth, perMonth],
     );
   }
 }
@@ -64,17 +130,23 @@ export async function GET(req: NextRequest) {
     await ensureFinancialRequestsTable();
     const { searchParams } = new URL(req.url);
     const employeeId = searchParams.get("employeeId");
+    const viewerId = searchParams.get("viewerId");
+    const inbox =
+      searchParams.get("inbox") === "1" || searchParams.get("inbox") === "true";
+    const companyWide =
+      searchParams.get("company") === "1" ||
+      searchParams.get("company") === "true";
     const status = searchParams.get("status");
     const requestType = searchParams.get("requestType");
 
     let sql = `SELECT * FROM ${FINANCIAL_REQUESTS_TABLE} WHERE 1=1`;
     const params: (string | number)[] = [];
 
-    if (employeeId) {
+    if (employeeId && !inbox && !companyWide) {
       sql += " AND employee_id = ?";
       params.push(employeeId);
     }
-    if (status) {
+    if (status && status !== "all") {
       sql += " AND status = ?";
       params.push(status);
     }
@@ -85,13 +157,63 @@ export async function GET(req: NextRequest) {
 
     sql += " ORDER BY requested_at DESC";
     const [rows]: any = await query(sql, params);
-    const list = Array.isArray(rows) ? rows : [];
-    const requests = await enrichWithPhotos(list);
-    return NextResponse.json({ success: true, requests });
+    let list: Record<string, unknown>[] = Array.isArray(rows) ? rows : [];
+
+    let approver: Awaited<
+      ReturnType<typeof resolveFinancialApproverContext>
+    > = null;
+
+    if (viewerId) {
+      approver = await resolveFinancialApproverContext(viewerId);
+    }
+
+    // Scoped inbox (CEO/HR employee dashboard). Admin company=1 keeps full list.
+    if (inbox && viewerId && !companyWide) {
+      if (!approver?.canViewInbox) {
+        return NextResponse.json({
+          success: true,
+          requests: [],
+          canViewInbox: false,
+          canApprove: false,
+          isDeptHeadCeo: false,
+          isHrViewer: false,
+        });
+      }
+      list = list.filter((r) =>
+        rowInFinancialScope(String(r.employee_id), approver!),
+      );
+    }
+
+    const enriched = await enrichRows(list);
+    const requests = enriched.map((r) => {
+      const eid = String((r as { employee_id?: string }).employee_id || "");
+      return {
+        ...r,
+        viewer_can_approve: Boolean(
+          approver?.canApprove && rowInFinancialScope(eid, approver),
+        ),
+      };
+    });
+    return NextResponse.json({
+      success: true,
+      requests,
+      canViewInbox: companyWide
+        ? true
+        : Boolean(approver?.canViewInbox ?? !inbox),
+      canApprove: Boolean(approver?.canApprove),
+      isDeptHeadCeo: Boolean(approver?.isDeptHeadCeo),
+      isHrViewer: Boolean(approver?.isHrViewer),
+      ownedChips: approver?.ownedChips || [],
+      // backward-compat for previous UI
+      canModerate: Boolean(approver?.canApprove),
+    });
   } catch (error) {
     return NextResponse.json(
-      { success: false, error: error instanceof Error ? error.message : String(error) },
-      { status: 500 }
+      {
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+      },
+      { status: 500 },
     );
   }
 }
@@ -111,22 +233,37 @@ export async function POST(req: NextRequest) {
     } = body;
 
     if (!employee_id || !request_type || !amount) {
-      return NextResponse.json({ success: false, error: "Missing required fields" }, { status: 400 });
+      return NextResponse.json(
+        { success: false, error: "Missing required fields" },
+        { status: 400 },
+      );
     }
     if (!["advance", "loan"].includes(request_type)) {
-      return NextResponse.json({ success: false, error: "Invalid request type" }, { status: 400 });
+      return NextResponse.json(
+        { success: false, error: "Invalid request type" },
+        { status: 400 },
+      );
     }
     const parsedAmount = parseFloat(String(amount));
     if (isNaN(parsedAmount) || parsedAmount <= 0) {
-      return NextResponse.json({ success: false, error: "Invalid amount" }, { status: 400 });
+      return NextResponse.json(
+        { success: false, error: "Invalid amount" },
+        { status: 400 },
+      );
     }
     if (request_type === "loan") {
       const n = parseInt(String(installments), 10);
       if (isNaN(n) || n < 1) {
-        return NextResponse.json({ success: false, error: "Installments required for loan" }, { status: 400 });
+        return NextResponse.json(
+          { success: false, error: "Installments required for loan" },
+          { status: 400 },
+        );
       }
       if (!start_month || !/^\d{4}-\d{2}$/.test(start_month)) {
-        return NextResponse.json({ success: false, error: "Valid start month (YYYY-MM) required" }, { status: 400 });
+        return NextResponse.json(
+          { success: false, error: "Valid start month (YYYY-MM) required" },
+          { status: 400 },
+        );
       }
     }
 
@@ -142,15 +279,18 @@ export async function POST(req: NextRequest) {
         request_type === "loan" ? parseInt(String(installments), 10) : null,
         request_type === "loan" ? start_month : null,
         reason || "",
-      ]
+      ],
     );
 
     broadcastFinancialRequestUpdate();
     return NextResponse.json({ success: true });
   } catch (error) {
     return NextResponse.json(
-      { success: false, error: error instanceof Error ? error.message : String(error) },
-      { status: 500 }
+      {
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+      },
+      { status: 500 },
     );
   }
 }
@@ -158,27 +298,57 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   try {
     await ensureFinancialRequestsTable();
-    const { id, status, admin_remark } = await req.json();
+    const body = await req.json();
+    const { id, status, admin_remark, ceo_remarks, viewerId } = body;
     if (!id || !["approved", "rejected"].includes(status)) {
-      return NextResponse.json({ success: false, error: "Invalid data" }, { status: 400 });
+      return NextResponse.json(
+        { success: false, error: "Invalid data" },
+        { status: 400 },
+      );
     }
 
     const [existingRows]: any = await query(
       `SELECT * FROM ${FINANCIAL_REQUESTS_TABLE} WHERE id = ? LIMIT 1`,
-      [id]
+      [id],
     );
     const existing = Array.isArray(existingRows) ? existingRows[0] : null;
     if (!existing) {
-      return NextResponse.json({ success: false, error: "Request not found" }, { status: 404 });
+      return NextResponse.json(
+        { success: false, error: "Request not found" },
+        { status: 404 },
+      );
     }
     if (existing.status !== "pending") {
-      return NextResponse.json({ success: false, error: "Request already processed" }, { status: 400 });
+      return NextResponse.json(
+        { success: false, error: "Request already processed" },
+        { status: 400 },
+      );
+    }
+
+    // Approve/reject: hierarchy CEO only (not HR).
+    if (!viewerId) {
+      return NextResponse.json(
+        { success: false, error: "viewerId required for decision" },
+        { status: 400 },
+      );
+    }
+    const approver = await resolveFinancialApproverContext(String(viewerId));
+    if (
+      !approver?.canApprove ||
+      !rowInFinancialScope(String(existing.employee_id), approver)
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Only the department hierarchy CEO can approve this request",
+        },
+        { status: 403 },
+      );
     }
 
     if (status === "approved") {
       const meta = await fetchEmployeePayrollMeta(String(existing.employee_id));
       if (existing.request_type === "advance") {
-        const month = new Date().toISOString().slice(0, 7);
         await query(
           `INSERT INTO advance_salary (employee_id, employee_name, pseudonym, department, advance_amount, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, NOW(), NOW())`,
@@ -188,33 +358,52 @@ export async function PATCH(req: NextRequest) {
             meta?.pseudonym || null,
             meta?.department_name || "—",
             existing.amount,
-          ]
+          ],
         );
       } else if (existing.request_type === "loan") {
         const installments = Number(existing.installments) || 1;
-        const startMonth = existing.start_month || nextMonth(new Date().toISOString().slice(0, 7));
+        const startMonth =
+          existing.start_month ||
+          nextMonth(new Date().toISOString().slice(0, 7));
         await createLoanInstallments(
           String(existing.employee_id),
           parseFloat(String(existing.amount)),
           installments,
-          startMonth
+          startMonth,
         );
       }
     }
 
+    const remarks = String(ceo_remarks ?? admin_remark ?? "").trim();
     await query(
       `UPDATE ${FINANCIAL_REQUESTS_TABLE}
-       SET status = ?, admin_remark = ?, updated_at = NOW()
+       SET status = ?,
+           admin_remark = ?,
+           ceo_remarks = ?,
+           decision_by_employee_id = ?,
+           decision_by_name = ?,
+           decision_at = NOW(),
+           updated_at = NOW()
        WHERE id = ?`,
-      [status, admin_remark || "", id]
+      [
+        status,
+        remarks,
+        remarks,
+        approver.viewerId,
+        approver.viewerName,
+        id,
+      ],
     );
 
     broadcastFinancialRequestUpdate();
     return NextResponse.json({ success: true });
   } catch (error) {
     return NextResponse.json(
-      { success: false, error: error instanceof Error ? error.message : String(error) },
-      { status: 500 }
+      {
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+      },
+      { status: 500 },
     );
   }
 }

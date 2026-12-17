@@ -1,0 +1,208 @@
+.wrap {
+  background: #fff;
+  border: 1px solid #e7ecef;
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: 0 8px 24px rgba(11, 18, 32, 0.04);
+}
+
+.headRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 750;
+  color: #0b1220;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.filterField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 160px;
+}
+
+.filterLabel {
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.search,
+.select {
+  border: 1px solid #e7ecef;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 13px;
+  background: #fff;
+  color: #111827;
+}
+
+.search:focus,
+.select:focus {
+  outline: none;
+  border-color: #14b8a6;
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.15);
+}
+
+.tableScroll {
+  overflow: auto;
+  max-width: 100%;
+  border: 1px solid #eef2f4;
+  border-radius: 10px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 1280px;
+  font-size: 13px;
+}
+
+.table th {
+  text-align: left;
+  padding: 10px 12px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-bottom: 1px solid #e7ecef;
+  white-space: nowrap;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #f1f5f9;
+  color: #0f172a;
+  vertical-align: top;
+}
+
+.empty {
+  text-align: center;
+  color: #94a3b8;
+  padding: 28px 12px !important;
+}
+
+.cap {
+  text-transform: capitalize;
+}
+
+.reason {
+  max-width: 220px;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.decisionStack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 120px;
+  line-height: 1.25;
+}
+
+.decisionTop {
+  font-weight: 750;
+  font-size: 12px;
+}
+
+.decisionMid {
+  font-size: 12px;
+  color: #334155;
+  font-weight: 650;
+}
+
+.decisionBot {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.pending {
+  color: #c2410c;
+}
+
+.ok {
+  color: #0f766e;
+}
+
+.bad {
+  color: #b91c1c;
+}
+
+.remarksCell {
+  min-width: 160px;
+  max-width: 220px;
+}
+
+.remarksInput {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #e7ecef;
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 12px;
+  resize: vertical;
+  min-height: 52px;
+}
+
+.remarksText {
+  font-size: 12px;
+  color: #475569;
+  white-space: pre-wrap;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 110px;
+}
+
+.btnOk,
+.btnBad {
+  appearance: none;
+  border-radius: 999px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btnOk {
+  border: none;
+  background: #14b8a6;
+  color: #fff;
+}
+
+.btnBad {
+  border: 1px solid #fecaca;
+  background: #fff;
+  color: #b91c1c;
+}
+
+.btnOk:disabled,
+.btnBad:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

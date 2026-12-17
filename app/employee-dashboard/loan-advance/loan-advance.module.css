@@ -496,3 +496,129 @@
   color: #b91c1c;
   border: 1px solid #fecaca;
 }
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+
+.searchWrap {
+  flex: 1 1 220px;
+  min-width: 180px;
+  position: relative;
+}
+
+.searchInput {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--ig-line);
+  border-radius: 999px;
+  padding: 10px 14px 10px 38px;
+  font-size: 14px;
+  background: #fff;
+}
+
+.searchInput:focus {
+  outline: none;
+  border-color: var(--ig-teal);
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.15);
+}
+
+.searchIcon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ig-muted);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.inboxList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.inboxCard {
+  border: 1px solid var(--ig-line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: var(--ig-soft);
+}
+
+.inboxCardTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inboxName {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--ig-black);
+}
+
+.inboxMeta {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  color: var(--ig-muted);
+  line-height: 1.4;
+}
+
+.inboxActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.btnApprove {
+  appearance: none;
+  border: none;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  background: var(--ig-teal);
+  color: #fff;
+}
+
+.btnApprove:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btnReject {
+  appearance: none;
+  border: 1px solid #fecaca;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  background: #fff;
+  color: #b91c1c;
+}
+
+.btnReject:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.rejectBox {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
