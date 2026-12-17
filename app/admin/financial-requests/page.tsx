@@ -49,18 +49,6 @@ function fmtMoney(n: number) {
   })}`;
 }
 
-function fmtKarachiDate(raw: string | null | undefined) {
-  if (!raw) return "—";
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("en-GB", {
-    timeZone: KARACHI_TZ,
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-}
-
 function fmtKarachiDateTime(raw: string | null | undefined) {
   if (!raw) return "—";
   const d = new Date(raw);
@@ -476,7 +464,7 @@ export default function AdminFinancialRequestsPage() {
                         <th>Name</th>
                         <th>Pseudo</th>
                         <th>Department</th>
-                        <th>Requested Date</th>
+                        <th>Requested Date &amp; Time</th>
                         <th>Approved Date &amp; Time</th>
                         <th>Loans</th>
                         <th>Advances</th>
@@ -505,7 +493,7 @@ export default function AdminFinancialRequestsPage() {
                             <td>{e.employee_name}</td>
                             <td>{e.pseudonym || "—"}</td>
                             <td>{e.department_name || "—"}</td>
-                            <td>{fmtKarachiDate(e.latestRequestedAt)}</td>
+                            <td>{fmtKarachiDateTime(e.latestRequestedAt)}</td>
                             <td>{fmtKarachiDateTime(e.latestApprovedAt)}</td>
                             <td>{e.loanCount}</td>
                             <td>{e.advanceCount}</td>

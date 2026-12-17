@@ -46,18 +46,6 @@ function fmtMoney(n: number | null | undefined) {
 
 const KARACHI_TZ = "Asia/Karachi";
 
-function fmtDate(raw: string | null | undefined) {
-  if (!raw) return "—";
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return String(raw);
-  return d.toLocaleDateString("en-GB", {
-    timeZone: KARACHI_TZ,
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-}
-
 function fmtKarachiDateTime(raw: string | null | undefined) {
   if (!raw) return "—";
   const d = new Date(raw);
@@ -189,12 +177,10 @@ export default function LoanAdvanceRegisterPanel({
 
   const stats = useMemo(() => {
     const s = summary || {};
+    const awaiting =
+      Number(s.awaitingManager ?? 0) + Number(s.awaitingHr ?? 0);
     return [
-      { label: "Awaiting HR", value: String(s.awaitingHr ?? 0) },
-      {
-        label: "Awaiting manager",
-        value: String(s.awaitingManager ?? 0),
-      },
+      { label: "Awaiting Manager", value: String(awaiting) },
       { label: "Active loans", value: String(s.activeLoans ?? 0) },
       { label: "Active advances", value: String(s.activeAdvances ?? 0) },
       { label: "Total disbursed", value: fmtMoney(s.totalDisbursed ?? 0) },
@@ -425,7 +411,7 @@ export default function LoanAdvanceRegisterPanel({
             <thead>
               <tr>
                 <th>Employee</th>
-                <th>Request Date</th>
+                <th>Request Date &amp; Time</th>
                 <th>Requested Amount</th>
                 <th>Approved Amount</th>
                 <th>Total Installments #</th>
@@ -495,7 +481,7 @@ export default function LoanAdvanceRegisterPanel({
                             </span>
                           </div>
                         </td>
-                        <td>{fmtDate(r.requested_at)}</td>
+                        <td>{fmtKarachiDateTime(r.requested_at)}</td>
                         <td>{fmtMoney(r.amount)}</td>
                         <td>{fmtMoney(r.approved_amount)}</td>
                         <td>{total ?? "—"}</td>

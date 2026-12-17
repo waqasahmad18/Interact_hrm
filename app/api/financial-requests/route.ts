@@ -351,10 +351,13 @@ export async function GET(req: NextRequest) {
         activeAdvEmps.add(eid);
       }
     }
+    const pendingCount = forSummary.filter(
+      (r) => String(r.status) === "pending",
+    ).length;
     const summary = {
+      // UI shows a single "Awaiting Manager" card (HR card removed).
       awaitingHr: 0,
-      awaitingManager: forSummary.filter((r) => String(r.status) === "pending")
-        .length,
+      awaitingManager: pendingCount,
       activeLoans: activeLoanEmps.size,
       activeAdvances: activeAdvEmps.size,
       totalDisbursed: forSummary
