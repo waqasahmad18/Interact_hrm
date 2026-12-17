@@ -44,16 +44,39 @@ function fmtMoney(n: number | null | undefined) {
   })}`;
 }
 
+const KARACHI_TZ = "Asia/Karachi";
+
 function fmtDate(raw: string | null | undefined) {
   if (!raw) return "—";
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) return String(raw);
-  return d.toLocaleDateString();
+  return d.toLocaleDateString("en-GB", {
+    timeZone: KARACHI_TZ,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+}
+
+function fmtKarachiDateTime(raw: string | null | undefined) {
+  if (!raw) return "—";
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("en-GB", {
+    timeZone: KARACHI_TZ,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  });
 }
 
 function decisionLabel(status: string) {
   const s = String(status || "").toLowerCase();
-  if (s === "pending") return "Pending";
+  if (s === "pending") return "Awaiting";
   if (s === "approved") return "Approved";
   if (s === "rejected") return "Rejected";
   return status || "—";
@@ -114,17 +137,38 @@ export default function LoanAdvanceRegisterPanel({
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<"all" | "loan" | "advance">("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [departmentFilter, setDepartmentFilter] = useState("");
+  const [departments, setDepartments] = useState<string[]>([]);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   /** `${requestId}:${month}` while editing amount — locked again after Save. */
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editAmount, setEditAmount] = useState("");
 
+  React.useEffect(() => {
+    fetch("/api/departments", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!data?.success || !Array.isArray(data.departments)) return;
+        const names = data.departments
+          .map((d: { name?: string }) => String(d.name || "").trim())
+          .filter(Boolean)
+          .sort((a: string, b: string) => a.localeCompare(b));
+        setDepartments([...new Set(names)] as string[]);
+      })
+      .catch(() => setDepartments([]));
+  }, []);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return rows.filter((r) => {
       if (category !== "all" && String(r.request_type) !== category) return false;
       if (statusFilter !== "all" && String(r.status) !== statusFilter) return false;
+      if (departmentFilter) {
+        if (String(r.department_name || "").trim() !== departmentFilter) {
+          return false;
+        }
+      }
       if (!q) return true;
       const blob = [
         r.employee_id,
@@ -141,7 +185,7 @@ export default function LoanAdvanceRegisterPanel({
         .join(" ");
       return blob.includes(q);
     });
-  }, [rows, search, category, statusFilter]);
+  }, [rows, search, category, statusFilter, departmentFilter]);
 
   const stats = useMemo(() => {
     const s = summary || {};
@@ -281,7 +325,13 @@ export default function LoanAdvanceRegisterPanel({
     URL.revokeObjectURL(url);
   };
 
-  const colCount = 14;
+  const colCount = 12;
+  const hasActiveFilters = Boolean(
+    search.trim() ||
+      departmentFilter ||
+      category !== "all" ||
+      statusFilter !== "all",
+  );
 
   return (
     <div className={styles.wrap}>
@@ -308,6 +358,22 @@ export default function LoanAdvanceRegisterPanel({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
+          </div>
+          <div className={styles.filterField}>
+            <label htmlFor="la-reg-dept">Department</label>
+            <select
+              id="la-reg-dept"
+              className={styles.select}
+              value={departmentFilter}
+              onChange={(e) => setDepartmentFilter(e.target.value)}
+            >
+              <option value="">All departments</option>
+              {departments.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
           </div>
           <div className={styles.filterField}>
             <label htmlFor="la-reg-cat">Category</label>
@@ -338,6 +404,20 @@ export default function LoanAdvanceRegisterPanel({
               <option value="rejected">Rejected</option>
             </select>
           </div>
+          {hasActiveFilters ? (
+            <button
+              type="button"
+              className={styles.csvBtn}
+              onClick={() => {
+                setSearch("");
+                setDepartmentFilter("");
+                setCategory("all");
+                setStatusFilter("all");
+              }}
+            >
+              Clear filters
+            </button>
+          ) : null}
         </div>
 
         <div className={styles.tableScroll}>
@@ -354,8 +434,6 @@ export default function LoanAdvanceRegisterPanel({
                 <th>Progress</th>
                 <th>Balance</th>
                 <th>Decision</th>
-                <th>Decision By</th>
-                <th>Decision Date</th>
                 <th>Remarks</th>
                 <th>Manage</th>
               </tr>
@@ -448,14 +526,22 @@ export default function LoanAdvanceRegisterPanel({
                         </td>
                         <td>{fmtMoney(r.remaining_amount)}</td>
                         <td>
-                          <span
-                            className={`${styles.badge} ${badgeClass(r.status)}`}
-                          >
-                            {decisionLabel(r.status)}
-                          </span>
+                          <div className={styles.decisionStack}>
+                            <span
+                              className={`${styles.decisionTop} ${badgeClass(r.status)}`}
+                            >
+                              {decisionLabel(r.status)}
+                            </span>
+                            <span className={styles.decisionMid}>
+                              {r.decision_by_name || "—"}
+                            </span>
+                            <span className={styles.decisionBot}>
+                              {String(r.status).toLowerCase() === "pending"
+                                ? "—"
+                                : fmtKarachiDateTime(r.decision_at)}
+                            </span>
+                          </div>
                         </td>
-                        <td>{r.decision_by_name || "—"}</td>
-                        <td>{fmtDate(r.decision_at)}</td>
                         <td>{r.ceo_remarks || r.admin_remark || "—"}</td>
                         <td>
                           {canManage ? (

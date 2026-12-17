@@ -106,10 +106,25 @@ export default function AdminFinancialRequestsPage() {
   const [empStatus, setEmpStatus] = React.useState<"all" | "pending" | "remaining">(
     "all",
   );
+  const [allDepartments, setAllDepartments] = React.useState<string[]>([]);
 
   React.useEffect(() => {
     setTab(tabFromQuery(searchParams?.get("tab") ?? null));
   }, [searchParams]);
+
+  React.useEffect(() => {
+    fetch("/api/departments", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!data?.success || !Array.isArray(data.departments)) return;
+        const names = data.departments
+          .map((d: { name?: string }) => String(d.name || "").trim())
+          .filter(Boolean)
+          .sort((a: string, b: string) => a.localeCompare(b));
+        setAllDepartments([...new Set(names)] as string[]);
+      })
+      .catch(() => setAllDepartments([]));
+  }, []);
 
   const fetchAll = React.useCallback(async () => {
     setLoading(true);
@@ -217,13 +232,13 @@ export default function AdminFinancialRequestsPage() {
   }, [registerRows]);
 
   const empDepartments = useMemo(() => {
-    const set = new Set<string>();
-    for (const e of employees) {
-      const d = String(e.department_name || "").trim();
-      if (d) set.add(d);
-    }
-    return [...set].sort((a, b) => a.localeCompare(b));
-  }, [employees]);
+    const fromRows = employees
+      .map((e) => String(e.department_name || "").trim())
+      .filter(Boolean);
+    return [...new Set([...allDepartments, ...fromRows])].sort((a, b) =>
+      a.localeCompare(b),
+    );
+  }, [allDepartments, employees]);
 
   const filteredEmployees = useMemo(() => {
     const q = empSearch.trim().toLowerCase();

@@ -38,11 +38,22 @@ type Props = {
   emptyHint?: string;
 };
 
+const KARACHI_TZ = "Asia/Karachi";
+
 function fmtDate(raw: string | null | undefined) {
   if (!raw) return "—";
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) return String(raw);
-  return d.toLocaleString();
+  return d.toLocaleString("en-GB", {
+    timeZone: KARACHI_TZ,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  });
 }
 
 function fmtMoney(n: number | null | undefined) {
@@ -79,14 +90,36 @@ export default function LoanAdvanceRequestsTable({
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [remarksById, setRemarksById] = useState<Record<number, string>>({});
   const [openActionId, setOpenActionId] = useState<number | null>(null);
+  const [departments, setDepartments] = useState<string[]>([]);
 
-  const departments = useMemo(() => {
-    const set = new Set<string>();
-    for (const r of rows) {
-      const d = String(r.department_name || "").trim();
-      if (d) set.add(d);
-    }
-    return [...set].sort((a, b) => a.localeCompare(b));
+  React.useEffect(() => {
+    fetch("/api/departments", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!data?.success || !Array.isArray(data.departments)) return;
+        const names = data.departments
+          .map((d: { name?: string }) => String(d.name || "").trim())
+          .filter(Boolean)
+          .sort((a: string, b: string) => a.localeCompare(b));
+        const fromRows = rows
+          .map((r) => String(r.department_name || "").trim())
+          .filter(Boolean);
+        setDepartments(
+          [...new Set([...names, ...fromRows])].sort((a, b) =>
+            a.localeCompare(b),
+          ),
+        );
+      })
+      .catch(() => {
+        const fromRows = [
+          ...new Set(
+            rows
+              .map((r) => String(r.department_name || "").trim())
+              .filter(Boolean),
+          ),
+        ].sort((a, b) => a.localeCompare(b));
+        setDepartments(fromRows);
+      });
   }, [rows]);
 
   const filtered = useMemo(() => {

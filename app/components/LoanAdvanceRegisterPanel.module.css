@@ -157,18 +157,40 @@
 }
 
 .badgePending {
-  background: #fff7ed;
   color: #c2410c;
 }
 
 .badgeOk {
-  background: #ecfdf5;
-  color: #047857;
+  color: #0f766e;
 }
 
 .badgeBad {
-  background: #fef2f2;
   color: #b91c1c;
+}
+
+.decisionStack {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 120px;
+  line-height: 1.2;
+  white-space: normal;
+}
+
+.decisionTop {
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.decisionMid {
+  font-size: 11px;
+  color: #334155;
+  font-weight: 650;
+}
+
+.decisionBot {
+  font-size: 10px;
+  color: #94a3b8;
 }
 
 .footer {
