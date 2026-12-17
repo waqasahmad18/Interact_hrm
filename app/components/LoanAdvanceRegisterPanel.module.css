@@ -343,3 +343,32 @@
 .scheduleTable tbody tr:last-child td {
   border-bottom: none;
 }
+
+.amountEdit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.currencyPrefix {
+  font-size: 12px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.amountInput {
+  width: 110px;
+  box-sizing: border-box;
+  border: 1px solid #14b8a6;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #0b1220;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
+}
+
+.amountInput:focus {
+  outline: none;
+}

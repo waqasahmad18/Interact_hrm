@@ -74,12 +74,16 @@ function isPaused(st: string) {
 async function patchInstallment(
   employeeId: string,
   month: string,
-  status: "stop" | "pending",
+  body: {
+    status?: "stop" | "pending";
+    payable_this_month?: number;
+    adjust_remaining?: boolean;
+  },
 ) {
   const res = await fetch("/api/loan-installments", {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ employee_id: employeeId, month, status }),
+    body: JSON.stringify({ employee_id: employeeId, month, ...body }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.success) {
@@ -99,6 +103,9 @@ export default function LoanAdvanceRegisterPanel({
   const [statusFilter, setStatusFilter] = useState("all");
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  /** `${requestId}:${month}` while editing amount — locked again after Save. */
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [editAmount, setEditAmount] = useState("");
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -152,7 +159,7 @@ export default function LoanAdvanceRegisterPanel({
     setBusyKey(key);
     try {
       for (const month of months) {
-        await patchInstallment(String(r.employee_id), month, status);
+        await patchInstallment(String(r.employee_id), month, { status });
       }
       toastSuccess(
         status === "stop"
@@ -162,6 +169,41 @@ export default function LoanAdvanceRegisterPanel({
       onChanged?.();
     } catch (e) {
       toastError(e instanceof Error ? e.message : "Update failed");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const startEditAmount = (key: string, current: number) => {
+    setEditingKey(key);
+    setEditAmount(String(Number(current) || 0));
+  };
+
+  const cancelEditAmount = () => {
+    setEditingKey(null);
+    setEditAmount("");
+  };
+
+  const saveEditAmount = async (r: RegisterRow, month: string, key: string) => {
+    const val = Number(editAmount);
+    if (!Number.isFinite(val) || val < 0) {
+      toastError("Enter a valid amount (0 or more).");
+      return;
+    }
+    setBusyKey(key);
+    try {
+      await patchInstallment(String(r.employee_id), month, {
+        payable_this_month: Math.round(val * 100) / 100,
+        adjust_remaining: true,
+      });
+      toastSuccess(
+        "Amount saved. Remaining months were adjusted so the loan total stays the same.",
+      );
+      setEditingKey(null);
+      setEditAmount("");
+      onChanged?.();
+    } catch (e) {
+      toastError(e instanceof Error ? e.message : "Save failed");
     } finally {
       setBusyKey(null);
     }
@@ -409,9 +451,14 @@ export default function LoanAdvanceRegisterPanel({
                                 type="button"
                                 className={styles.linkish}
                                 disabled={!!rowBusy}
-                                onClick={() =>
-                                  setExpandedId(expanded ? null : r.id)
-                                }
+                                onClick={() => {
+                                  if (expanded) {
+                                    setExpandedId(null);
+                                    cancelEditAmount();
+                                  } else {
+                                    setExpandedId(r.id);
+                                  }
+                                }}
                               >
                                 {expanded ? "Hide" : "Installments"}
                               </button>
@@ -460,8 +507,9 @@ export default function LoanAdvanceRegisterPanel({
                           <td colSpan={colCount}>
                             <div className={styles.scheduleBox}>
                               <p className={styles.scheduleHint}>
-                                Pause a month so it is skipped in Monthly
-                                Payroll. Resume to deduct again.
+                                Edit a month&apos;s amount then Save to lock it
+                                (remaining months auto-adjust). Pause skips that
+                                month in Monthly Payroll; Resume deducts again.
                               </p>
                               <table className={styles.scheduleTable}>
                                 <thead>
@@ -477,10 +525,48 @@ export default function LoanAdvanceRegisterPanel({
                                     const key = `${r.id}:${s.month}`;
                                     const paused = isPaused(s.status);
                                     const paidRow = s.status === "paid";
+                                    const isEditing = editingKey === key;
+                                    const canEditAmount = !paidRow;
                                     return (
                                       <tr key={s.month}>
                                         <td>{s.month}</td>
-                                        <td>{fmtMoney(s.amount)}</td>
+                                        <td>
+                                          {isEditing ? (
+                                            <div className={styles.amountEdit}>
+                                              <span className={styles.currencyPrefix}>
+                                                PKR
+                                              </span>
+                                              <input
+                                                className={styles.amountInput}
+                                                type="number"
+                                                min={0}
+                                                step="0.01"
+                                                value={editAmount}
+                                                autoFocus
+                                                disabled={busyKey === key}
+                                                onChange={(e) =>
+                                                  setEditAmount(e.target.value)
+                                                }
+                                                onKeyDown={(e) => {
+                                                  if (e.key === "Enter") {
+                                                    e.preventDefault();
+                                                    void saveEditAmount(
+                                                      r,
+                                                      s.month,
+                                                      key,
+                                                    );
+                                                  }
+                                                  if (e.key === "Escape") {
+                                                    cancelEditAmount();
+                                                  }
+                                                }}
+                                                aria-label={`Installment amount for ${s.month}`}
+                                              />
+                                            </div>
+                                          ) : (
+                                            fmtMoney(s.amount)
+                                          )}
+                                        </td>
                                         <td>
                                           <span
                                             className={`${styles.badge} ${
@@ -499,41 +585,95 @@ export default function LoanAdvanceRegisterPanel({
                                           </span>
                                         </td>
                                         <td>
-                                          {paidRow ? (
-                                            "—"
-                                          ) : paused ? (
-                                            <button
-                                              type="button"
-                                              className={styles.resumeBtn}
-                                              disabled={busyKey === key}
-                                              onClick={() =>
-                                                void runPauseResume(
-                                                  r,
-                                                  [s.month],
-                                                  "pending",
-                                                  key,
-                                                )
-                                              }
-                                            >
-                                              Resume
-                                            </button>
-                                          ) : (
-                                            <button
-                                              type="button"
-                                              className={styles.pauseBtn}
-                                              disabled={busyKey === key}
-                                              onClick={() =>
-                                                void runPauseResume(
-                                                  r,
-                                                  [s.month],
-                                                  "stop",
-                                                  key,
-                                                )
-                                              }
-                                            >
-                                              Pause
-                                            </button>
-                                          )}
+                                          <div className={styles.manageCell}>
+                                            {isEditing ? (
+                                              <>
+                                                <button
+                                                  type="button"
+                                                  className={styles.resumeBtn}
+                                                  disabled={busyKey === key}
+                                                  onClick={() =>
+                                                    void saveEditAmount(
+                                                      r,
+                                                      s.month,
+                                                      key,
+                                                    )
+                                                  }
+                                                >
+                                                  Save
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  className={styles.linkish}
+                                                  disabled={busyKey === key}
+                                                  onClick={cancelEditAmount}
+                                                >
+                                                  Cancel
+                                                </button>
+                                              </>
+                                            ) : (
+                                              <>
+                                                {canEditAmount ? (
+                                                  <button
+                                                    type="button"
+                                                    className={styles.linkish}
+                                                    disabled={
+                                                      !!busyKey ||
+                                                      editingKey != null
+                                                    }
+                                                    onClick={() =>
+                                                      startEditAmount(
+                                                        key,
+                                                        s.amount,
+                                                      )
+                                                    }
+                                                  >
+                                                    Edit
+                                                  </button>
+                                                ) : null}
+                                                {paidRow ? null : paused ? (
+                                                  <button
+                                                    type="button"
+                                                    className={styles.resumeBtn}
+                                                    disabled={
+                                                      busyKey === key ||
+                                                      editingKey != null
+                                                    }
+                                                    onClick={() =>
+                                                      void runPauseResume(
+                                                        r,
+                                                        [s.month],
+                                                        "pending",
+                                                        key,
+                                                      )
+                                                    }
+                                                  >
+                                                    Resume
+                                                  </button>
+                                                ) : (
+                                                  <button
+                                                    type="button"
+                                                    className={styles.pauseBtn}
+                                                    disabled={
+                                                      busyKey === key ||
+                                                      editingKey != null
+                                                    }
+                                                    onClick={() =>
+                                                      void runPauseResume(
+                                                        r,
+                                                        [s.month],
+                                                        "stop",
+                                                        key,
+                                                      )
+                                                    }
+                                                  >
+                                                    Pause
+                                                  </button>
+                                                )}
+                                                {paidRow ? "—" : null}
+                                              </>
+                                            )}
+                                          </div>
                                         </td>
                                       </tr>
                                     );
