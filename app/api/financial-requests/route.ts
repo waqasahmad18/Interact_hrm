@@ -277,6 +277,10 @@ export async function GET(req: NextRequest) {
           ? Number((r as { installments?: number | null }).installments)
           : null;
 
+      let installmentAmount =
+        (r as { installment_amount?: number | null }).installment_amount ??
+        null;
+
       if (status === "approved" && requestType === "loan") {
         schedule = scheduleForLoanRequest(
           schedulesByEmp.get(eid) || [],
@@ -286,6 +290,16 @@ export async function GET(req: NextRequest) {
         const prog = installmentProgress(schedule);
         paid_count = prog.paid;
         if (prog.total > 0) total_installments = prog.total;
+        // Prefer live schedule (after Edit) over equal-split amount/installments.
+        const nextDue =
+          schedule.find((s) => s.status === "pending") ||
+          schedule.find(
+            (s) => s.status === "stop" || s.status === "stopped",
+          ) ||
+          schedule[schedule.length - 1];
+        if (nextDue && Number.isFinite(Number(nextDue.amount))) {
+          installmentAmount = Number(nextDue.amount);
+        }
       } else if (status === "approved" && requestType === "advance") {
         total_installments = 1;
         paid_count = remaining != null && remaining <= 0 ? 1 : 0;
@@ -296,6 +310,7 @@ export async function GET(req: NextRequest) {
         ...r,
         approved_amount: status === "approved" ? amount : null,
         remaining_amount: remaining,
+        installment_amount: installmentAmount,
         schedule,
         paid_count,
         total_installments,

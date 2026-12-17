@@ -71,6 +71,19 @@ function isPaused(st: string) {
   return s === "stop" || s === "stopped";
 }
 
+/** Next unpaid schedule amount (after Edit), else equal-split fallback. */
+function liveInstallmentAmount(r: RegisterRow): number | null | undefined {
+  const schedule = Array.isArray(r.schedule) ? r.schedule : [];
+  if (schedule.length) {
+    const next =
+      schedule.find((s) => s.status === "pending") ||
+      schedule.find((s) => isPaused(s.status)) ||
+      schedule[schedule.length - 1];
+    if (next && Number.isFinite(Number(next.amount))) return Number(next.amount);
+  }
+  return r.installment_amount;
+}
+
 async function patchInstallment(
   employeeId: string,
   month: string,
@@ -245,7 +258,7 @@ export default function LoanAdvanceRegisterPanel({
         r.amount,
         r.approved_amount ?? "",
         total,
-        r.installment_amount ?? "",
+        liveInstallmentAmount(r) ?? "",
         paid,
         r.remaining_amount ?? "",
         r.status,
@@ -410,7 +423,7 @@ export default function LoanAdvanceRegisterPanel({
                         <td>{total ?? "—"}</td>
                         <td>
                           {r.request_type === "loan"
-                            ? fmtMoney(r.installment_amount)
+                            ? fmtMoney(liveInstallmentAmount(r))
                             : fmtMoney(
                                 String(r.status).toLowerCase() === "approved"
                                   ? r.amount
