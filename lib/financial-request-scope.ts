@@ -15,13 +15,13 @@ export type FinancialApproverContext = {
   /** Only hierarchy dept-head CEO may Approve/Reject. HR cannot. */
   canApprove: boolean;
   /**
-   * VIEW filter: null = company-wide (CEO/HR like Ticket Inbox).
-   * Set = only these employee ids.
+   * VIEW filter: null = company-wide (HR register / unmapped BOD).
+   * Set = hierarchy only (mapped Joe/Max/Mubeen — like Ticket Inbox).
    */
   allowedEmployeeIds: Set<string> | null;
   /**
-   * APPROVE filter: null = may approve any visible row (generic BOD/CEO).
-   * Set = only these employee ids (mapped Joe/Max/Mubeen chips + direct reports).
+   * APPROVE filter: null = may approve any visible row (unmapped BOD/CEO).
+   * Set = owned chips + direct reports only.
    */
   approveEmployeeIds: Set<string> | null;
   isDeptHeadCeo: boolean;
@@ -31,7 +31,8 @@ export type FinancialApproverContext = {
   viewerName: string;
 };
 
-async function buildCeoApproveIds(
+/** Employees in owned dept chips + direct reports (Ticket Inbox-style). */
+async function buildHierarchyIds(
   viewerId: string,
   headHint: string,
 ): Promise<Set<string>> {
@@ -56,8 +57,8 @@ async function buildCeoApproveIds(
 
 /**
  * Loan/Advance Requests visibility + approve rights.
- * View (CEO/HR): company-wide register — same idea as Ticket Inbox.
- * Approve: hierarchy CEO for owned departments + direct reports only (not HR).
+ * Mapped CEOs: view + approve only own hierarchy (dept chips + direct reports).
+ * HR: company-wide view, no approve.
  */
 export async function resolveFinancialApproverContext(
   viewerId: string | null | undefined,
@@ -84,15 +85,15 @@ export async function resolveFinancialApproverContext(
   const isCeoRole = isCeoOrgRole(emp.role);
   const isHrViewer = isHrDepartment(emp.department_name);
 
-  // Mapped CEO (Mubeen / Max / Joe): see all requests; approve own chips + reports.
+  // Mapped CEO (Mubeen / Max / Joe): hierarchy only — view + approve.
   if (head?.headHint && (head.ownedChips?.length || 0) > 0) {
-    const approveIds = await buildCeoApproveIds(vid, head.headHint);
+    const hierarchyIds = await buildHierarchyIds(vid, head.headHint);
     return {
       viewerId: vid,
       canViewInbox: true,
       canApprove: true,
-      allowedEmployeeIds: null,
-      approveEmployeeIds: approveIds,
+      allowedEmployeeIds: hierarchyIds,
+      approveEmployeeIds: hierarchyIds,
       isDeptHeadCeo: true,
       isHrViewer,
       isManager,

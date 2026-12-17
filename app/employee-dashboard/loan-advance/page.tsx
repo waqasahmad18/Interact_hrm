@@ -53,6 +53,8 @@ export default function EmployeeLoanAdvanceRequestPage() {
   const [canApprove, setCanApprove] = useState(false);
   const [isDeptHeadCeo, setIsDeptHeadCeo] = useState(false);
   const [isHrViewer, setIsHrViewer] = useState(false);
+  /** false until role probe finishes — avoids New Request flash for CEOs */
+  const [roleReady, setRoleReady] = useState(false);
   const [tab, setTab] = useState<DashTab>("new");
 
   const [type, setType] = useState<"advance" | "loan">("advance");
@@ -173,10 +175,16 @@ export default function EmployeeLoanAdvanceRequestPage() {
         if (view) {
           setTab("requests");
           setInbox(data.requests || []);
+        } else {
+          setTab("new");
         }
+      } else {
+        setTab("new");
       }
     } catch {
-      /* ignore */
+      setTab("new");
+    } finally {
+      setRoleReady(true);
     }
   }, []);
 
@@ -189,6 +197,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
     setEmployeeName(name);
     if (!id) {
       setHierarchyLoading(false);
+      setRoleReady(true);
       return;
     }
     void loadHistory(id);
@@ -325,24 +334,35 @@ export default function EmployeeLoanAdvanceRequestPage() {
           Requests
         </p>
         <h1 className={styles.heroTitle}>Loan &amp; Advance</h1>
-        {!ceoRequestsOnly ? (
+        {roleReady && !ceoRequestsOnly ? (
           <p className={styles.heroSub}>
             {canViewInbox
-              ? "Company request register."
+              ? "Request register."
               : "Submit a salary advance or loan."}
           </p>
         ) : null}
-        <div className={styles.viewChip}>
-          {roleChip}: <strong>{employeeName}</strong>
-          {department ? (
-            <>
-              <span aria-hidden>·</span>
-              {department}
-            </>
-          ) : null}
-        </div>
+        {roleReady ? (
+          <div className={styles.viewChip}>
+            {roleChip}: <strong>{employeeName}</strong>
+            {department ? (
+              <>
+                <span aria-hidden>·</span>
+                {department}
+              </>
+            ) : null}
+          </div>
+        ) : null}
       </header>
 
+      {!roleReady ? (
+        <LoanAdvanceRequestsTable
+          title="Requests"
+          rows={[]}
+          loading
+          emptyHint="Loading…"
+        />
+      ) : (
+        <>
       {!ceoRequestsOnly ? (
         <nav className={styles.dashTabs} aria-label="Loan & Advance">
           <button
@@ -568,6 +588,8 @@ export default function EmployeeLoanAdvanceRequestPage() {
       {msg.err && tab === "requests" ? (
         <p className={styles.msgErr}>{msg.err}</p>
       ) : null}
+        </>
+      )}
     </div>
   );
 }
