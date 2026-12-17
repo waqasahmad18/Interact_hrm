@@ -107,14 +107,14 @@
   border-radius: 12px;
 }
 
-/* Keep Approve/Reject visible while scrolling wide tables */
+/* Keep Approve/Reject visible at the end while scrolling wide tables */
 .stickyAction {
   position: sticky;
-  left: 0;
+  right: 0;
   z-index: 2;
   background: #fff;
   min-width: 118px;
-  box-shadow: 4px 0 8px rgba(15, 23, 42, 0.06);
+  box-shadow: -4px 0 8px rgba(15, 23, 42, 0.06);
 }
 
 thead .stickyAction {
