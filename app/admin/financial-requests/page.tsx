@@ -306,19 +306,18 @@ export default function AdminFinancialRequestsPage() {
                         <th>Approved total</th>
                         <th>Remaining</th>
                         <th>Pending</th>
-                        <th></th>
                       </tr>
                     </thead>
                     <tbody>
                       {loading ? (
                         <tr>
-                          <td colSpan={10} className={styles.empty}>
+                          <td colSpan={9} className={styles.empty}>
                             Loading…
                           </td>
                         </tr>
                       ) : filteredEmployees.length === 0 ? (
                         <tr>
-                          <td colSpan={10} className={styles.empty}>
+                          <td colSpan={9} className={styles.empty}>
                             No employees with loan/advance activity yet.
                           </td>
                         </tr>
@@ -334,14 +333,6 @@ export default function AdminFinancialRequestsPage() {
                             <td>{fmtMoney(e.approvedTotal)}</td>
                             <td>{fmtMoney(e.remaining)}</td>
                             <td>{e.pending}</td>
-                            <td>
-                              <Link
-                                className={styles.linkBtn}
-                                href={`/admin/employee-financial-history?employee_id=${encodeURIComponent(e.employee_id)}`}
-                              >
-                                History
-                              </Link>
-                            </td>
                           </tr>
                         ))
                       )}

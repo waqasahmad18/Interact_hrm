@@ -71,7 +71,7 @@ export const CEO_DASHBOARD_DEFAULT_PERMISSIONS: string[] = [
 
 /**
  * Every Finance / Accounts employee — company-wide final salary view,
- * Advance / Loan / Financial History, and Mark Paid from Monthly Payroll.
+ * Advance / Loan, and Mark Paid from Monthly Payroll.
  * `@all_departments` so lists are not limited to Finance dept only.
  */
 export const FINANCE_DEPARTMENT_DEFAULT_PERMISSIONS: string[] = [

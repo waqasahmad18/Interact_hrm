@@ -79,7 +79,7 @@ export async function POST(req: NextRequest) {
         employee_id: employeeId,
         marked_by: Number(viewerId),
         ...result,
-        message: `Advance + loan installment for ${month} marked Paid on Loan page, Advance page, and Financial History.`,
+        message: `Advance + loan installment for ${month} marked Paid on Loan and Advance pages.`,
       });
     }
 
@@ -89,7 +89,7 @@ export async function POST(req: NextRequest) {
       month,
       marked_by: Number(viewerId),
       ...result,
-      message: `${month}: ${result.advances_marked} advance(s) + ${result.loans_marked} loan installment(s) marked Paid (Loan page, Advance page, Financial History).`,
+      message: `${month}: ${result.advances_marked} advance(s) + ${result.loans_marked} loan installment(s) marked Paid on Loan and Advance pages.`,
     });
   } catch (error: any) {
     return NextResponse.json(

@@ -2003,7 +2003,7 @@ export default function MonthlyAttendancePage() {
               <p className={finalizeModal.subtitle}>
                 {finalizeResult
                   ? finalizeResult.type === "success"
-                    ? "Statuses are updated in Employee Financial History."
+                    ? "Statuses are updated on the Loan and Advance pages."
                     : "Please try again in a moment."
                   : "Lock this month’s advance and loan deductions after Final Salary."}
               </p>
@@ -2040,7 +2040,7 @@ export default function MonthlyAttendancePage() {
                   </ul>
                   <p className={finalizeModal.note}>
                     Use this only after Final Salary is ready for {selectedMonth}. You can review the
-                    result under Employee Financial History → Advances / Loans.
+                    result on the Loan and Advance register pages.
                   </p>
                 </>
               ) : finalizeResult.type === "success" ? (
@@ -2101,7 +2101,7 @@ export default function MonthlyAttendancePage() {
                           type: "success",
                           message:
                             data.message ||
-                            `Advance and this month's loan installment are now Paid on the Loan page, Advance page, and Financial History. Refresh those pages to see Paid (green).`,
+                            `Advance and this month's loan installment are now Paid on the Loan and Advance pages. Refresh those pages to see Paid (green).`,
                         });
                       } catch {
                         setFinalizeResult({

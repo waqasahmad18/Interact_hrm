@@ -93,7 +93,6 @@ const sidebarLinks = [
 					{ name: "Advance", path: "/admin/advance", icon: <FaCreditCard /> },
 					{ name: "Loan", path: "/admin/loan", icon: <FaHandshake /> },
 					{ name: "Claims", path: "/admin/claims", icon: <FaNotesMedical /> },
-					{ name: "Financial History", path: "/admin/employee-financial-history", icon: <FaFileAlt /> },
 					{ name: "Loan & Advance", path: "/admin/financial-requests", icon: <FaClipboardList /> },
 				]
 			},

@@ -353,11 +353,10 @@ function isOnboardTab(tab: NavTab) {
 
 function isFinanceTab(tab: NavTab) {
   const p = pathBase(tab.path);
-  // Loan & Advance lives under Requests — keep Finance for history / legacy only
+  // Loan & Advance lives under Requests — keep Finance for legacy register paths only
   return (
     p === "/employee-dashboard/advance" ||
-    p === "/employee-dashboard/loan" ||
-    p === "/employee-dashboard/employee-financial-history"
+    p === "/employee-dashboard/loan"
   );
 }
 
@@ -506,7 +505,6 @@ function buildManualHrNav(tabs: NavTab[]): {
     "/employee-dashboard/loan-advance",
     "/employee-dashboard/advance",
     "/employee-dashboard/loan",
-    "/employee-dashboard/employee-financial-history",
   ];
   finance.sort(
     (a, b) =>

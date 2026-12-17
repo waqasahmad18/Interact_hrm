@@ -201,12 +201,6 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
     group: "payroll",
   },
   {
-    permission: "payroll.financial_history",
-    name: "Financial History",
-    path: "/employee-dashboard/employee-financial-history",
-    group: "payroll",
-  },
-  {
     permission: "payroll.salary_disbursement",
     name: "Salary Disbursement",
     path: "/employee-dashboard/salary-disbursement",
@@ -376,7 +370,6 @@ export const ADMIN_PATH_TO_EMPLOYEE: Record<string, string> = {
   // Loan & Advance hub (Requests + Register) maps to employee shell page.
   "/admin/financial-requests": "/employee-dashboard/loan-advance",
   "/admin/claims": "/employee-dashboard/claims",
-  "/admin/employee-financial-history": "/employee-dashboard/employee-financial-history",
   "/admin/salary-disbursement": "/employee-dashboard/salary-disbursement",
   "/admin/system-control": "/employee-dashboard/system-control",
   "/admin/tickets": "/employee-dashboard/tickets",
