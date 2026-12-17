@@ -132,6 +132,7 @@ export async function PATCH(req: NextRequest) {
     }
     let current: any = null;
     let newPayable: number | null = null;
+    const syncedFuture: Array<{ month: string; payable: number }> = [];
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
@@ -247,11 +248,16 @@ export async function PATCH(req: NextRequest) {
                 const r = futureRows[i];
                 const val = i === futureRows.length - 1 ? round2(remaining - applied) : perMonth;
                 applied = round2(applied + val);
+                const nextVal = Math.max(0, val);
                 await conn.query(
                   `UPDATE loan_installments SET payable_this_month = ?, updated_at = NOW()
                    WHERE employee_id IN (${idPlaceholders}) AND month = ?`,
-                  [Math.max(0, val), ...ids, r.month]
+                  [nextVal, ...ids, r.month]
                 );
+                syncedFuture.push({
+                  month: String(r.month),
+                  payable: nextVal,
+                });
               }
             }
           }
@@ -283,6 +289,13 @@ export async function PATCH(req: NextRequest) {
       status: status || null,
       paidAmount: paidAmt,
     });
+    for (const f of syncedFuture) {
+      await syncLoanInstallmentFromLegacy({
+        employeeId: employee_id,
+        month: f.month,
+        payable: f.payable,
+      });
+    }
 
     return NextResponse.json({ success: true });
   } catch (err) {

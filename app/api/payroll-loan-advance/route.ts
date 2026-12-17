@@ -142,7 +142,8 @@ export async function GET(req: NextRequest) {
       /* ignore */
     }
 
-    // 3) Unpaid loan installments for this month
+    // 3) Register / loan_installments for this month (source of truth after Edit/Pause)
+    const legacyLoanCovered = new Set<string>();
     try {
       const [rows]: any = await query(
         `SELECT employee_id, original_amount, payable_this_month, status
@@ -156,6 +157,11 @@ export async function GET(req: NextRequest) {
         payable_this_month?: unknown;
         status?: string;
       }>(rows)) {
+        // Any legacy row for this emp+month means history must not override
+        // (covers Pause/stop, Paid, and edited payable amounts).
+        for (const k of idKeys(row.employee_id)) {
+          legacyLoanCovered.add(canonicalId(k));
+        }
         const st = String(row.status || "pending").toLowerCase();
         // Pause (stop) = skip this month in Monthly Payroll until resumed
         if (st === "paid" || st === "stop" || st === "stopped") continue;
@@ -166,7 +172,7 @@ export async function GET(req: NextRequest) {
       /* ignore */
     }
 
-    // Also unpaid history loan installments (due_month)
+    // 4) History loan installments — only when Register has no row for that employee
     try {
       const [rows]: any = await query(
         `SELECT li.due_month, li.payable_amount, li.paid_amount, li.status, l.employee_id
@@ -181,17 +187,16 @@ export async function GET(req: NextRequest) {
         paid_amount?: unknown;
         status?: string;
       }>(rows)) {
+        const covered = idKeys(row.employee_id).some((k) =>
+          legacyLoanCovered.has(canonicalId(k)),
+        );
+        if (covered) continue;
         const st = String(row.status || "pending").toLowerCase();
         if (st === "paid" || st === "stopped" || st === "stop") continue;
         const payable = num(row.payable_amount);
         const paid = num(row.paid_amount);
         const due = Math.max(0, payable - paid);
-        // Don't double-count if legacy loan_installments already has value
-        const existing = Math.max(
-          ...idKeys(row.employee_id).map((k) => loans[k] || 0),
-          0,
-        );
-        if (due > 0 && !(existing > 0)) putSum(loans, row.employee_id, due);
+        if (due > 0) putSum(loans, row.employee_id, due);
       }
     } catch {
       /* ignore */
