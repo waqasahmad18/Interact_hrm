@@ -16,8 +16,8 @@ type Tab = "requests" | "register" | "employees";
 
 function tabFromQuery(raw: string | null): Tab {
   const t = String(raw || "").trim().toLowerCase();
-  // "history" alias for Employee History (formerly Requests)
-  if (t === "history") return "requests";
+  // "history" opens Employees History (last tab)
+  if (t === "history") return "employees";
   if (t === "requests" || t === "register" || t === "employees") return t;
   return "register";
 }
@@ -55,6 +55,13 @@ export default function AdminFinancialRequestsPage() {
   const [viewerId, setViewerId] = React.useState("");
   const [decidedByName, setDecidedByName] = React.useState("Admin");
   const [empSearch, setEmpSearch] = React.useState("");
+  const [empDepartment, setEmpDepartment] = React.useState("");
+  const [empCategory, setEmpCategory] = React.useState<"all" | "loan" | "advance">(
+    "all",
+  );
+  const [empStatus, setEmpStatus] = React.useState<"all" | "pending" | "remaining">(
+    "all",
+  );
 
   React.useEffect(() => {
     setTab(tabFromQuery(searchParams?.get("tab") ?? null));
@@ -157,10 +164,26 @@ export default function AdminFinancialRequestsPage() {
     );
   }, [registerRows]);
 
+  const empDepartments = useMemo(() => {
+    const set = new Set<string>();
+    for (const e of employees) {
+      const d = String(e.department_name || "").trim();
+      if (d) set.add(d);
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [employees]);
+
   const filteredEmployees = useMemo(() => {
     const q = empSearch.trim().toLowerCase();
-    if (!q) return employees;
     return employees.filter((e) => {
+      if (empDepartment) {
+        if (String(e.department_name || "").trim() !== empDepartment) return false;
+      }
+      if (empCategory === "loan" && !(e.loanCount > 0)) return false;
+      if (empCategory === "advance" && !(e.advanceCount > 0)) return false;
+      if (empStatus === "pending" && !(e.pending > 0)) return false;
+      if (empStatus === "remaining" && !(e.remaining > 0)) return false;
+      if (!q) return true;
       const blob = [
         e.employee_id,
         e.employee_name,
@@ -171,7 +194,21 @@ export default function AdminFinancialRequestsPage() {
         .join(" ");
       return blob.includes(q);
     });
-  }, [employees, empSearch]);
+  }, [employees, empSearch, empDepartment, empCategory, empStatus]);
+
+  const empFiltersActive = Boolean(
+    empSearch.trim() ||
+      empDepartment ||
+      empCategory !== "all" ||
+      empStatus !== "all",
+  );
+
+  const clearEmpFilters = () => {
+    setEmpSearch("");
+    setEmpDepartment("");
+    setEmpCategory("all");
+    setEmpStatus("all");
+  };
 
   const handleAction = async (
     id: number,
@@ -217,9 +254,9 @@ export default function AdminFinancialRequestsPage() {
           <div className={adminStyles.tabRow} role="tablist" aria-label="Loan & Advance">
             {(
               [
-                ["requests", "Employee History"],
+                ["requests", "Requests"],
                 ["register", "Register"],
-                ["employees", "Employees"],
+                ["employees", "Employees History"],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -247,7 +284,7 @@ export default function AdminFinancialRequestsPage() {
           <div className={styles.tabBody}>
             {tab === "requests" ? (
               <LoanAdvanceRequestsTable
-                title="Employee History"
+                title="Requests"
                 rows={registerRows}
                 loading={loading}
                 canApprove
@@ -276,20 +313,93 @@ export default function AdminFinancialRequestsPage() {
               <section className={styles.empPanel}>
                 <div className={styles.empHead}>
                   <div>
-                    <h2 className={styles.empTitle}>Employees with activity</h2>
+                    <h2 className={styles.empTitle}>Employees History</h2>
                     <p className={styles.empHint}>
                       Anyone who requested a loan or advance — with remaining
                       balance.
                     </p>
                   </div>
-                  <input
-                    className={styles.empSearch}
-                    type="search"
-                    placeholder="Search name, pseudo, or id…"
-                    value={empSearch}
-                    onChange={(e) => setEmpSearch(e.target.value)}
-                  />
                 </div>
+
+                <div className={styles.filterBar}>
+                  <div className={styles.searchWide}>
+                    <label htmlFor="emp-hist-search">Search</label>
+                    <input
+                      id="emp-hist-search"
+                      className={styles.filterInput}
+                      type="search"
+                      placeholder="name, pseudo, or id…"
+                      value={empSearch}
+                      onChange={(e) => setEmpSearch(e.target.value)}
+                    />
+                  </div>
+                  <div className={styles.filterField}>
+                    <label htmlFor="emp-hist-dept">Department</label>
+                    <select
+                      id="emp-hist-dept"
+                      className={styles.filterSelect}
+                      value={empDepartment}
+                      onChange={(e) => setEmpDepartment(e.target.value)}
+                    >
+                      <option value="">All departments</option>
+                      {empDepartments.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className={styles.filterField}>
+                    <label htmlFor="emp-hist-cat">Category</label>
+                    <select
+                      id="emp-hist-cat"
+                      className={styles.filterSelect}
+                      value={empCategory}
+                      onChange={(e) =>
+                        setEmpCategory(
+                          e.target.value as "all" | "loan" | "advance",
+                        )
+                      }
+                    >
+                      <option value="all">Loans &amp; Advances</option>
+                      <option value="loan">Loans</option>
+                      <option value="advance">Advances</option>
+                    </select>
+                  </div>
+                  <div className={styles.filterField}>
+                    <label htmlFor="emp-hist-status">Status</label>
+                    <select
+                      id="emp-hist-status"
+                      className={styles.filterSelect}
+                      value={empStatus}
+                      onChange={(e) =>
+                        setEmpStatus(
+                          e.target.value as "all" | "pending" | "remaining",
+                        )
+                      }
+                    >
+                      <option value="all">All</option>
+                      <option value="pending">Has pending</option>
+                      <option value="remaining">Has remaining</option>
+                    </select>
+                  </div>
+                  {empFiltersActive ? (
+                    <button
+                      type="button"
+                      className={styles.clearBtn}
+                      onClick={clearEmpFilters}
+                    >
+                      Clear filters
+                    </button>
+                  ) : null}
+                </div>
+
+                {empFiltersActive ? (
+                  <p className={styles.filterMeta}>
+                    Showing {filteredEmployees.length} of {employees.length}{" "}
+                    employee{employees.length === 1 ? "" : "s"}
+                  </p>
+                ) : null}
 
                 <div className={styles.tableScroll}>
                   <table className={styles.table}>

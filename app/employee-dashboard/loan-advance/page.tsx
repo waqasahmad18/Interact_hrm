@@ -114,7 +114,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
         const list = (data.requests || []) as RegisterRow[];
         setRegisterRows(list);
         setRegisterSummary(data.summary || null);
-        // Employee History shows all statuses; filters narrow the list.
+        // Requests tab shows all statuses; filters narrow the list.
         setInbox(list);
       } else {
         setInbox([]);
@@ -327,7 +327,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
 
       {!roleReady ? (
         <LoanAdvanceRequestsTable
-          title="Employee History"
+          title="Requests"
           rows={[]}
           loading
           emptyHint="Loading…"
@@ -352,7 +352,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
                 className={`${styles.dashTab} ${tab === "requests" ? styles.dashTabActive : ""}`}
                 onClick={() => setTab("requests")}
               >
-                Employee History
+                Requests
               </button>
               <button
                 type="button"
@@ -382,7 +382,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
         />
       ) : tab === "requests" && canViewInbox ? (
         <LoanAdvanceRequestsTable
-          title="Employee History"
+          title="Requests"
           rows={inbox}
           loading={inboxLoading}
           canApprove={canApprove}

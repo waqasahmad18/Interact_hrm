@@ -219,7 +219,7 @@ export default function LoanAdvanceRequestsTable({
           >
             <option value="all">All</option>
             <option value="pending">Pending</option>
-            <option value="awaiting_ceo">Awaiting CEO</option>
+            <option value="awaiting_ceo">Awaiting</option>
             <option value="approved">Approved</option>
             <option value="rejected">Rejected</option>
           </select>
@@ -285,7 +285,7 @@ export default function LoanAdvanceRequestsTable({
               filtered.map((r) => {
                 const decisionLabel =
                   r.status === "pending"
-                    ? "Awaiting CEO"
+                    ? "Awaiting"
                     : r.status === "approved"
                       ? "Approved"
                       : r.status === "rejected"
