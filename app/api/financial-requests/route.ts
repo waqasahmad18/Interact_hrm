@@ -235,6 +235,7 @@ export async function GET(req: NextRequest) {
           canApprove: false,
           isDeptHeadCeo: false,
           isHrViewer: false,
+          isFinanceViewer: false,
         });
       }
       enriched = enriched.filter((r) =>
@@ -378,6 +379,7 @@ export async function GET(req: NextRequest) {
       canApprove: companyWide ? true : Boolean(approver?.canApprove),
       isDeptHeadCeo: Boolean(approver?.isDeptHeadCeo),
       isHrViewer: Boolean(approver?.isHrViewer),
+      isFinanceViewer: Boolean(approver?.isFinanceViewer),
       ownedChips: approver?.ownedChips || [],
       viewerName: approver?.viewerName || null,
       // backward-compat for previous UI

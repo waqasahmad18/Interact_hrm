@@ -9,6 +9,7 @@ import LoanAdvanceRegisterPanel, {
   type RegisterRow,
   type RegisterSummary,
 } from "@/app/components/LoanAdvanceRegisterPanel";
+import LoanAdvanceEmployeesHistoryPanel from "@/app/components/LoanAdvanceEmployeesHistoryPanel";
 
 type HistoryRow = {
   id: number;
@@ -23,7 +24,7 @@ type HistoryRow = {
   ceo_remarks?: string | null;
 };
 
-type DashTab = "new" | "requests" | "register";
+type DashTab = "new" | "requests" | "register" | "employees";
 
 function nextMonthYm() {
   const d = new Date();
@@ -40,6 +41,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
   const [canApprove, setCanApprove] = useState(false);
   const [isDeptHeadCeo, setIsDeptHeadCeo] = useState(false);
   const [isHrViewer, setIsHrViewer] = useState(false);
+  const [isFinanceViewer, setIsFinanceViewer] = useState(false);
   const [ownedChips, setOwnedChips] = useState<string[]>([]);
   /** false until role probe finishes — avoids New Request flash for CEOs */
   const [roleReady, setRoleReady] = useState(false);
@@ -107,6 +109,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
         setCanApprove(Boolean(data.canApprove));
         setIsDeptHeadCeo(Boolean(data.isDeptHeadCeo));
         setIsHrViewer(Boolean(data.isHrViewer));
+        setIsFinanceViewer(Boolean(data.isFinanceViewer));
         if (Array.isArray(data.ownedChips)) {
           setOwnedChips(data.ownedChips.map(String));
         }
@@ -148,11 +151,12 @@ export default function EmployeeLoanAdvanceRequestPage() {
         setCanApprove(approve);
         setIsDeptHeadCeo(Boolean(data.isDeptHeadCeo));
         setIsHrViewer(Boolean(data.isHrViewer));
+        setIsFinanceViewer(Boolean(data.isFinanceViewer));
         if (Array.isArray(data.ownedChips)) {
           setOwnedChips(data.ownedChips.map(String));
         }
         if (data.viewerName) setEmployeeName(String(data.viewerName));
-        // Hierarchy CEO / HR: open straight on Requests (CEO: Requests only).
+        // Hierarchy CEO / HR / Finance: open straight on Requests (CEO: Requests only).
         if (view) {
           setTab("requests");
           const list = (data.requests || []) as RegisterRow[];
@@ -200,11 +204,13 @@ export default function EmployeeLoanAdvanceRequestPage() {
 
   useEffect(() => {
     if (!employeeId || !canViewInbox) return;
-    if (tab !== "requests" && tab !== "register") return;
+    if (tab !== "requests" && tab !== "register" && tab !== "employees") {
+      return;
+    }
     void loadInbox(employeeId);
   }, [employeeId, canViewInbox, tab, loadInbox]);
 
-  // CEO: no New Request form — Requests + Register only.
+  // CEO / mapped head: no New Request form — Requests + Register + History.
   const ceoRequestsOnly = canApprove && canViewInbox;
 
   const onSubmit = async (e: React.FormEvent) => {
@@ -294,7 +300,9 @@ export default function EmployeeLoanAdvanceRequestPage() {
       ? "CEO view"
       : isHrViewer
         ? "HR view"
-        : "Inbox view"
+        : isFinanceViewer
+          ? "Finance view"
+          : "Inbox view"
     : "Requesting as";
 
   return (
@@ -361,6 +369,13 @@ export default function EmployeeLoanAdvanceRequestPage() {
               >
                 Register
               </button>
+              <button
+                type="button"
+                className={`${styles.dashTab} ${tab === "employees" ? styles.dashTabActive : ""}`}
+                onClick={() => setTab("employees")}
+              >
+                Employees History
+              </button>
             </>
           ) : null}
         </nav>
@@ -379,6 +394,16 @@ export default function EmployeeLoanAdvanceRequestPage() {
           onChanged={() => {
             if (employeeId) void loadInbox(employeeId);
           }}
+        />
+      ) : tab === "employees" && canViewInbox ? (
+        <LoanAdvanceEmployeesHistoryPanel
+          rows={registerRows}
+          loading={inboxLoading}
+          emptyHint={
+            canApprove && ownedChips.length
+              ? `No employees in your hierarchy yet (${ownedChips.join(" / ")}).`
+              : "No employees with loan/advance activity yet."
+          }
         />
       ) : tab === "requests" && canViewInbox ? (
         <LoanAdvanceRequestsTable
@@ -564,7 +589,8 @@ export default function EmployeeLoanAdvanceRequestPage() {
           </section>
         </>
       ) : null}
-      {msg.err && (tab === "requests" || tab === "register") ? (
+      {msg.err &&
+      (tab === "requests" || tab === "register" || tab === "employees") ? (
         <p className={styles.msgErr}>{msg.err}</p>
       ) : null}
         </>

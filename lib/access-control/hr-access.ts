@@ -79,6 +79,7 @@ export const FINANCE_DEPARTMENT_DEFAULT_PERMISSIONS: string[] = [
   "payroll.monthly.edit@all_departments",
   "payroll.advance@all_departments",
   "payroll.loan@all_departments",
+  "payroll.financial_requests.view@all_departments",
   "payroll.claims@all_departments",
   "payroll.financial_history@all_departments",
   "payroll.salary_disbursement@all_departments",

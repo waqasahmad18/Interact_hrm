@@ -6,14 +6,17 @@ import {
 } from "@/lib/dept-heads";
 import { listDirectReportIds } from "@/lib/employee-hierarchy-table";
 import { isManagerOrgRole, isCeoOrgRole } from "@/lib/org-role";
-import { isHrDepartment } from "@/lib/access-control/hr-access";
+import {
+  isFinanceDepartment,
+  isHrDepartment,
+} from "@/lib/access-control/hr-access";
 
 export type FinancialApproverContext = {
   viewerId: string;
   canViewInbox: boolean;
   canApprove: boolean;
   /**
-   * VIEW filter: null = company-wide (HR / unmapped BOD).
+   * VIEW filter: null = company-wide (HR / Finance / unmapped BOD).
    * Set = hierarchy only (mapped Joe/Max/Mubeen).
    */
   allowedEmployeeIds: Set<string> | null;
@@ -22,6 +25,7 @@ export type FinancialApproverContext = {
   headHint: string | null;
   isDeptHeadCeo: boolean;
   isHrViewer: boolean;
+  isFinanceViewer: boolean;
   isManager: boolean;
   ownedChips: string[];
   viewerName: string;
@@ -84,7 +88,7 @@ async function buildHierarchyIds(
 
 /**
  * Loan/Advance: mapped CEOs see/approve only own hierarchy (chips + reports).
- * HR: company-wide view, no approve.
+ * HR / Finance: company-wide view, no approve (Register + Employees History).
  */
 export async function resolveFinancialApproverContext(
   viewerId: string | null | undefined,
@@ -92,10 +96,14 @@ export async function resolveFinancialApproverContext(
   const vid = String(viewerId || "").trim();
   if (!vid || !/^\d+$/.test(vid)) return null;
 
+  // Prefer job.department (Mongo staging often has no hrm_employees.department_id).
   const [empRows]: any = await query(
-    `SELECT e.id, e.first_name, e.last_name, e.role, d.name AS department_name
+    `SELECT e.id, e.first_name, e.last_name, e.role,
+            COALESCE(d.name, d2.name, j.job_category) AS department_name
      FROM hrm_employees e
      LEFT JOIN departments d ON e.department_id = d.id
+     LEFT JOIN employee_jobs j ON e.id = j.employee_id
+     LEFT JOIN departments d2 ON j.department_id = d2.id
      WHERE e.id = ?
      LIMIT 1`,
     [Number(vid)],
@@ -110,6 +118,7 @@ export async function resolveFinancialApproverContext(
   const isManager = isManagerOrgRole(emp.role);
   const isCeoRole = isCeoOrgRole(emp.role);
   const isHrViewer = isHrDepartment(emp.department_name);
+  const isFinanceViewer = isFinanceDepartment(emp.department_name);
 
   if (head?.headHint && (head.ownedChips?.length || 0) > 0) {
     const hierarchyIds = await buildHierarchyIds(vid, head.headHint);
@@ -122,6 +131,7 @@ export async function resolveFinancialApproverContext(
       headHint: head.headHint,
       isDeptHeadCeo: true,
       isHrViewer,
+      isFinanceViewer,
       isManager,
       ownedChips: head.ownedChips,
       viewerName,
@@ -138,6 +148,7 @@ export async function resolveFinancialApproverContext(
       headHint: null,
       isDeptHeadCeo: true,
       isHrViewer,
+      isFinanceViewer,
       isManager,
       ownedChips: [],
       viewerName,
@@ -154,6 +165,25 @@ export async function resolveFinancialApproverContext(
       headHint: null,
       isDeptHeadCeo: false,
       isHrViewer: true,
+      isFinanceViewer: false,
+      isManager,
+      ownedChips: [],
+      viewerName,
+    };
+  }
+
+  // Finance / Accounts staff — same Register + History as HR (view only).
+  if (isFinanceViewer) {
+    return {
+      viewerId: vid,
+      canViewInbox: true,
+      canApprove: false,
+      allowedEmployeeIds: null,
+      approveEmployeeIds: new Set(),
+      headHint: null,
+      isDeptHeadCeo: false,
+      isHrViewer: false,
+      isFinanceViewer: true,
       isManager,
       ownedChips: [],
       viewerName,
@@ -169,6 +199,7 @@ export async function resolveFinancialApproverContext(
     headHint: null,
     isDeptHeadCeo: false,
     isHrViewer: false,
+    isFinanceViewer: false,
     isManager,
     ownedChips: [],
     viewerName,
