@@ -15,6 +15,10 @@ import {
   rowInFinancialScope,
   rowCanFinancialApprove,
 } from "@/lib/financial-request-scope";
+import {
+  loadEmployeeBalances,
+  remainingForRequest,
+} from "@/lib/loan-advance-balances";
 
 function nextMonth(ym: string): string {
   const [y, m] = ym.split("-").map(Number);
@@ -217,11 +221,28 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    const balances = await loadEmployeeBalances(
+      enriched.map((r) => String((r as { employee_id?: string }).employee_id || "")),
+    );
+
     const requests = enriched.map((r) => {
       const eid = String((r as { employee_id?: string }).employee_id || "");
       const dept = (r as { department_name?: string | null }).department_name;
+      const status = String((r as { status?: string }).status || "").toLowerCase();
+      const amount = Number((r as { amount?: number }).amount) || 0;
+      const remaining = remainingForRequest(
+        {
+          status,
+          request_type: String((r as { request_type?: string }).request_type || ""),
+          amount,
+          employee_id: eid,
+        },
+        balances,
+      );
       return {
         ...r,
+        approved_amount: status === "approved" ? amount : null,
+        remaining_amount: remaining,
         // Admin company register may approve any pending row.
         viewer_can_approve: companyWide
           ? true
@@ -230,9 +251,51 @@ export async function GET(req: NextRequest) {
             ),
       };
     });
+
+    type SummaryRow = {
+      employee_id?: string;
+      status?: string;
+      request_type?: string;
+      amount?: number;
+      remaining_amount?: number | null;
+    };
+    const forSummary = requests as SummaryRow[];
+    const outstandingSeen = new Set<string>();
+    let outstandingTotal = 0;
+    for (const r of forSummary) {
+      if (String(r.status) !== "approved") continue;
+      const key = `${String(r.employee_id || "")}:${String(r.request_type || "")}`;
+      if (outstandingSeen.has(key)) continue;
+      outstandingSeen.add(key);
+      outstandingTotal += Number(r.remaining_amount) || 0;
+    }
+    const summary = {
+      awaitingHr: 0,
+      awaitingManager: forSummary.filter((r) => String(r.status) === "pending")
+        .length,
+      activeLoans: forSummary.filter(
+        (r) =>
+          String(r.status) === "approved" &&
+          String(r.request_type) === "loan" &&
+          Number(r.remaining_amount) > 0,
+      ).length,
+      activeAdvances: forSummary.filter(
+        (r) =>
+          String(r.status) === "approved" &&
+          String(r.request_type) === "advance" &&
+          Number(r.remaining_amount) > 0,
+      ).length,
+      totalDisbursed: forSummary
+        .filter((r) => String(r.status) === "approved")
+        .reduce((sum, r) => sum + (Number(r.amount) || 0), 0),
+      outstanding: Math.round(outstandingTotal * 100) / 100,
+      monthlyDeductionDue: 0,
+    };
+
     return NextResponse.json({
       success: true,
       requests,
+      summary,
       canViewInbox: companyWide
         ? true
         : Boolean(approver?.canViewInbox ?? !inbox),

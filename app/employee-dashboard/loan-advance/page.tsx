@@ -5,6 +5,10 @@ import styles from "./loan-advance.module.css";
 import LoanAdvanceRequestsTable, {
   type LoanAdvanceRequestRow,
 } from "@/app/components/LoanAdvanceRequestsTable";
+import LoanAdvanceRegisterPanel, {
+  type RegisterRow,
+  type RegisterSummary,
+} from "@/app/components/LoanAdvanceRegisterPanel";
 
 type HistoryRow = {
   id: number;
@@ -19,7 +23,7 @@ type HistoryRow = {
   ceo_remarks?: string | null;
 };
 
-type DashTab = "new" | "requests";
+type DashTab = "new" | "requests" | "register";
 
 function nextMonthYm() {
   const d = new Date();
@@ -50,6 +54,9 @@ export default function EmployeeLoanAdvanceRequestPage() {
   const [msg, setMsg] = useState<{ ok?: string; err?: string }>({});
   const [history, setHistory] = useState<HistoryRow[]>([]);
   const [inbox, setInbox] = useState<LoanAdvanceRequestRow[]>([]);
+  const [registerRows, setRegisterRows] = useState<RegisterRow[]>([]);
+  const [registerSummary, setRegisterSummary] =
+    useState<RegisterSummary | null>(null);
   const [inboxLoading, setInboxLoading] = useState(false);
   const [processingId, setProcessingId] = useState<number | null>(null);
 
@@ -104,12 +111,19 @@ export default function EmployeeLoanAdvanceRequestPage() {
           setOwnedChips(data.ownedChips.map(String));
         }
         if (data.viewerName) setEmployeeName(String(data.viewerName));
-        setInbox(data.requests || []);
+        const list = (data.requests || []) as RegisterRow[];
+        setRegisterRows(list);
+        setRegisterSummary(data.summary || null);
+        setInbox(list.filter((r) => String(r.status) === "pending"));
       } else {
         setInbox([]);
+        setRegisterRows([]);
+        setRegisterSummary(null);
       }
     } catch {
       setInbox([]);
+      setRegisterRows([]);
+      setRegisterSummary(null);
     } finally {
       setInboxLoading(false);
     }
@@ -140,7 +154,10 @@ export default function EmployeeLoanAdvanceRequestPage() {
         // Hierarchy CEO / HR: open straight on Requests (CEO: Requests only).
         if (view) {
           setTab("requests");
-          setInbox(data.requests || []);
+          const list = (data.requests || []) as RegisterRow[];
+          setRegisterRows(list);
+          setRegisterSummary(data.summary || null);
+          setInbox(list.filter((r) => String(r.status) === "pending"));
         } else {
           setTab("new");
         }
@@ -181,11 +198,12 @@ export default function EmployeeLoanAdvanceRequestPage() {
   }, [loadHistory, probeInbox]);
 
   useEffect(() => {
-    if (!employeeId || !canViewInbox || tab !== "requests") return;
+    if (!employeeId || !canViewInbox) return;
+    if (tab !== "requests" && tab !== "register") return;
     void loadInbox(employeeId);
   }, [employeeId, canViewInbox, tab, loadInbox]);
 
-  // CEO: Requests-only surface (no New Request form).
+  // CEO: no New Request form — Requests + Register only.
   const ceoRequestsOnly = canApprove && canViewInbox;
 
   const onSubmit = async (e: React.FormEvent) => {
@@ -315,28 +333,50 @@ export default function EmployeeLoanAdvanceRequestPage() {
         />
       ) : (
         <>
-      {!ceoRequestsOnly ? (
+      {roleReady ? (
         <nav className={styles.dashTabs} aria-label="Loan & Advance">
-          <button
-            type="button"
-            className={`${styles.dashTab} ${tab === "new" ? styles.dashTabActive : ""}`}
-            onClick={() => setTab("new")}
-          >
-            New Request
-          </button>
-          {canViewInbox ? (
+          {!ceoRequestsOnly ? (
             <button
               type="button"
-              className={`${styles.dashTab} ${tab === "requests" ? styles.dashTabActive : ""}`}
-              onClick={() => setTab("requests")}
+              className={`${styles.dashTab} ${tab === "new" ? styles.dashTabActive : ""}`}
+              onClick={() => setTab("new")}
             >
-              Requests
+              New Request
             </button>
+          ) : null}
+          {canViewInbox ? (
+            <>
+              <button
+                type="button"
+                className={`${styles.dashTab} ${tab === "requests" ? styles.dashTabActive : ""}`}
+                onClick={() => setTab("requests")}
+              >
+                Requests
+              </button>
+              <button
+                type="button"
+                className={`${styles.dashTab} ${tab === "register" ? styles.dashTabActive : ""}`}
+                onClick={() => setTab("register")}
+              >
+                Register
+              </button>
+            </>
           ) : null}
         </nav>
       ) : null}
 
-      {(tab === "requests" && canViewInbox) || ceoRequestsOnly ? (
+      {tab === "register" && canViewInbox ? (
+        <LoanAdvanceRegisterPanel
+          rows={registerRows}
+          summary={registerSummary}
+          loading={inboxLoading}
+          emptyHint={
+            canApprove && ownedChips.length
+              ? `No register rows in your hierarchy yet (${ownedChips.join(" / ")}).`
+              : "Nothing here yet."
+          }
+        />
+      ) : tab === "requests" && canViewInbox ? (
         <LoanAdvanceRequestsTable
           title="Requests"
           rows={inbox}
@@ -348,12 +388,12 @@ export default function EmployeeLoanAdvanceRequestPage() {
               ? ownedChips.length
                 ? `No requests in your hierarchy yet (${ownedChips.join(" / ")} + reports).`
                 : "No requests in your hierarchy yet."
-              : "Nothing here yet."
+              : "Nothing here yet — open Register to see approved / rejected history."
           }
           onApprove={(id, remarks) => handleAction(id, "approved", remarks)}
           onReject={(id, remarks) => handleAction(id, "rejected", remarks)}
         />
-      ) : (
+      ) : (!canViewInbox || tab === "new") && !ceoRequestsOnly ? (
         <>
           <section className={styles.panel}>
             <h2 className={styles.panelTitle}>New request</h2>
@@ -519,8 +559,8 @@ export default function EmployeeLoanAdvanceRequestPage() {
             )}
           </section>
         </>
-      )}
-      {msg.err && tab === "requests" ? (
+      ) : null}
+      {msg.err && (tab === "requests" || tab === "register") ? (
         <p className={styles.msgErr}>{msg.err}</p>
       ) : null}
         </>

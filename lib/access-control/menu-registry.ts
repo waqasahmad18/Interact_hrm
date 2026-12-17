@@ -373,8 +373,8 @@ export const ADMIN_PATH_TO_EMPLOYEE: Record<string, string> = {
   "/admin/manage-breaks": "/employee-dashboard/manage-breaks",
   "/admin/monthly-payroll": "/employee-dashboard/monthly-payroll",
   "/admin/commissions": "/employee-dashboard/commissions",
-  // Loan register / Advance register / Request Inbox stay on Admin Dashboard
-  // (employee Loan & Advance page is New Request only).
+  // Loan & Advance hub (Requests + Register) maps to employee shell page.
+  "/admin/financial-requests": "/employee-dashboard/loan-advance",
   "/admin/claims": "/employee-dashboard/claims",
   "/admin/employee-financial-history": "/employee-dashboard/employee-financial-history",
   "/admin/salary-disbursement": "/employee-dashboard/salary-disbursement",
