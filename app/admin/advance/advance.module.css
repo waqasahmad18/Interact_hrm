@@ -33,6 +33,26 @@
   min-width: 0;
 }
 
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0 10px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ig-line);
+  background: #fff;
+  color: var(--ig-teal-ink);
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.backLink:hover {
+  border-color: var(--ig-teal);
+  background: var(--ig-teal-soft);
+}
+
 .eyebrow {
   display: inline-flex;
   align-items: center;

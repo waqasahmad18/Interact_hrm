@@ -1,5 +1,6 @@
 "use client";
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import OptionalAdminShell from "@/app/components/OptionalAdminShell";
 import { FaSave, FaTrash } from "react-icons/fa";
 import { EmployeeTableNameCell } from "../../components/EmployeeTableNameCell";
@@ -317,6 +318,12 @@ export default function LoanManagementPage() {
       <div className={`${fh.page} loanPageCritical`}>
         <header className={fh.topBar}>
           <div className={fh.topLeft}>
+            <Link
+              href="/admin/financial-requests?tab=employees"
+              className={fh.backLink}
+            >
+              ← Back to Employees
+            </Link>
             <p className={fh.eyebrow}>
               <span className={fh.eyebrowDot} aria-hidden />
               Interact Loan

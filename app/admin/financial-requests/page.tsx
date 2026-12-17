@@ -3,6 +3,7 @@
 import OptionalAdminShell from "@/app/components/OptionalAdminShell";
 import React, { useMemo } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import adminStyles from "../admin-page.module.css";
 import LoanAdvanceRequestsTable, {
   type LoanAdvanceRequestRow,
@@ -15,6 +16,12 @@ import { toastError } from "@/lib/app-toast";
 import styles from "./financial-requests.module.css";
 
 type Tab = "requests" | "register" | "employees";
+
+function tabFromQuery(raw: string | null): Tab {
+  const t = String(raw || "").trim().toLowerCase();
+  if (t === "requests" || t === "register" || t === "employees") return t;
+  return "register";
+}
 
 type EmpAgg = {
   employee_id: string;
@@ -38,7 +45,10 @@ function fmtMoney(n: number) {
 }
 
 export default function AdminFinancialRequestsPage() {
-  const [tab, setTab] = React.useState<Tab>("register");
+  const searchParams = useSearchParams();
+  const [tab, setTab] = React.useState<Tab>(() =>
+    tabFromQuery(searchParams?.get("tab") ?? null),
+  );
   const [requests, setRequests] = React.useState<LoanAdvanceRequestRow[]>([]);
   const [registerRows, setRegisterRows] = React.useState<RegisterRow[]>([]);
   const [summary, setSummary] = React.useState<RegisterSummary | null>(null);
@@ -47,6 +57,10 @@ export default function AdminFinancialRequestsPage() {
   const [viewerId, setViewerId] = React.useState("");
   const [decidedByName, setDecidedByName] = React.useState("Admin");
   const [empSearch, setEmpSearch] = React.useState("");
+
+  React.useEffect(() => {
+    setTab(tabFromQuery(searchParams?.get("tab") ?? null));
+  }, [searchParams]);
 
   const fetchAll = React.useCallback(async () => {
     setLoading(true);
@@ -219,7 +233,14 @@ export default function AdminFinancialRequestsPage() {
                 className={`${adminStyles.tabBtn} ${
                   tab === key ? adminStyles.tabBtnActive : ""
                 }`}
-                onClick={() => setTab(key)}
+                onClick={() => {
+                  setTab(key);
+                  if (typeof window !== "undefined") {
+                    const url = new URL(window.location.href);
+                    url.searchParams.set("tab", key);
+                    window.history.replaceState({}, "", url.toString());
+                  }
+                }}
               >
                 {label}
               </button>

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import LayoutDashboard from "../../layout-dashboard";
 import { EmployeeTableNameCell } from "../../components/EmployeeTableNameCell";
 import { useEmployeeDetailPopup } from "../../components/use-employee-detail-popup";
@@ -221,6 +222,12 @@ export default function EmployeeFinancialHistoryPage() {
     <LayoutDashboard>
       <div className={fh.page}>
         <div className={fh.hero}>
+          <Link
+            href="/admin/financial-requests?tab=employees"
+            className={fh.backLink}
+          >
+            ← Back to Employees
+          </Link>
           <h1 className={fh.heroTitle}>Employee Financial History</h1>
           <p className={fh.heroSub}>
             Yearly advance and loan totals, month-wise advances, and installment timelines. Search
