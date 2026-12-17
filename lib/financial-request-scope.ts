@@ -1,10 +1,10 @@
 import "server-only";
 import { query } from "@/lib/db";
-import { orgDeptChipLabel } from "@/app/admin/roles-permissions/system-control-data";
 import {
   loadDeptHeadViewer,
   chipOwnedByHead,
 } from "@/lib/dept-heads";
+import { listDirectReportIds } from "@/lib/employee-hierarchy-table";
 import { isManagerOrgRole, isCeoOrgRole } from "@/lib/org-role";
 import { isHrDepartment } from "@/lib/access-control/hr-access";
 
@@ -54,7 +54,7 @@ export async function resolveFinancialApproverContext(
   const isDeptHeadCeo = Boolean(head?.isDeptHeadCeo);
   const isHrViewer = isHrDepartment(emp.department_name);
 
-  // Mapped CEO (Mubeen / Max / Joe): view + approve own chips only.
+  // Mapped CEO (Mubeen / Max / Joe): view + approve own chips + direct reports.
   if (head?.headHint && (head.ownedChips?.length || 0) > 0) {
     const [rows]: any = await query(
       `SELECT e.id, d.name AS department_name
@@ -67,6 +67,10 @@ export async function resolveFinancialApproverContext(
       if (chipOwnedByHead(r.department_name, head.headHint)) {
         allowed.add(String(r.id));
       }
+    }
+    // Same as Ticket Inbox: explicit Reporting Manager / CEO reports always visible.
+    for (const id of await listDirectReportIds(vid)) {
+      allowed.add(String(id));
     }
     allowed.add(vid);
     return {

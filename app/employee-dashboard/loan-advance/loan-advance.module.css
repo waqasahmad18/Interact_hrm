@@ -378,20 +378,6 @@
   margin: 0 0 16px;
 }
 
-.hierarchyTitle {
-  margin: 0 0 4px;
-  font-size: 1rem;
-  font-weight: 700;
-  color: var(--ig-teal-ink);
-}
-
-.hierarchyHint {
-  margin: 0 0 12px;
-  font-size: 0.82rem;
-  color: var(--ig-muted);
-  line-height: 1.4;
-}
-
 .hierarchyLoading {
   margin: 0;
   font-size: 0.85rem;

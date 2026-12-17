@@ -104,13 +104,9 @@ export default function AdminFinancialRequestsPage() {
       <div className={adminStyles.page}>
         <div className={adminStyles.inner}>
           <h1 className={adminStyles.title}>Loan &amp; Advance — Requests</h1>
-          <p className={adminStyles.subtitle}>
-            Company-wide request register. Approve/reject is allowed only for the
-            department hierarchy CEO (with CEO remarks).
-          </p>
 
           <LoanAdvanceRequestsTable
-            title="All requests"
+            title="Requests"
             rows={requests}
             loading={loading}
             canApprove={canApprove}

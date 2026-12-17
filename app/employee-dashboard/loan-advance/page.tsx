@@ -154,7 +154,6 @@ export default function EmployeeLoanAdvanceRequestPage() {
       const qs = new URLSearchParams({
         inbox: "1",
         viewerId: id,
-        status: "pending",
         ts: String(Date.now()),
       });
       const res = await fetch(`/api/financial-requests?${qs}`, {
@@ -162,10 +161,17 @@ export default function EmployeeLoanAdvanceRequestPage() {
       });
       const data = await res.json();
       if (data?.success) {
-        setCanViewInbox(Boolean(data.canViewInbox));
-        setCanApprove(Boolean(data.canApprove));
+        const view = Boolean(data.canViewInbox);
+        const approve = Boolean(data.canApprove);
+        setCanViewInbox(view);
+        setCanApprove(approve);
         setIsDeptHeadCeo(Boolean(data.isDeptHeadCeo));
         setIsHrViewer(Boolean(data.isHrViewer));
+        // Hierarchy CEO / HR: open straight on Requests (CEO: Requests only).
+        if (view) {
+          setTab("requests");
+          setInbox(data.requests || []);
+        }
       }
     } catch {
       /* ignore */
@@ -203,6 +209,9 @@ export default function EmployeeLoanAdvanceRequestPage() {
     if (!employeeId || !canViewInbox || tab !== "requests") return;
     void loadInbox(employeeId);
   }, [employeeId, canViewInbox, tab, loadInbox]);
+
+  // CEO: Requests-only surface (no New Request form).
+  const ceoRequestsOnly = canApprove && canViewInbox;
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -314,13 +323,13 @@ export default function EmployeeLoanAdvanceRequestPage() {
           Requests
         </p>
         <h1 className={styles.heroTitle}>Loan &amp; Advance</h1>
-        <p className={styles.heroSub}>
-          {canViewInbox
-            ? canApprove
-              ? "Approve requests for your hierarchy departments. Add CEO remarks when you decide."
-              : "View all loan/advance requests (approve is hierarchy CEO only)."
-            : "Submit a salary advance or loan. Approval goes to your hierarchy CEO."}
-        </p>
+        {!ceoRequestsOnly ? (
+          <p className={styles.heroSub}>
+            {canViewInbox
+              ? "Company request register."
+              : "Submit a salary advance or loan."}
+          </p>
+        ) : null}
         <div className={styles.viewChip}>
           {roleChip}: <strong>{employeeName}</strong>
           {department ? (
@@ -332,28 +341,30 @@ export default function EmployeeLoanAdvanceRequestPage() {
         </div>
       </header>
 
-      <nav className={styles.dashTabs} aria-label="Loan & Advance">
-        <button
-          type="button"
-          className={`${styles.dashTab} ${tab === "new" ? styles.dashTabActive : ""}`}
-          onClick={() => setTab("new")}
-        >
-          New Request
-        </button>
-        {canViewInbox ? (
+      {!ceoRequestsOnly ? (
+        <nav className={styles.dashTabs} aria-label="Loan & Advance">
           <button
             type="button"
-            className={`${styles.dashTab} ${tab === "requests" ? styles.dashTabActive : ""}`}
-            onClick={() => setTab("requests")}
+            className={`${styles.dashTab} ${tab === "new" ? styles.dashTabActive : ""}`}
+            onClick={() => setTab("new")}
           >
-            Requests
+            New Request
           </button>
-        ) : null}
-      </nav>
+          {canViewInbox ? (
+            <button
+              type="button"
+              className={`${styles.dashTab} ${tab === "requests" ? styles.dashTabActive : ""}`}
+              onClick={() => setTab("requests")}
+            >
+              Requests
+            </button>
+          ) : null}
+        </nav>
+      ) : null}
 
-      {tab === "requests" && canViewInbox ? (
+      {(tab === "requests" && canViewInbox) || ceoRequestsOnly ? (
         <LoanAdvanceRequestsTable
-          title={canApprove ? "Pending / hierarchy requests" : "Requests"}
+          title="Requests"
           rows={inbox}
           loading={inboxLoading}
           canApprove={canApprove}
@@ -365,10 +376,6 @@ export default function EmployeeLoanAdvanceRequestPage() {
       ) : (
         <>
           <section className={styles.hierarchyCard} aria-label="Approval hierarchy">
-            <h2 className={styles.hierarchyTitle}>Your approval path</h2>
-            <p className={styles.hierarchyHint}>
-              Final approve is by hierarchy CEO for your department (not HR).
-            </p>
             {hierarchyLoading ? (
               <p className={styles.hierarchyLoading}>Loading manager / CEO…</p>
             ) : (
@@ -394,7 +401,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
           <section className={styles.panel}>
             <h2 className={styles.panelTitle}>New request</h2>
             <p className={styles.panelHint}>
-              Choose type, enter amount in PKR, and submit for hierarchy CEO approval.
+              Choose type, enter amount in PKR, and submit.
             </p>
             {msg.ok && <p className={styles.msgOk}>{msg.ok}</p>}
             {msg.err && <p className={styles.msgErr}>{msg.err}</p>}
