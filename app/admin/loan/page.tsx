@@ -230,12 +230,16 @@ export default function LoanManagementPage() {
     }
   };
 
-  const getEmployeeName = (id: number) => {
-    const emp = employees.find((e) => e.id === id);
-    return emp ? `${emp.first_name} ${emp.last_name}`.trim() : String(id);
+  const getEmployeeName = (id: number | string) => {
+    const n = Number(id);
+    const emp = employees.find((e) => Number(e.id) === n);
+    if (!emp) return String(id);
+    return `${emp.first_name || ""} ${emp.last_name || ""}`.replace(/\s+/g, " ").trim() ||
+      String(id);
   };
 
-  const getEmployeeRecord = (id: number) => employees.find((e) => e.id === id);
+  const getEmployeeRecord = (id: number | string) =>
+    employees.find((e) => Number(e.id) === Number(id));
 
   const departments = useMemo(() => {
     return Array.from(

@@ -20,6 +20,10 @@ import {
   remainingForRequest,
   totalMonthlyDeduction,
 } from "@/lib/loan-advance-balances";
+import {
+  syncAdvanceLedger,
+  syncNewLoanFromLegacy,
+} from "@/lib/employee-financial-history";
 
 function nextMonth(ym: string): string {
   const [y, m] = ym.split("-").map(Number);
@@ -150,6 +154,8 @@ async function createLoanInstallments(
   installments: number,
   startMonth: string,
 ) {
+  const empIdNum = Number(employeeId);
+  const empId = Number.isFinite(empIdNum) ? empIdNum : employeeId;
   const perMonth = Math.round((loanAmount / installments) * 100) / 100;
   const [y, m] = startMonth.split("-").map(Number);
   for (let i = 0; i < installments; i++) {
@@ -159,9 +165,16 @@ async function createLoanInstallments(
       `INSERT INTO loan_installments
        (employee_id, month, original_amount, paid_amount, payable_this_month, status, created_at, updated_at)
        VALUES (?, ?, ?, 0, ?, 'pending', NOW(), NOW())`,
-      [employeeId, month, perMonth, perMonth],
+      [empId, month, perMonth, perMonth],
     );
   }
+  await syncNewLoanFromLegacy({
+    employeeId: empId,
+    principal: loanAmount,
+    installmentCount: installments,
+    startMonth,
+    perMonth,
+  });
 }
 
 export async function GET(req: NextRequest) {
@@ -492,17 +505,27 @@ export async function PATCH(req: NextRequest) {
     if (status === "approved") {
       const meta = await fetchEmployeePayrollMeta(String(existing.employee_id));
       if (existing.request_type === "advance") {
+        const empIdNum = Number(existing.employee_id);
+        const empId = Number.isFinite(empIdNum)
+          ? empIdNum
+          : String(existing.employee_id);
+        const payrollMonth = new Date().toISOString().slice(0, 7);
         await query(
           `INSERT INTO advance_salary (employee_id, employee_name, pseudonym, department, advance_amount, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, NOW(), NOW())`,
           [
-            String(existing.employee_id),
+            empId,
             existing.employee_name || meta?.employee_name || "Employee",
             meta?.pseudonym || null,
             meta?.department_name || "—",
             existing.amount,
           ],
         );
+        await syncAdvanceLedger({
+          employeeId: empId,
+          payrollMonth,
+          amount: parseFloat(String(existing.amount)),
+        });
       } else if (existing.request_type === "loan") {
         const installments = Number(existing.installments) || 1;
         const startMonth =

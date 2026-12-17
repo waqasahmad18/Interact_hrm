@@ -29,25 +29,34 @@ export async function GET(req: NextRequest) {
     >();
 
     if (month) {
+      // Legacy rows: match created/updated month OR any unpaid row still active
+      // (request approvals may land mid-month; management page must show them).
       const [legacyRows]: any = await query(
-        `SELECT employee_id, employee_name, pseudonym, department, advance_amount, created_at
+        `SELECT employee_id, employee_name, pseudonym, department, advance_amount,
+                status, created_at, updated_at
          FROM advance_salary
-         WHERE DATE_FORMAT(created_at, '%Y-%m') = ?
-            OR DATE_FORMAT(updated_at, '%Y-%m') = ?
          ORDER BY created_at DESC, id DESC`,
-        [month, month],
       );
       for (const row of asRows<any>(legacyRows)) {
         const key = String(row.employee_id);
-        if (!key || byEmp.has(key)) continue;
+        if (!key) continue;
+        const createdYm = String(row.created_at || "").slice(0, 7);
+        const updatedYm = String(row.updated_at || "").slice(0, 7);
+        const st = String(row.status || "active").toLowerCase();
+        const inMonth = createdYm === month || updatedYm === month;
+        const unpaidActive = !["paid", "cancelled", "canceled", "cleared"].includes(st);
+        if (!inMonth && !unpaidActive) continue;
+        if (byEmp.has(key) && !inMonth) continue;
         byEmp.set(key, {
-          employee_id: row.employee_id,
+          employee_id: Number.isFinite(Number(row.employee_id))
+            ? Number(row.employee_id)
+            : row.employee_id,
           employee_name: row.employee_name,
           pseudonym: row.pseudonym,
           department: row.department,
           advance_amount: Number(row.advance_amount) || 0,
           payroll_month: month,
-          status: "active",
+          status: unpaidActive ? "active" : st,
           source: "advance_salary",
         });
       }
@@ -56,7 +65,10 @@ export async function GET(req: NextRequest) {
         const [ledgerRows]: any = await query(
           `SELECT employee_id, amount, payroll_month, status
            FROM employee_advances
-           WHERE payroll_month = ?
+           WHERE (
+             payroll_month = ?
+             OR LOWER(COALESCE(status, 'active')) IN ('active', 'pending')
+           )
              AND LOWER(COALESCE(status, 'active')) NOT IN ('cancelled')
            ORDER BY id DESC`,
           [month],
@@ -65,20 +77,26 @@ export async function GET(req: NextRequest) {
           const key = String(row.employee_id);
           const amount = Number(row.amount) || 0;
           const status = String(row.status || "active").toLowerCase();
+          const payrollMonth = String(row.payroll_month || "");
           const existing = byEmp.get(key);
           if (!existing) {
+            // Prefer exact month matches; still surface active unpaid for other months
+            if (payrollMonth !== month && status === "paid") continue;
             byEmp.set(key, {
-              employee_id: row.employee_id,
+              employee_id: Number.isFinite(Number(row.employee_id))
+                ? Number(row.employee_id)
+                : row.employee_id,
               advance_amount: amount,
-              payroll_month: month,
+              payroll_month: payrollMonth || month,
               status,
               source: "employee_advances",
             });
             continue;
           }
-          // Keep paid flag from ledger; amount = max so we don't lose the value
-          existing.advance_amount = Math.max(existing.advance_amount, amount);
-          existing.status = status;
+          if (payrollMonth === month || amount > existing.advance_amount) {
+            existing.advance_amount = Math.max(existing.advance_amount, amount);
+          }
+          if (payrollMonth === month) existing.status = status;
           existing.source = "merged";
         }
       } catch {
