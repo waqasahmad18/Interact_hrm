@@ -114,7 +114,8 @@ export default function EmployeeLoanAdvanceRequestPage() {
         const list = (data.requests || []) as RegisterRow[];
         setRegisterRows(list);
         setRegisterSummary(data.summary || null);
-        setInbox(list.filter((r) => String(r.status) === "pending"));
+        // Employee History shows all statuses; filters narrow the list.
+        setInbox(list);
       } else {
         setInbox([]);
         setRegisterRows([]);
@@ -157,7 +158,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
           const list = (data.requests || []) as RegisterRow[];
           setRegisterRows(list);
           setRegisterSummary(data.summary || null);
-          setInbox(list.filter((r) => String(r.status) === "pending"));
+          setInbox(list);
         } else {
           setTab("new");
         }
@@ -326,7 +327,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
 
       {!roleReady ? (
         <LoanAdvanceRequestsTable
-          title="Requests"
+          title="Employee History"
           rows={[]}
           loading
           emptyHint="Loading…"
@@ -351,7 +352,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
                 className={`${styles.dashTab} ${tab === "requests" ? styles.dashTabActive : ""}`}
                 onClick={() => setTab("requests")}
               >
-                Requests
+                Employee History
               </button>
               <button
                 type="button"
@@ -381,7 +382,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
         />
       ) : tab === "requests" && canViewInbox ? (
         <LoanAdvanceRequestsTable
-          title="Requests"
+          title="Employee History"
           rows={inbox}
           loading={inboxLoading}
           canApprove={canApprove}
@@ -391,7 +392,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
               ? ownedChips.length
                 ? `No requests in your hierarchy yet (${ownedChips.join(" / ")} + reports).`
                 : "No requests in your hierarchy yet."
-              : "Nothing here yet — open Register to see approved / rejected history."
+              : "No loan or advance requests yet."
           }
           onApprove={(id, remarks) => handleAction(id, "approved", remarks)}
           onReject={(id, remarks) => handleAction(id, "rejected", remarks)}

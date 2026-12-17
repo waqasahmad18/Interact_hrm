@@ -73,6 +73,9 @@ export default function LoanAdvanceRequestsTable({
   const [search, setSearch] = useState("");
   const [filterDate, setFilterDate] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState<"all" | "loan" | "advance">(
+    "all",
+  );
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [remarksById, setRemarksById] = useState<Record<number, string>>({});
   const [openActionId, setOpenActionId] = useState<number | null>(null);
@@ -89,8 +92,17 @@ export default function LoanAdvanceRequestsTable({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return rows.filter((r) => {
+      if (categoryFilter !== "all" && String(r.request_type) !== categoryFilter) {
+        return false;
+      }
       if (statusFilter !== "all") {
         if (statusFilter === "awaiting_ceo" && r.status !== "pending") return false;
+        if (
+          statusFilter === "pending" &&
+          r.status !== "pending"
+        ) {
+          return false;
+        }
         if (statusFilter === "approved" && r.status !== "approved") return false;
         if (statusFilter === "rejected" && r.status !== "rejected") return false;
       }
@@ -120,12 +132,13 @@ export default function LoanAdvanceRequestsTable({
         .join(" ");
       return blob.includes(q);
     });
-  }, [rows, search, statusFilter, departmentFilter, filterDate]);
+  }, [rows, search, categoryFilter, statusFilter, departmentFilter, filterDate]);
 
   const hasActiveFilters = Boolean(
     search.trim() ||
       filterDate ||
       departmentFilter ||
+      categoryFilter !== "all" ||
       (statusFilter !== "all" && statusFilter),
   );
 
@@ -133,6 +146,7 @@ export default function LoanAdvanceRequestsTable({
     setSearch("");
     setFilterDate("");
     setDepartmentFilter("");
+    setCategoryFilter("all");
     setStatusFilter("all");
   };
 
@@ -181,6 +195,21 @@ export default function LoanAdvanceRequestsTable({
           </select>
         </div>
         <div className={styles.filterField}>
+          <label htmlFor="la-req-cat">Category</label>
+          <select
+            id="la-req-cat"
+            className={styles.select}
+            value={categoryFilter}
+            onChange={(e) =>
+              setCategoryFilter(e.target.value as "all" | "loan" | "advance")
+            }
+          >
+            <option value="all">Loans &amp; Advances</option>
+            <option value="loan">Loans</option>
+            <option value="advance">Advances</option>
+          </select>
+        </div>
+        <div className={styles.filterField}>
           <label htmlFor="la-req-status">Status</label>
           <select
             id="la-req-status"
@@ -189,6 +218,7 @@ export default function LoanAdvanceRequestsTable({
             onChange={(e) => setStatusFilter(e.target.value)}
           >
             <option value="all">All</option>
+            <option value="pending">Pending</option>
             <option value="awaiting_ceo">Awaiting CEO</option>
             <option value="approved">Approved</option>
             <option value="rejected">Rejected</option>

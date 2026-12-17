@@ -4,9 +4,7 @@ import OptionalAdminShell from "@/app/components/OptionalAdminShell";
 import React, { useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import adminStyles from "../admin-page.module.css";
-import LoanAdvanceRequestsTable, {
-  type LoanAdvanceRequestRow,
-} from "@/app/components/LoanAdvanceRequestsTable";
+import LoanAdvanceRequestsTable from "@/app/components/LoanAdvanceRequestsTable";
 import LoanAdvanceRegisterPanel, {
   type RegisterRow,
   type RegisterSummary,
@@ -18,6 +16,8 @@ type Tab = "requests" | "register" | "employees";
 
 function tabFromQuery(raw: string | null): Tab {
   const t = String(raw || "").trim().toLowerCase();
+  // "history" alias for Employee History (formerly Requests)
+  if (t === "history") return "requests";
   if (t === "requests" || t === "register" || t === "employees") return t;
   return "register";
 }
@@ -48,7 +48,6 @@ export default function AdminFinancialRequestsPage() {
   const [tab, setTab] = React.useState<Tab>(() =>
     tabFromQuery(searchParams?.get("tab") ?? null),
   );
-  const [requests, setRequests] = React.useState<LoanAdvanceRequestRow[]>([]);
   const [registerRows, setRegisterRows] = React.useState<RegisterRow[]>([]);
   const [summary, setSummary] = React.useState<RegisterSummary | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -76,7 +75,6 @@ export default function AdminFinancialRequestsPage() {
       if (data.success) {
         const list = (data.requests || []) as RegisterRow[];
         setRegisterRows(list);
-        setRequests(list.filter((r) => String(r.status) === "pending"));
         setSummary(data.summary || null);
       }
     } finally {
@@ -219,7 +217,7 @@ export default function AdminFinancialRequestsPage() {
           <div className={adminStyles.tabRow} role="tablist" aria-label="Loan & Advance">
             {(
               [
-                ["requests", "Requests"],
+                ["requests", "Employee History"],
                 ["register", "Register"],
                 ["employees", "Employees"],
               ] as const
@@ -249,12 +247,12 @@ export default function AdminFinancialRequestsPage() {
           <div className={styles.tabBody}>
             {tab === "requests" ? (
               <LoanAdvanceRequestsTable
-                title="Requests"
-                rows={requests}
+                title="Employee History"
+                rows={registerRows}
                 loading={loading}
                 canApprove
                 processingId={processingId}
-                emptyHint="Nothing here yet."
+                emptyHint="No loan or advance requests yet."
                 onApprove={(id, remarks) =>
                   handleAction(id, "approved", remarks)
                 }
