@@ -370,55 +370,6 @@
   max-width: 220px;
 }
 
-.hierarchyCard {
-  background: var(--ig-teal-soft);
-  border: 1px solid #99f6e4;
-  border-radius: 14px;
-  padding: 16px 18px;
-  margin: 0 0 16px;
-}
-
-.hierarchyLoading {
-  margin: 0;
-  font-size: 0.85rem;
-  color: var(--ig-muted);
-}
-
-.hierarchyGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-@media (max-width: 560px) {
-  .hierarchyGrid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.hierarchyItem {
-  background: #fff;
-  border: 1px solid #ccfbf1;
-  border-radius: 12px;
-  padding: 12px 14px;
-}
-
-.hierarchyLabel {
-  display: block;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ig-muted);
-  margin-bottom: 4px;
-}
-
-.hierarchyName {
-  font-size: 0.95rem;
-  font-weight: 700;
-  color: var(--ig-black);
-}
-
 .historyList {
   list-style: none;
   margin: 0;

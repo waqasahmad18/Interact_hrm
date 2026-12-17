@@ -6,14 +6,6 @@ import LoanAdvanceRequestsTable, {
   type LoanAdvanceRequestRow,
 } from "@/app/components/LoanAdvanceRequestsTable";
 
-type HierarchyPerson = {
-  id: string;
-  name: string;
-  role?: string;
-  jobTitle?: string | null;
-  departmentName?: string | null;
-};
-
 type HistoryRow = {
   id: number;
   request_type: string;
@@ -35,19 +27,10 @@ function nextMonthYm() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function personLabel(p: HierarchyPerson | null | undefined) {
-  if (!p) return "—";
-  const title = p.jobTitle || p.role || "";
-  return title ? `${p.name} (${title})` : p.name;
-}
-
 export default function EmployeeLoanAdvanceRequestPage() {
   const [employeeId, setEmployeeId] = useState("");
   const [employeeName, setEmployeeName] = useState("Employee");
   const [department, setDepartment] = useState("");
-  const [manager, setManager] = useState<HierarchyPerson | null>(null);
-  const [ceo, setCeo] = useState<HierarchyPerson | null>(null);
-  const [hierarchyLoading, setHierarchyLoading] = useState(true);
 
   const [canViewInbox, setCanViewInbox] = useState(false);
   const [canApprove, setCanApprove] = useState(false);
@@ -132,30 +115,6 @@ export default function EmployeeLoanAdvanceRequestPage() {
     }
   }, []);
 
-  const loadHierarchy = useCallback(async (id: string) => {
-    setHierarchyLoading(true);
-    try {
-      const res = await fetch(
-        `/api/employee-hierarchy?employeeId=${encodeURIComponent(id)}`,
-        { cache: "no-store" },
-      );
-      const data = await res.json();
-      if (!data?.success) {
-        setManager(null);
-        setCeo(null);
-        return;
-      }
-      if (data.departmentName) setDepartment(String(data.departmentName));
-      setManager(data.reportsTo || null);
-      setCeo(data.departmentHead || null);
-    } catch {
-      setManager(null);
-      setCeo(null);
-    } finally {
-      setHierarchyLoading(false);
-    }
-  }, []);
-
   const probeInbox = useCallback(async (id: string) => {
     try {
       const qs = new URLSearchParams({
@@ -203,12 +162,10 @@ export default function EmployeeLoanAdvanceRequestPage() {
     setEmployeeId(id);
     setEmployeeName(name);
     if (!id) {
-      setHierarchyLoading(false);
       setRoleReady(true);
       return;
     }
     void loadHistory(id);
-    void loadHierarchy(id);
     void probeInbox(id);
     void fetch(`/api/employee-profile?employeeId=${encodeURIComponent(id)}`)
       .then((r) => r.json())
@@ -221,7 +178,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
         }
       })
       .catch(() => undefined);
-  }, [loadHistory, loadHierarchy, probeInbox]);
+  }, [loadHistory, probeInbox]);
 
   useEffect(() => {
     if (!employeeId || !canViewInbox || tab !== "requests") return;
@@ -269,19 +226,8 @@ export default function EmployeeLoanAdvanceRequestPage() {
       if (!res.ok || data?.success === false) {
         throw new Error(data?.error || "Could not submit request");
       }
-      const routeNote =
-        manager || ceo
-          ? ` It will go for approval to ${[
-              manager ? `Manager: ${manager.name}` : null,
-              ceo && (!manager || ceo.id !== manager.id)
-                ? `CEO: ${ceo.name}`
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}.`
-          : " It will go for approval in your hierarchy.";
       setMsg({
-        ok: `${type === "loan" ? "Loan" : "Advance"} request of PKR ${amt.toLocaleString()} submitted.${routeNote}`,
+        ok: `${type === "loan" ? "Loan" : "Advance"} request of PKR ${amt.toLocaleString()} submitted.`,
       });
       setAmount("");
       setReason("");
@@ -324,7 +270,6 @@ export default function EmployeeLoanAdvanceRequestPage() {
     }
   };
 
-  const sameBoss = Boolean(manager && ceo && manager.id === ceo.id);
   const roleChip = canViewInbox
     ? isDeptHeadCeo
       ? "CEO view"
@@ -410,29 +355,6 @@ export default function EmployeeLoanAdvanceRequestPage() {
         />
       ) : (
         <>
-          <section className={styles.hierarchyCard} aria-label="Approval hierarchy">
-            {hierarchyLoading ? (
-              <p className={styles.hierarchyLoading}>Loading manager / CEO…</p>
-            ) : (
-              <div className={styles.hierarchyGrid}>
-                <div className={styles.hierarchyItem}>
-                  <span className={styles.hierarchyLabel}>Manager</span>
-                  <strong className={styles.hierarchyName}>
-                    {personLabel(manager)}
-                  </strong>
-                </div>
-                <div className={styles.hierarchyItem}>
-                  <span className={styles.hierarchyLabel}>
-                    {sameBoss ? "Manager / CEO" : "CEO / Dept head"}
-                  </span>
-                  <strong className={styles.hierarchyName}>
-                    {sameBoss ? personLabel(manager) : personLabel(ceo)}
-                  </strong>
-                </div>
-              </div>
-            )}
-          </section>
-
           <section className={styles.panel}>
             <h2 className={styles.panelTitle}>New request</h2>
             <p className={styles.panelHint}>
