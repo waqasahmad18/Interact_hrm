@@ -540,7 +540,7 @@ export default function LoanAdvanceRegisterPanel({
                                                 className={styles.amountInput}
                                                 type="number"
                                                 min={0}
-                                                step="0.01"
+                                                step="1"
                                                 value={editAmount}
                                                 autoFocus
                                                 disabled={busyKey === key}
