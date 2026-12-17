@@ -13,7 +13,7 @@ export default function AdminFinancialRequestsPage() {
   const [loading, setLoading] = React.useState(true);
   const [processingId, setProcessingId] = React.useState<number | null>(null);
   const [viewerId, setViewerId] = React.useState("");
-  const [canApprove, setCanApprove] = React.useState(false);
+  const [decidedByName, setDecidedByName] = React.useState("Admin");
 
   const fetchRequests = React.useCallback(async () => {
     setLoading(true);
@@ -29,8 +29,6 @@ export default function AdminFinancialRequestsPage() {
       const data = await res.json();
       if (data.success) {
         setRequests(data.requests || []);
-        // Full company list; Approve button only if session user is hierarchy CEO.
-        setCanApprove(Boolean(data.canApprove));
       }
     } finally {
       setLoading(false);
@@ -42,8 +40,13 @@ export default function AdminFinancialRequestsPage() {
     const id =
       localStorage.getItem("employeeId") ||
       localStorage.getItem("loginId") ||
-      "";
+      "admin";
+    const name =
+      localStorage.getItem("employeeName") ||
+      localStorage.getItem("loginId") ||
+      "Admin";
     setViewerId(id);
+    setDecidedByName(name);
   }, []);
 
   React.useEffect(() => {
@@ -70,10 +73,6 @@ export default function AdminFinancialRequestsPage() {
     status: "approved" | "rejected",
     ceoRemarks: string,
   ) => {
-    if (!viewerId) {
-      toastError("CEO session required to approve");
-      return;
-    }
     setProcessingId(id);
     try {
       const res = await fetch("/api/financial-requests", {
@@ -82,7 +81,9 @@ export default function AdminFinancialRequestsPage() {
         body: JSON.stringify({
           id,
           status,
-          viewerId,
+          asAdmin: true,
+          viewerId: viewerId || "admin",
+          decidedByName: decidedByName || "Admin",
           ceo_remarks: ceoRemarks,
         }),
       });
@@ -109,7 +110,7 @@ export default function AdminFinancialRequestsPage() {
             title="Requests"
             rows={requests}
             loading={loading}
-            canApprove={canApprove}
+            canApprove
             processingId={processingId}
             emptyHint="Nothing here yet."
             onApprove={(id, remarks) => handleAction(id, "approved", remarks)}

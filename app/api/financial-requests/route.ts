@@ -197,9 +197,12 @@ export async function GET(req: NextRequest) {
       const dept = (r as { department_name?: string | null }).department_name;
       return {
         ...r,
-        viewer_can_approve: Boolean(
-          approver && rowCanFinancialApprove(eid, approver, dept),
-        ),
+        // Admin company register may approve any pending row.
+        viewer_can_approve: companyWide
+          ? true
+          : Boolean(
+              approver && rowCanFinancialApprove(eid, approver, dept),
+            ),
       };
     });
     return NextResponse.json({
@@ -208,13 +211,14 @@ export async function GET(req: NextRequest) {
       canViewInbox: companyWide
         ? true
         : Boolean(approver?.canViewInbox ?? !inbox),
-      canApprove: Boolean(approver?.canApprove),
+      // Admin portal (company=1) always gets Approve/Reject.
+      canApprove: companyWide ? true : Boolean(approver?.canApprove),
       isDeptHeadCeo: Boolean(approver?.isDeptHeadCeo),
       isHrViewer: Boolean(approver?.isHrViewer),
       ownedChips: approver?.ownedChips || [],
       viewerName: approver?.viewerName || null,
       // backward-compat for previous UI
-      canModerate: Boolean(approver?.canApprove),
+      canModerate: companyWide ? true : Boolean(approver?.canApprove),
     });
   } catch (error) {
     return NextResponse.json(
@@ -308,7 +312,15 @@ export async function PATCH(req: NextRequest) {
   try {
     await ensureFinancialRequestsTable();
     const body = await req.json();
-    const { id, status, admin_remark, ceo_remarks, viewerId } = body;
+    const {
+      id,
+      status,
+      admin_remark,
+      ceo_remarks,
+      viewerId,
+      asAdmin,
+      decidedByName,
+    } = body;
     if (!id || !["approved", "rejected"].includes(status)) {
       return NextResponse.json(
         { success: false, error: "Invalid data" },
@@ -334,32 +346,49 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    // Approve/reject: hierarchy CEO only (not HR).
-    if (!viewerId) {
-      return NextResponse.json(
-        { success: false, error: "viewerId required for decision" },
-        { status: 400 },
-      );
-    }
-    const approver = await resolveFinancialApproverContext(String(viewerId));
-    const existingMeta = await fetchEmployeePayrollMeta(
-      String(existing.employee_id),
-    );
-    if (
-      !approver ||
-      !rowCanFinancialApprove(
+    const adminDecision =
+      asAdmin === true || asAdmin === 1 || asAdmin === "1" || asAdmin === "true";
+
+    let decisionById = "";
+    let decisionByName = "";
+
+    if (adminDecision) {
+      // Admin portal may approve/reject any pending request.
+      decisionById = String(viewerId || "admin").trim() || "admin";
+      decisionByName =
+        String(decidedByName || "").trim() ||
+        (decisionById === "admin" ? "Admin" : decisionById);
+    } else {
+      // Employee dashboard: hierarchy CEO only (not HR).
+      if (!viewerId) {
+        return NextResponse.json(
+          { success: false, error: "viewerId required for decision" },
+          { status: 400 },
+        );
+      }
+      const approver = await resolveFinancialApproverContext(String(viewerId));
+      const existingMeta = await fetchEmployeePayrollMeta(
         String(existing.employee_id),
-        approver,
-        existingMeta?.department_name,
-      )
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Only the department hierarchy CEO can approve this request",
-        },
-        { status: 403 },
       );
+      if (
+        !approver ||
+        !rowCanFinancialApprove(
+          String(existing.employee_id),
+          approver,
+          existingMeta?.department_name,
+        )
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              "Only the department hierarchy CEO can approve this request",
+          },
+          { status: 403 },
+        );
+      }
+      decisionById = approver.viewerId;
+      decisionByName = approver.viewerName;
     }
 
     if (status === "approved") {
@@ -401,14 +430,7 @@ export async function PATCH(req: NextRequest) {
            decision_at = NOW(),
            updated_at = NOW()
        WHERE id = ?`,
-      [
-        status,
-        remarks,
-        remarks,
-        approver.viewerId,
-        approver.viewerName,
-        id,
-      ],
+      [status, remarks, remarks, decisionById, decisionByName, id],
     );
 
     broadcastFinancialRequestUpdate();

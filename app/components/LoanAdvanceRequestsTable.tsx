@@ -312,7 +312,7 @@ export default function LoanAdvanceRequestsTable({
                         <textarea
                           className={styles.remarksInput}
                           rows={2}
-                          placeholder="CEO remarks…"
+                          placeholder="Remarks…"
                           value={remarks}
                           onChange={(e) =>
                             setRemarksById((prev) => ({
