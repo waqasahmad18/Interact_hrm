@@ -23,7 +23,10 @@ export type EmployeeHierarchyResult = {
   role: string;
   departmentName: string | null;
   jobTitle: string | null;
+  /** Direct manager / reports-to (may also be a CEO). */
   reportsTo: HierarchyPerson | null;
+  /** Department head CEO for this employee's org family (Max / Mubeen / Joe map). */
+  departmentHead: HierarchyPerson | null;
   teamMembers: HierarchyPerson[];
   isTeamLead: boolean;
 };
@@ -410,6 +413,7 @@ export async function getEmployeeHierarchy(
       departmentName: emp.department_name,
       jobTitle: emp.job_title,
       reportsTo: reportsToRow ? toPerson(reportsToRow, employeePhotos, shellAvatars) : null,
+      departmentHead: deptHead ? toPerson(deptHead, employeePhotos, shellAvatars) : null,
       teamMembers: teamRows.map((r) => toPerson(r, employeePhotos, shellAvatars)),
       isTeamLead,
     };

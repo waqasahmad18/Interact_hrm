@@ -3,11 +3,11 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
-/** Legacy path — redirects into Loan & Advance hub (Requests). */
+/** Legacy path — Request inbox lives on Admin Dashboard. */
 export default function EmployeeFinancialRequestsRedirect() {
   const router = useRouter();
   useEffect(() => {
-    router.replace("/employee-dashboard/loan-advance?tab=requests");
+    router.replace("/admin/financial-requests");
   }, [router]);
   return null;
 }

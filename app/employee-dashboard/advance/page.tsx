@@ -3,11 +3,11 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
-/** Legacy path — redirects into Loan & Advance hub (Register). */
+/** Legacy path — Advance register lives on Admin Dashboard. */
 export default function EmployeeAdvanceRedirect() {
   const router = useRouter();
   useEffect(() => {
-    router.replace("/employee-dashboard/loan-advance?tab=register");
+    router.replace("/admin/advance");
   }, [router]);
   return null;
 }

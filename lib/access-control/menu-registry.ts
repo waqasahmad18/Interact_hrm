@@ -373,8 +373,8 @@ export const ADMIN_PATH_TO_EMPLOYEE: Record<string, string> = {
   "/admin/manage-breaks": "/employee-dashboard/manage-breaks",
   "/admin/monthly-payroll": "/employee-dashboard/monthly-payroll",
   "/admin/commissions": "/employee-dashboard/commissions",
-  "/admin/advance": "/employee-dashboard/loan-advance?tab=register",
-  "/admin/loan": "/employee-dashboard/loan-advance?tab=register",
+  // Loan register / Advance register / Request Inbox stay on Admin Dashboard
+  // (employee Loan & Advance page is New Request only).
   "/admin/claims": "/employee-dashboard/claims",
   "/admin/employee-financial-history": "/employee-dashboard/employee-financial-history",
   "/admin/salary-disbursement": "/employee-dashboard/salary-disbursement",
@@ -395,7 +395,6 @@ export const ADMIN_PATH_TO_EMPLOYEE: Record<string, string> = {
   "/admin/presence-idle": "/employee-dashboard/presence-idle",
   "/admin/monthly-leave-summary": "/employee-dashboard/manage-leaves?tab=requests",
   "/admin/calendar": "/employee-dashboard/calendar",
-  "/admin/financial-requests": "/employee-dashboard/loan-advance?tab=requests",
   "/admin/shift-scheduler": "/employee-dashboard/shift-scheduler",
   "/admin/shift-management": "/employee-dashboard/shift-management",
 };
