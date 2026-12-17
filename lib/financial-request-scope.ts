@@ -53,10 +53,23 @@ async function buildHierarchyIds(
   viewerId: string,
   headHint: string,
 ): Promise<Set<string>> {
+  // Department from employee_jobs (same as Ticket Inbox / hierarchy), then hrm_employees.
   const [rows]: any = await query(
-    `SELECT e.id, e.employee_code, d.name AS department_name
+    `SELECT e.id,
+            e.employee_code,
+            COALESCE(dj.name, de.name) AS department_name
      FROM hrm_employees e
-     LEFT JOIN departments d ON e.department_id = d.id`,
+     LEFT JOIN departments de ON e.department_id = de.id
+     LEFT JOIN (
+       SELECT j.employee_id, j.department_id
+       FROM employee_jobs j
+       INNER JOIN (
+         SELECT employee_id, MAX(id) AS max_id
+         FROM employee_jobs
+         GROUP BY employee_id
+       ) latest ON latest.max_id = j.id
+     ) ej ON ej.employee_id = e.id
+     LEFT JOIN departments dj ON ej.department_id = dj.id`,
   );
   const allowed = new Set<string>();
   for (const r of Array.isArray(rows) ? rows : []) {

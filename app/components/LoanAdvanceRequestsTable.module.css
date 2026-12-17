@@ -107,6 +107,25 @@
   border-radius: 12px;
 }
 
+/* Keep Approve/Reject visible while scrolling wide tables */
+.stickyAction {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: #fff;
+  min-width: 118px;
+  box-shadow: 4px 0 8px rgba(15, 23, 42, 0.06);
+}
+
+thead .stickyAction {
+  background: #f1f5f9;
+  z-index: 3;
+}
+
+tbody tr:hover .stickyAction {
+  background: #f7fffd;
+}
+
 .table {
   width: 100%;
   border-collapse: collapse;

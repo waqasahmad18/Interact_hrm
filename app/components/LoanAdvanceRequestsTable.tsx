@@ -220,6 +220,9 @@ export default function LoanAdvanceRequestsTable({
         <table className={styles.table}>
           <thead>
             <tr>
+              {canApprove ? (
+                <th className={styles.stickyAction}>Action</th>
+              ) : null}
               <th>Employee ID</th>
               <th>Employee Name</th>
               <th>Pseudo Name</th>
@@ -232,8 +235,7 @@ export default function LoanAdvanceRequestsTable({
               <th>Installment Amount</th>
               <th>Reason</th>
               <th>Decision</th>
-              <th>CEO Remarks</th>
-              {canApprove ? <th>Action</th> : null}
+              <th>Remarks</th>
             </tr>
           </thead>
           <tbody>
@@ -264,6 +266,45 @@ export default function LoanAdvanceRequestsTable({
                   String(r.ceo_remarks || r.admin_remark || "");
                 return (
                   <tr key={r.id}>
+                    {canApprove ? (
+                      <td className={styles.stickyAction}>
+                        {r.status === "pending" &&
+                        r.viewer_can_approve !== false ? (
+                          <div className={styles.actions}>
+                            <button
+                              type="button"
+                              className={styles.btnOk}
+                              disabled={processingId === r.id}
+                              onClick={() => void onApprove?.(r.id, remarks)}
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.btnBad}
+                              disabled={processingId === r.id}
+                              onClick={() => {
+                                if (openActionId === r.id) {
+                                  void onReject?.(r.id, remarks);
+                                } else {
+                                  setOpenActionId(r.id);
+                                }
+                              }}
+                            >
+                              {openActionId === r.id
+                                ? "Confirm reject"
+                                : "Reject"}
+                            </button>
+                          </div>
+                        ) : r.status === "pending" ? (
+                          <span className={styles.remarksText}>
+                            Other dept CEO
+                          </span>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    ) : null}
                     <td>{r.employee_code || r.employee_id}</td>
                     <td>{r.employee_name}</td>
                     <td>{r.pseudonym || "—"}</td>
@@ -327,45 +368,6 @@ export default function LoanAdvanceRequestsTable({
                         </span>
                       )}
                     </td>
-                    {canApprove ? (
-                      <td>
-                        {r.status === "pending" &&
-                        r.viewer_can_approve !== false ? (
-                          <div className={styles.actions}>
-                            <button
-                              type="button"
-                              className={styles.btnOk}
-                              disabled={processingId === r.id}
-                              onClick={() => void onApprove?.(r.id, remarks)}
-                            >
-                              Approve
-                            </button>
-                            <button
-                              type="button"
-                              className={styles.btnBad}
-                              disabled={processingId === r.id}
-                              onClick={() => {
-                                if (openActionId === r.id) {
-                                  void onReject?.(r.id, remarks);
-                                } else {
-                                  setOpenActionId(r.id);
-                                }
-                              }}
-                            >
-                              {openActionId === r.id
-                                ? "Confirm reject"
-                                : "Reject"}
-                            </button>
-                          </div>
-                        ) : r.status === "pending" ? (
-                          <span className={styles.remarksText}>
-                            Other dept CEO
-                          </span>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                    ) : null}
                   </tr>
                 );
               })

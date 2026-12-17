@@ -48,10 +48,20 @@ async function enrichRows(list: Record<string, unknown>[]) {
               e.employee_code,
               e.pseudonym,
               e.status AS employment_status,
-              d.name AS department_name,
+              COALESCE(dj.name, de.name) AS department_name,
               TRIM(CONCAT(COALESCE(e.first_name,''), ' ', COALESCE(e.last_name,''))) AS full_name
        FROM hrm_employees e
-       LEFT JOIN departments d ON e.department_id = d.id
+       LEFT JOIN departments de ON e.department_id = de.id
+       LEFT JOIN (
+         SELECT j.employee_id, j.department_id
+         FROM employee_jobs j
+         INNER JOIN (
+           SELECT employee_id, MAX(id) AS max_id
+           FROM employee_jobs
+           GROUP BY employee_id
+         ) latest ON latest.max_id = j.id
+       ) ej ON ej.employee_id = e.id
+       LEFT JOIN departments dj ON ej.department_id = dj.id
        WHERE e.id IN (${placeholders})`,
       ids.map(Number),
     );
@@ -75,9 +85,14 @@ async function enrichRows(list: Record<string, unknown>[]) {
       row.request_type === "loan" && installments && installments > 0
         ? Math.round((amount / installments) * 100) / 100
         : null;
+    const storedName = String(row.employee_name || "").trim();
+    const metaName = String(meta?.full_name || "").trim();
     const name =
-      String(row.employee_name || "").trim() ||
-      meta?.full_name ||
+      (storedName && storedName.toLowerCase() !== "employee"
+        ? storedName
+        : metaName) ||
+      storedName ||
+      metaName ||
       "Employee";
     return {
       ...row,
@@ -95,10 +110,21 @@ async function enrichRows(list: Record<string, unknown>[]) {
 
 async function fetchEmployeePayrollMeta(employeeId: string) {
   const [rows]: any = await query(
-    `SELECT e.id, e.pseudonym, d.name AS department_name,
+    `SELECT e.id, e.pseudonym,
+            COALESCE(dj.name, de.name) AS department_name,
             TRIM(CONCAT(COALESCE(e.first_name,''), ' ', COALESCE(e.last_name,''))) AS employee_name
      FROM hrm_employees e
-     LEFT JOIN departments d ON e.department_id = d.id
+     LEFT JOIN departments de ON e.department_id = de.id
+     LEFT JOIN (
+       SELECT j.employee_id, j.department_id
+       FROM employee_jobs j
+       INNER JOIN (
+         SELECT employee_id, MAX(id) AS max_id
+         FROM employee_jobs
+         GROUP BY employee_id
+       ) latest ON latest.max_id = j.id
+     ) ej ON ej.employee_id = e.id
+     LEFT JOIN departments dj ON ej.department_id = dj.id
      WHERE CAST(e.id AS CHAR) = ? OR e.employee_code = ?
      LIMIT 1`,
     [employeeId, employeeId],
