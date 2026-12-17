@@ -48,29 +48,31 @@ async function enrichRows(list: Record<string, unknown>[]) {
               e.employee_code,
               e.pseudonym,
               e.status AS employment_status,
-              COALESCE(dj.name, de.name) AS department_name,
+              d.name AS department_name,
+              j.job_category,
               TRIM(CONCAT(COALESCE(e.first_name,''), ' ', COALESCE(e.last_name,''))) AS full_name
        FROM hrm_employees e
-       LEFT JOIN departments de ON e.department_id = de.id
-       LEFT JOIN (
-         SELECT j.employee_id, j.department_id
-         FROM employee_jobs j
-         INNER JOIN (
-           SELECT employee_id, MAX(id) AS max_id
-           FROM employee_jobs
-           GROUP BY employee_id
-         ) latest ON latest.max_id = j.id
-       ) ej ON ej.employee_id = e.id
-       LEFT JOIN departments dj ON ej.department_id = dj.id
+       LEFT JOIN employee_jobs j ON e.id = j.employee_id
+       LEFT JOIN departments d ON j.department_id = d.id
        WHERE e.id IN (${placeholders})`,
       ids.map(Number),
     );
     for (const m of Array.isArray(metaRows) ? metaRows : []) {
-      metaById.set(String(m.id), {
+      const id = String(m.id);
+      const dept =
+        (m.department_name ? String(m.department_name) : "") ||
+        (m.job_category ? String(m.job_category) : "") ||
+        null;
+      // Prefer row that already has a department when jobs join duplicates.
+      const prev = metaById.get(id);
+      if (prev?.department_name && !dept) continue;
+      metaById.set(id, {
         employee_code: m.employee_code ? String(m.employee_code) : null,
         pseudonym: m.pseudonym ? String(m.pseudonym) : null,
-        department_name: m.department_name ? String(m.department_name) : null,
-        employment_status: m.employment_status ? String(m.employment_status) : null,
+        department_name: dept,
+        employment_status: m.employment_status
+          ? String(m.employment_status)
+          : null,
         full_name: m.full_name ? String(m.full_name).trim() : null,
       });
     }
@@ -111,25 +113,22 @@ async function enrichRows(list: Record<string, unknown>[]) {
 async function fetchEmployeePayrollMeta(employeeId: string) {
   const [rows]: any = await query(
     `SELECT e.id, e.pseudonym,
-            COALESCE(dj.name, de.name) AS department_name,
+            d.name AS department_name,
+            j.job_category,
             TRIM(CONCAT(COALESCE(e.first_name,''), ' ', COALESCE(e.last_name,''))) AS employee_name
      FROM hrm_employees e
-     LEFT JOIN departments de ON e.department_id = de.id
-     LEFT JOIN (
-       SELECT j.employee_id, j.department_id
-       FROM employee_jobs j
-       INNER JOIN (
-         SELECT employee_id, MAX(id) AS max_id
-         FROM employee_jobs
-         GROUP BY employee_id
-       ) latest ON latest.max_id = j.id
-     ) ej ON ej.employee_id = e.id
-     LEFT JOIN departments dj ON ej.department_id = dj.id
+     LEFT JOIN employee_jobs j ON e.id = j.employee_id
+     LEFT JOIN departments d ON j.department_id = d.id
      WHERE CAST(e.id AS CHAR) = ? OR e.employee_code = ?
      LIMIT 1`,
     [employeeId, employeeId],
   );
-  return Array.isArray(rows) && rows[0] ? rows[0] : null;
+  const row = Array.isArray(rows) && rows[0] ? rows[0] : null;
+  if (!row) return null;
+  if (!row.department_name && row.job_category) {
+    row.department_name = row.job_category;
+  }
+  return row;
 }
 
 async function createLoanInstallments(

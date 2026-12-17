@@ -53,27 +53,24 @@ async function buildHierarchyIds(
   viewerId: string,
   headHint: string,
 ): Promise<Set<string>> {
-  // Department from employee_jobs (same as Ticket Inbox / hierarchy), then hrm_employees.
+  // Same join as Ticket Inbox / employee-hierarchy (works on Mongo SQL adapter).
+  // Do NOT use hrm_employees.department_id — missing on staging Mongo schema.
   const [rows]: any = await query(
     `SELECT e.id,
             e.employee_code,
-            COALESCE(dj.name, de.name) AS department_name
+            d.name AS department_name,
+            j.job_category
      FROM hrm_employees e
-     LEFT JOIN departments de ON e.department_id = de.id
-     LEFT JOIN (
-       SELECT j.employee_id, j.department_id
-       FROM employee_jobs j
-       INNER JOIN (
-         SELECT employee_id, MAX(id) AS max_id
-         FROM employee_jobs
-         GROUP BY employee_id
-       ) latest ON latest.max_id = j.id
-     ) ej ON ej.employee_id = e.id
-     LEFT JOIN departments dj ON ej.department_id = dj.id`,
+     LEFT JOIN employee_jobs j ON e.id = j.employee_id
+     LEFT JOIN departments d ON j.department_id = d.id`,
   );
   const allowed = new Set<string>();
   for (const r of Array.isArray(rows) ? rows : []) {
-    if (!chipOwnedByHead(r.department_name, headHint)) continue;
+    const dept =
+      String(r.department_name || "").trim() ||
+      String(r.job_category || "").trim() ||
+      null;
+    if (!chipOwnedByHead(dept, headHint)) continue;
     allowed.add(String(r.id));
     const code = String(r.employee_code || "").trim();
     if (code) allowed.add(code);
