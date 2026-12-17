@@ -2,7 +2,6 @@
 
 import OptionalAdminShell from "@/app/components/OptionalAdminShell";
 import React, { useMemo } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import adminStyles from "../admin-page.module.css";
 import LoanAdvanceRequestsTable, {
@@ -271,6 +270,7 @@ export default function AdminFinancialRequestsPage() {
                 summary={summary}
                 loading={loading}
                 emptyHint="Nothing here yet."
+                onChanged={() => void fetchAll()}
               />
             ) : null}
 
@@ -341,12 +341,6 @@ export default function AdminFinancialRequestsPage() {
                 </div>
 
                 <div className={styles.empFooter}>
-                  <Link href="/admin/loan" className={styles.linkBtn}>
-                    Loan register
-                  </Link>
-                  <Link href="/admin/advance" className={styles.linkBtn}>
-                    Advance register
-                  </Link>
                   <span className={styles.meta}>
                     {filteredEmployees.length} employee
                     {filteredEmployees.length === 1 ? "" : "s"}

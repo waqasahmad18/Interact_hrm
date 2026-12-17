@@ -201,3 +201,145 @@
   font-size: 12px;
   color: #64748b;
 }
+
+.empCell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 140px;
+  white-space: normal;
+}
+
+.empMeta {
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+.progressTrack {
+  width: 88px;
+  height: 8px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  border-radius: 999px;
+  background: #14b8a6;
+}
+
+.manageCell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.linkish {
+  appearance: none;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  color: #0f766e;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.linkish:hover:not(:disabled) {
+  border-color: #14b8a6;
+  background: #f0fdfa;
+}
+
+.pauseBtn {
+  appearance: none;
+  border: none;
+  background: #dc2626;
+  color: #fff;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pauseBtn:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.resumeBtn {
+  appearance: none;
+  border: 1px solid #14b8a6;
+  background: #fff;
+  color: #0f766e;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.resumeBtn:hover:not(:disabled) {
+  background: #f0fdfa;
+}
+
+.pauseBtn:disabled,
+.resumeBtn:disabled,
+.linkish:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.badgePaused {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.scheduleRow td {
+  background: #f8fafc;
+  white-space: normal;
+}
+
+.scheduleBox {
+  padding: 8px 4px 4px;
+}
+
+.scheduleHint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.scheduleTable {
+  width: 100%;
+  max-width: 640px;
+  border-collapse: collapse;
+  font-size: 13px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.scheduleTable th,
+.scheduleTable td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid #eef2f7;
+}
+
+.scheduleTable th {
+  background: #f8fafc;
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.scheduleTable tbody tr:last-child td {
+  border-bottom: none;
+}

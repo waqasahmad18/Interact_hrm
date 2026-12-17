@@ -177,6 +177,13 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
     group: "payroll",
   },
   {
+    permission: "payroll.financial_requests.view",
+    name: "Loan & Advance",
+    path: "/employee-dashboard/loan-advance",
+    group: "payroll",
+  },
+  // Legacy advance/loan permissions still open the unified hub (no separate pages).
+  {
     permission: "payroll.advance",
     name: "Loan & Advance",
     path: "/employee-dashboard/loan-advance",
@@ -184,12 +191,6 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
   },
   {
     permission: "payroll.loan",
-    name: "Loan & Advance",
-    path: "/employee-dashboard/loan-advance",
-    group: "payroll",
-  },
-  {
-    permission: "payroll.financial_requests.view",
     name: "Loan & Advance",
     path: "/employee-dashboard/loan-advance",
     group: "payroll",

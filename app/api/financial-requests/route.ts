@@ -17,7 +17,10 @@ import {
 } from "@/lib/financial-request-scope";
 import {
   loadEmployeeBalances,
+  loadLoanInstallmentSchedules,
   remainingForRequest,
+  scheduleForLoanRequest,
+  installmentProgress,
   totalMonthlyDeduction,
 } from "@/lib/loan-advance-balances";
 import {
@@ -243,28 +246,59 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const balances = await loadEmployeeBalances(
-      enriched.map((r) => String((r as { employee_id?: string }).employee_id || "")),
+    const employeeIds = enriched.map((r) =>
+      String((r as { employee_id?: string }).employee_id || ""),
     );
+    const balances = await loadEmployeeBalances(employeeIds);
+    const schedulesByEmp = await loadLoanInstallmentSchedules(employeeIds);
 
     const requests = enriched.map((r) => {
       const eid = String((r as { employee_id?: string }).employee_id || "");
       const dept = (r as { department_name?: string | null }).department_name;
       const status = String((r as { status?: string }).status || "").toLowerCase();
+      const requestType = String(
+        (r as { request_type?: string }).request_type || "",
+      ).toLowerCase();
       const amount = Number((r as { amount?: number }).amount) || 0;
       const remaining = remainingForRequest(
         {
           status,
-          request_type: String((r as { request_type?: string }).request_type || ""),
+          request_type: requestType,
           amount,
           employee_id: eid,
         },
         balances,
       );
+
+      let schedule: ReturnType<typeof scheduleForLoanRequest> = [];
+      let paid_count: number | null = null;
+      let total_installments: number | null =
+        (r as { installments?: number | null }).installments != null
+          ? Number((r as { installments?: number | null }).installments)
+          : null;
+
+      if (status === "approved" && requestType === "loan") {
+        schedule = scheduleForLoanRequest(
+          schedulesByEmp.get(eid) || [],
+          (r as { start_month?: string | null }).start_month,
+          total_installments,
+        );
+        const prog = installmentProgress(schedule);
+        paid_count = prog.paid;
+        if (prog.total > 0) total_installments = prog.total;
+      } else if (status === "approved" && requestType === "advance") {
+        total_installments = 1;
+        paid_count = remaining != null && remaining <= 0 ? 1 : 0;
+        schedule = [];
+      }
+
       return {
         ...r,
         approved_amount: status === "approved" ? amount : null,
         remaining_amount: remaining,
+        schedule,
+        paid_count,
+        total_installments,
         // Admin company register may approve any pending row.
         viewer_can_approve: companyWide
           ? true

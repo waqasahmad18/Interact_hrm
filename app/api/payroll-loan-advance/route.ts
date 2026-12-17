@@ -80,13 +80,27 @@ export async function GET(req: NextRequest) {
     // 1) Legacy advance_salary for this payroll month
     try {
       const [rows]: any = await query(
-        `SELECT employee_id, advance_amount
+        `SELECT employee_id, advance_amount, status
          FROM advance_salary
          WHERE DATE_FORMAT(created_at, '%Y-%m') = ?
          ORDER BY id DESC`,
         [month],
       );
-      for (const row of asRows<{ employee_id: string | number; advance_amount: unknown }>(rows)) {
+      for (const row of asRows<{
+        employee_id: string | number;
+        advance_amount: unknown;
+        status?: string;
+      }>(rows)) {
+        const st = String(row.status || "active").toLowerCase();
+        if (
+          st === "paid" ||
+          st === "stop" ||
+          st === "stopped" ||
+          st === "cancelled" ||
+          st === "canceled"
+        ) {
+          continue;
+        }
         putMax(advanceAmount, row.employee_id, num(row.advance_amount));
       }
     } catch {
@@ -107,7 +121,14 @@ export async function GET(req: NextRequest) {
         status?: string;
       }>(rows)) {
         const st = String(row.status || "active").toLowerCase();
-        if (st === "cancelled") continue;
+        if (
+          st === "cancelled" ||
+          st === "canceled" ||
+          st === "stop" ||
+          st === "stopped"
+        ) {
+          continue;
+        }
         const amt = num(row.amount);
         if (st === "paid") {
           for (const k of idKeys(row.employee_id)) advancePaid[k] = true;
@@ -136,7 +157,8 @@ export async function GET(req: NextRequest) {
         status?: string;
       }>(rows)) {
         const st = String(row.status || "pending").toLowerCase();
-        if (st === "paid") continue;
+        // Pause (stop) = skip this month in Monthly Payroll until resumed
+        if (st === "paid" || st === "stop" || st === "stopped") continue;
         const val = num(row.payable_this_month ?? row.original_amount);
         putSum(loans, row.employee_id, val);
       }
@@ -160,7 +182,7 @@ export async function GET(req: NextRequest) {
         status?: string;
       }>(rows)) {
         const st = String(row.status || "pending").toLowerCase();
-        if (st === "paid" || st === "stopped") continue;
+        if (st === "paid" || st === "stopped" || st === "stop") continue;
         const payable = num(row.payable_amount);
         const paid = num(row.paid_amount);
         const due = Math.max(0, payable - paid);

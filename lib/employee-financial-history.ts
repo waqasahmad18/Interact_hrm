@@ -631,8 +631,11 @@ export async function syncLoanInstallmentFromLegacy(opts: {
       params.push(Number(opts.payable));
     }
     if (opts.status) {
+      // Legacy loan page uses "stop"; history / payroll use "stopped".
+      const histStatus =
+        opts.status === "stop" ? "stopped" : opts.status;
       updates.push("status = ?");
-      params.push(opts.status);
+      params.push(histStatus);
       if (opts.status === "paid") {
         updates.push("paid_at = NOW()");
         const paid = Number(opts.paidAmount);

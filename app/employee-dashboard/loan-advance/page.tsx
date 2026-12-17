@@ -375,6 +375,9 @@ export default function EmployeeLoanAdvanceRequestPage() {
               ? `No register rows in your hierarchy yet (${ownedChips.join(" / ")}).`
               : "Nothing here yet."
           }
+          onChanged={() => {
+            if (employeeId) void loadInbox(employeeId);
+          }}
         />
       ) : tab === "requests" && canViewInbox ? (
         <LoanAdvanceRequestsTable

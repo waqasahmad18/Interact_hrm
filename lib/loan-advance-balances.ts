@@ -179,3 +179,96 @@ export function totalMonthlyDeduction(
   }
   return Math.round(sum * 100) / 100;
 }
+
+export type InstallmentScheduleItem = {
+  month: string;
+  amount: number;
+  status: string;
+};
+
+/** All loan installment rows keyed by employee id (string). */
+export async function loadLoanInstallmentSchedules(
+  employeeIds: string[],
+): Promise<Map<string, InstallmentScheduleItem[]>> {
+  const map = new Map<string, InstallmentScheduleItem[]>();
+  const ids = [
+    ...new Set(employeeIds.map(idKey).filter((id) => /^\d+$/.test(id))),
+  ];
+  for (const id of ids) map.set(id, []);
+  if (!ids.length) return map;
+
+  const idParams = ids.flatMap((id) => [id, Number(id)]);
+  const placeholders = idParams.map(() => "?").join(",");
+  try {
+    const [rows]: any = await query(
+      `SELECT employee_id, month, original_amount, paid_amount, payable_this_month, status
+       FROM loan_installments
+       WHERE employee_id IN (${placeholders})
+       ORDER BY month ASC`,
+      idParams,
+    );
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const id = idKey(row.employee_id);
+      if (!ids.includes(id)) continue;
+      const payable =
+        Number(row.payable_this_month ?? row.original_amount ?? 0) || 0;
+      const st = String(row.status || "pending").toLowerCase();
+      const list = map.get(id) || [];
+      list.push({
+        month: String(row.month || "").trim(),
+        amount: Math.round(payable * 100) / 100,
+        status: st || "pending",
+      });
+      map.set(id, list);
+    }
+  } catch {
+    /* table may be missing */
+  }
+  return map;
+}
+
+/** Slice consecutive installments for one approved loan request. */
+export function scheduleForLoanRequest(
+  all: InstallmentScheduleItem[],
+  startMonth: string | null | undefined,
+  installmentCount: number | null | undefined,
+): InstallmentScheduleItem[] {
+  const count = Number(installmentCount) || 0;
+  if (!(count > 0) || !all.length) return [];
+  const sorted = [...all]
+    .filter((x) => x.month)
+    .sort((a, b) => a.month.localeCompare(b.month));
+  const start = String(startMonth || "").trim();
+  let idx = start ? sorted.findIndex((x) => x.month === start) : -1;
+  if (idx < 0) {
+    // Fallback: first consecutive block of `count` months
+    for (let i = 0; i <= sorted.length - count; i++) {
+      let ok = true;
+      for (let j = 1; j < count; j++) {
+        const [y, m] = sorted[i + j - 1].month.split("-").map(Number);
+        const expect = new Date(y, m - 1 + 1, 1);
+        const expectYm = `${expect.getFullYear()}-${String(expect.getMonth() + 1).padStart(2, "0")}`;
+        if (sorted[i + j].month !== expectYm) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) {
+        idx = i;
+        break;
+      }
+    }
+  }
+  if (idx < 0) return sorted.slice(0, count);
+  return sorted.slice(idx, idx + count);
+}
+
+export function installmentProgress(schedule: InstallmentScheduleItem[]) {
+  const total = schedule.length;
+  const paid = schedule.filter((s) => s.status === "paid").length;
+  const paused = schedule.filter(
+    (s) => s.status === "stop" || s.status === "stopped",
+  ).length;
+  const pending = schedule.filter((s) => s.status === "pending").length;
+  return { total, paid, paused, pending };
+}

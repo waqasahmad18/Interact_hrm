@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import styles from "./LoanAdvanceRegisterPanel.module.css";
 import type { LoanAdvanceRequestRow } from "./LoanAdvanceRequestsTable";
+import { toastError, toastSuccess } from "@/lib/app-toast";
 
 export type RegisterSummary = {
   awaitingHr?: number;
@@ -14,9 +15,18 @@ export type RegisterSummary = {
   monthlyDeductionDue?: number;
 };
 
+export type ScheduleItem = {
+  month: string;
+  amount: number;
+  status: string;
+};
+
 export type RegisterRow = LoanAdvanceRequestRow & {
   approved_amount?: number | null;
   remaining_amount?: number | null;
+  schedule?: ScheduleItem[];
+  paid_count?: number | null;
+  total_installments?: number | null;
 };
 
 type Props = {
@@ -24,6 +34,7 @@ type Props = {
   summary?: RegisterSummary | null;
   loading?: boolean;
   emptyHint?: string;
+  onChanged?: () => void;
 };
 
 function fmtMoney(n: number | null | undefined) {
@@ -42,7 +53,7 @@ function fmtDate(raw: string | null | undefined) {
 
 function decisionLabel(status: string) {
   const s = String(status || "").toLowerCase();
-  if (s === "pending") return "Awaiting CEO";
+  if (s === "pending") return "Pending";
   if (s === "approved") return "Approved";
   if (s === "rejected") return "Rejected";
   return status || "—";
@@ -55,15 +66,39 @@ function badgeClass(status: string) {
   return styles.badgePending;
 }
 
+function isPaused(st: string) {
+  const s = String(st || "").toLowerCase();
+  return s === "stop" || s === "stopped";
+}
+
+async function patchInstallment(
+  employeeId: string,
+  month: string,
+  status: "stop" | "pending",
+) {
+  const res = await fetch("/api/loan-installments", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ employee_id: employeeId, month, status }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || data.message || "Update failed");
+  }
+}
+
 export default function LoanAdvanceRegisterPanel({
   rows,
   summary,
   loading,
   emptyHint = "Nothing here yet.",
+  onChanged,
 }: Props) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<"all" | "loan" | "advance">("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -107,45 +142,79 @@ export default function LoanAdvanceRegisterPanel({
     ];
   }, [summary]);
 
+  const runPauseResume = async (
+    r: RegisterRow,
+    months: string[],
+    status: "stop" | "pending",
+    key: string,
+  ) => {
+    if (!months.length) return;
+    setBusyKey(key);
+    try {
+      for (const month of months) {
+        await patchInstallment(String(r.employee_id), month, status);
+      }
+      toastSuccess(
+        status === "stop"
+          ? "Paused — that month will not deduct in Monthly Payroll."
+          : "Resumed — installment will deduct in Monthly Payroll.",
+      );
+      onChanged?.();
+    } catch (e) {
+      toastError(e instanceof Error ? e.message : "Update failed");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const downloadCsv = () => {
     const headers = [
       "Employee ID",
       "Employee Name",
       "Pseudo Name",
       "Department",
-      "Employment Status",
       "Type",
       "Request Date",
       "Requested Amount",
       "Approved Amount",
-      "Remaining",
-      "Installments",
+      "Total Installments",
+      "Installment Amount",
+      "Paid",
+      "Balance",
       "Status",
       "Decision By",
+      "Decision Date",
       "Remarks",
       "Reason",
     ];
-    const lines = filtered.map((r) =>
-      [
+    const lines = filtered.map((r) => {
+      const total = r.total_installments ?? r.installments ?? "";
+      const paid =
+        r.paid_count != null && total !== ""
+          ? `${r.paid_count}/${total}`
+          : "";
+      return [
         r.employee_id,
         r.employee_name,
         r.pseudonym || "",
         r.department_name || "",
-        r.employment_status || "",
         r.request_type,
         r.requested_at || "",
         r.amount,
         r.approved_amount ?? "",
+        total,
+        r.installment_amount ?? "",
+        paid,
         r.remaining_amount ?? "",
-        r.installments ?? "",
         r.status,
         r.decision_by_name || "",
+        r.decision_at || "",
         r.ceo_remarks || r.admin_remark || "",
         (r.reason || "").replace(/\s+/g, " ").trim(),
       ]
         .map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`)
-        .join(","),
-    );
+        .join(",");
+    });
     const blob = new Blob([[headers.join(","), ...lines].join("\n")], {
       type: "text/csv;charset=utf-8",
     });
@@ -156,6 +225,8 @@ export default function LoanAdvanceRegisterPanel({
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  const colCount = 14;
 
   return (
     <div className={styles.wrap}>
@@ -207,7 +278,7 @@ export default function LoanAdvanceRegisterPanel({
               onChange={(e) => setStatusFilter(e.target.value)}
             >
               <option value="all">All</option>
-              <option value="pending">Awaiting CEO</option>
+              <option value="pending">Pending</option>
               <option value="approved">Approved</option>
               <option value="rejected">Rejected</option>
             </select>
@@ -218,60 +289,264 @@ export default function LoanAdvanceRegisterPanel({
           <table className={styles.table}>
             <thead>
               <tr>
-                <th>Employee ID</th>
-                <th>Employee Name</th>
-                <th>Pseudo Name</th>
-                <th>Department</th>
-                <th>Employment Status</th>
-                <th>Type</th>
+                <th>Employee</th>
                 <th>Request Date</th>
                 <th>Requested Amount</th>
                 <th>Approved Amount</th>
-                <th>Remaining</th>
+                <th>Total Installments #</th>
+                <th>Installment Amount</th>
+                <th>Paid</th>
+                <th>Progress</th>
+                <th>Balance</th>
                 <th>Decision</th>
                 <th>Decision By</th>
+                <th>Decision Date</th>
                 <th>Remarks</th>
+                <th>Manage</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={13} className={styles.empty}>
+                  <td colSpan={colCount} className={styles.empty}>
                     Loading…
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={13} className={styles.empty}>
+                  <td colSpan={colCount} className={styles.empty}>
                     {emptyHint}
                   </td>
                 </tr>
               ) : (
-                filtered.map((r) => (
-                  <tr key={r.id}>
-                    <td>{r.employee_id}</td>
-                    <td>{r.employee_name}</td>
-                    <td>{r.pseudonym || "—"}</td>
-                    <td>{r.department_name || "—"}</td>
-                    <td>{r.employment_status || "—"}</td>
-                    <td className={styles.cap}>
-                      {r.request_type === "loan" ? "Loan" : "Advance"}
-                    </td>
-                    <td>{fmtDate(r.requested_at)}</td>
-                    <td>{fmtMoney(r.amount)}</td>
-                    <td>{fmtMoney(r.approved_amount)}</td>
-                    <td>{fmtMoney(r.remaining_amount)}</td>
-                    <td>
-                      <span
-                        className={`${styles.badge} ${badgeClass(r.status)}`}
-                      >
-                        {decisionLabel(r.status)}
-                      </span>
-                    </td>
-                    <td>{r.decision_by_name || "—"}</td>
-                    <td>{r.ceo_remarks || r.admin_remark || "—"}</td>
-                  </tr>
-                ))
+                filtered.map((r) => {
+                  const schedule = Array.isArray(r.schedule) ? r.schedule : [];
+                  const total =
+                    r.total_installments ??
+                    r.installments ??
+                    (schedule.length || null);
+                  const paid = r.paid_count;
+                  const paidLabel =
+                    paid != null && total != null ? `${paid}/${total}` : "—";
+                  const pct =
+                    paid != null && total != null && Number(total) > 0
+                      ? Math.min(100, Math.round((Number(paid) / Number(total)) * 100))
+                      : 0;
+                  const pendingMonths = schedule
+                    .filter((s) => s.status === "pending")
+                    .map((s) => s.month);
+                  const pausedMonths = schedule
+                    .filter((s) => isPaused(s.status))
+                    .map((s) => s.month);
+                  const canManage =
+                    String(r.status).toLowerCase() === "approved" &&
+                    String(r.request_type).toLowerCase() === "loan" &&
+                    schedule.length > 0;
+                  const expanded = expandedId === r.id;
+                  const rowBusy = busyKey?.startsWith(`${r.id}:`);
+
+                  return (
+                    <React.Fragment key={r.id}>
+                      <tr>
+                        <td>
+                          <div className={styles.empCell}>
+                            <strong>{r.employee_name}</strong>
+                            <span className={styles.empMeta}>
+                              ID {r.employee_id}
+                              {r.pseudonym ? ` · ${r.pseudonym}` : ""}
+                              {r.department_name
+                                ? ` · ${r.department_name}`
+                                : ""}
+                              {" · "}
+                              {r.request_type === "loan" ? "Loan" : "Advance"}
+                            </span>
+                          </div>
+                        </td>
+                        <td>{fmtDate(r.requested_at)}</td>
+                        <td>{fmtMoney(r.amount)}</td>
+                        <td>{fmtMoney(r.approved_amount)}</td>
+                        <td>{total ?? "—"}</td>
+                        <td>
+                          {r.request_type === "loan"
+                            ? fmtMoney(r.installment_amount)
+                            : fmtMoney(
+                                String(r.status).toLowerCase() === "approved"
+                                  ? r.amount
+                                  : null,
+                              )}
+                        </td>
+                        <td>{paidLabel}</td>
+                        <td>
+                          {total != null && Number(total) > 0 ? (
+                            <div
+                              className={styles.progressTrack}
+                              title={`${pct}%`}
+                            >
+                              <div
+                                className={styles.progressFill}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td>{fmtMoney(r.remaining_amount)}</td>
+                        <td>
+                          <span
+                            className={`${styles.badge} ${badgeClass(r.status)}`}
+                          >
+                            {decisionLabel(r.status)}
+                          </span>
+                        </td>
+                        <td>{r.decision_by_name || "—"}</td>
+                        <td>{fmtDate(r.decision_at)}</td>
+                        <td>{r.ceo_remarks || r.admin_remark || "—"}</td>
+                        <td>
+                          {canManage ? (
+                            <div className={styles.manageCell}>
+                              <button
+                                type="button"
+                                className={styles.linkish}
+                                disabled={!!rowBusy}
+                                onClick={() =>
+                                  setExpandedId(expanded ? null : r.id)
+                                }
+                              >
+                                {expanded ? "Hide" : "Installments"}
+                              </button>
+                              {pendingMonths.length > 0 ? (
+                                <button
+                                  type="button"
+                                  className={styles.pauseBtn}
+                                  disabled={!!rowBusy}
+                                  onClick={() =>
+                                    void runPauseResume(
+                                      r,
+                                      pendingMonths,
+                                      "stop",
+                                      `${r.id}:all-pause`,
+                                    )
+                                  }
+                                >
+                                  Pause
+                                </button>
+                              ) : null}
+                              {pausedMonths.length > 0 ? (
+                                <button
+                                  type="button"
+                                  className={styles.resumeBtn}
+                                  disabled={!!rowBusy}
+                                  onClick={() =>
+                                    void runPauseResume(
+                                      r,
+                                      pausedMonths,
+                                      "pending",
+                                      `${r.id}:all-resume`,
+                                    )
+                                  }
+                                >
+                                  Resume
+                                </button>
+                              ) : null}
+                            </div>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      </tr>
+                      {expanded && canManage ? (
+                        <tr className={styles.scheduleRow}>
+                          <td colSpan={colCount}>
+                            <div className={styles.scheduleBox}>
+                              <p className={styles.scheduleHint}>
+                                Pause a month so it is skipped in Monthly
+                                Payroll. Resume to deduct again.
+                              </p>
+                              <table className={styles.scheduleTable}>
+                                <thead>
+                                  <tr>
+                                    <th>Month</th>
+                                    <th>Installment Amount</th>
+                                    <th>Status</th>
+                                    <th>Action</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {schedule.map((s) => {
+                                    const key = `${r.id}:${s.month}`;
+                                    const paused = isPaused(s.status);
+                                    const paidRow = s.status === "paid";
+                                    return (
+                                      <tr key={s.month}>
+                                        <td>{s.month}</td>
+                                        <td>{fmtMoney(s.amount)}</td>
+                                        <td>
+                                          <span
+                                            className={`${styles.badge} ${
+                                              paidRow
+                                                ? styles.badgeOk
+                                                : paused
+                                                  ? styles.badgePaused
+                                                  : styles.badgePending
+                                            }`}
+                                          >
+                                            {paidRow
+                                              ? "Paid"
+                                              : paused
+                                                ? "Paused"
+                                                : "Pending"}
+                                          </span>
+                                        </td>
+                                        <td>
+                                          {paidRow ? (
+                                            "—"
+                                          ) : paused ? (
+                                            <button
+                                              type="button"
+                                              className={styles.resumeBtn}
+                                              disabled={busyKey === key}
+                                              onClick={() =>
+                                                void runPauseResume(
+                                                  r,
+                                                  [s.month],
+                                                  "pending",
+                                                  key,
+                                                )
+                                              }
+                                            >
+                                              Resume
+                                            </button>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              className={styles.pauseBtn}
+                                              disabled={busyKey === key}
+                                              onClick={() =>
+                                                void runPauseResume(
+                                                  r,
+                                                  [s.month],
+                                                  "stop",
+                                                  key,
+                                                )
+                                              }
+                                            >
+                                              Pause
+                                            </button>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          </td>
+                        </tr>
+                      ) : null}
+                    </React.Fragment>
+                  );
+                })
               )}
             </tbody>
           </table>
