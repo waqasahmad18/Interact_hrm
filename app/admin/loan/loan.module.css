@@ -36,8 +36,9 @@
 .backLink {
   display: inline-flex;
   align-items: center;
-  margin: 0 0 10px;
-  padding: 6px 12px;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 14px;
   border-radius: 8px;
   border: 1px solid var(--ig-line);
   background: #fff;
@@ -45,6 +46,7 @@
   font-size: 13px;
   font-weight: 650;
   text-decoration: none;
+  white-space: nowrap;
   transition: border-color 0.15s, background 0.15s;
 }
 

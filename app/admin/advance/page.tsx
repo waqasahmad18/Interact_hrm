@@ -223,12 +223,6 @@ export default function AdvancePage() {
       <div className={`${fh.page} advancePageCritical`}>
         <header className={fh.topBar}>
           <div className={fh.topLeft}>
-            <Link
-              href="/admin/financial-requests?tab=employees"
-              className={fh.backLink}
-            >
-              ← Back to Employees
-            </Link>
             <p className={fh.eyebrow}>
               <span className={fh.eyebrowDot} aria-hidden />
               Interact Advance
@@ -256,6 +250,13 @@ export default function AdvancePage() {
             >
               {loading ? "…" : "Refresh"}
             </button>
+            <Link
+              href="/admin/financial-requests?tab=employees"
+              className={fh.backLink}
+              aria-label="Back to Employees"
+            >
+              ← Back
+            </Link>
           </div>
         </header>
 
