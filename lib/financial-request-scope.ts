@@ -10,20 +10,16 @@ import { isHrDepartment } from "@/lib/access-control/hr-access";
 
 export type FinancialApproverContext = {
   viewerId: string;
-  /** Can open the Requests table (CEO / HR / company admin path). */
   canViewInbox: boolean;
-  /** Only hierarchy dept-head CEO may Approve/Reject. HR cannot. */
   canApprove: boolean;
   /**
-   * VIEW filter: null = company-wide (HR register / unmapped BOD).
-   * Set = hierarchy only (mapped Joe/Max/Mubeen — like Ticket Inbox).
+   * VIEW filter: null = company-wide (HR / unmapped BOD).
+   * Set = hierarchy only (mapped Joe/Max/Mubeen).
    */
   allowedEmployeeIds: Set<string> | null;
-  /**
-   * APPROVE filter: null = may approve any visible row (unmapped BOD/CEO).
-   * Set = owned chips + direct reports only.
-   */
   approveEmployeeIds: Set<string> | null;
+  /** Mapped CEO hint for dept-chip fallback on rows with dept but odd ids. */
+  headHint: string | null;
   isDeptHeadCeo: boolean;
   isHrViewer: boolean;
   isManager: boolean;
@@ -31,24 +27,45 @@ export type FinancialApproverContext = {
   viewerName: string;
 };
 
-/** Employees in owned dept chips + direct reports (Ticket Inbox-style). */
+/** All report levels under this manager (Ticket-style hierarchy, not only direct). */
+async function listReportTreeIds(managerEmployeeId: string): Promise<string[]> {
+  const root = String(managerEmployeeId);
+  const out = new Set<string>();
+  let frontier = [root];
+  for (let depth = 0; depth < 8 && frontier.length; depth++) {
+    const next: string[] = [];
+    for (const mid of frontier) {
+      for (const id of await listDirectReportIds(mid)) {
+        if (out.has(id) || id === root) continue;
+        out.add(id);
+        next.push(id);
+      }
+    }
+    frontier = next;
+  }
+  return [...out];
+}
+
+/**
+ * Hierarchy set: owned dept chips (any status) + report tree + employee_code aliases.
+ */
 async function buildHierarchyIds(
   viewerId: string,
   headHint: string,
 ): Promise<Set<string>> {
   const [rows]: any = await query(
-    `SELECT e.id, d.name AS department_name
+    `SELECT e.id, e.employee_code, d.name AS department_name
      FROM hrm_employees e
-     LEFT JOIN departments d ON e.department_id = d.id
-     WHERE e.status IS NULL OR e.status IN ('enabled','active','Enabled','Active')`,
+     LEFT JOIN departments d ON e.department_id = d.id`,
   );
   const allowed = new Set<string>();
   for (const r of Array.isArray(rows) ? rows : []) {
-    if (chipOwnedByHead(r.department_name, headHint)) {
-      allowed.add(String(r.id));
-    }
+    if (!chipOwnedByHead(r.department_name, headHint)) continue;
+    allowed.add(String(r.id));
+    const code = String(r.employee_code || "").trim();
+    if (code) allowed.add(code);
   }
-  for (const id of await listDirectReportIds(viewerId)) {
+  for (const id of await listReportTreeIds(viewerId)) {
     allowed.add(String(id));
   }
   allowed.add(viewerId);
@@ -56,8 +73,7 @@ async function buildHierarchyIds(
 }
 
 /**
- * Loan/Advance Requests visibility + approve rights.
- * Mapped CEOs: view + approve only own hierarchy (dept chips + direct reports).
+ * Loan/Advance: mapped CEOs see/approve only own hierarchy (chips + reports).
  * HR: company-wide view, no approve.
  */
 export async function resolveFinancialApproverContext(
@@ -85,7 +101,6 @@ export async function resolveFinancialApproverContext(
   const isCeoRole = isCeoOrgRole(emp.role);
   const isHrViewer = isHrDepartment(emp.department_name);
 
-  // Mapped CEO (Mubeen / Max / Joe): hierarchy only — view + approve.
   if (head?.headHint && (head.ownedChips?.length || 0) > 0) {
     const hierarchyIds = await buildHierarchyIds(vid, head.headHint);
     return {
@@ -94,6 +109,7 @@ export async function resolveFinancialApproverContext(
       canApprove: true,
       allowedEmployeeIds: hierarchyIds,
       approveEmployeeIds: hierarchyIds,
+      headHint: head.headHint,
       isDeptHeadCeo: true,
       isHrViewer,
       isManager,
@@ -102,7 +118,6 @@ export async function resolveFinancialApproverContext(
     };
   }
 
-  // Generic BOD/CEO role without name map: company-wide view + approve.
   if (isCeoRole) {
     return {
       viewerId: vid,
@@ -110,6 +125,7 @@ export async function resolveFinancialApproverContext(
       canApprove: true,
       allowedEmployeeIds: null,
       approveEmployeeIds: null,
+      headHint: null,
       isDeptHeadCeo: true,
       isHrViewer,
       isManager,
@@ -118,7 +134,6 @@ export async function resolveFinancialApproverContext(
     };
   }
 
-  // HR staff: company-wide view, NO approve (hierarchy CEO only).
   if (isHrViewer) {
     return {
       viewerId: vid,
@@ -126,6 +141,7 @@ export async function resolveFinancialApproverContext(
       canApprove: false,
       allowedEmployeeIds: null,
       approveEmployeeIds: new Set(),
+      headHint: null,
       isDeptHeadCeo: false,
       isHrViewer: true,
       isManager,
@@ -134,13 +150,13 @@ export async function resolveFinancialApproverContext(
     };
   }
 
-  // Other managers / officers: no Requests inbox (own New Request only).
   return {
     viewerId: vid,
     canViewInbox: false,
     canApprove: false,
     allowedEmployeeIds: new Set([vid]),
     approveEmployeeIds: new Set(),
+    headHint: null,
     isDeptHeadCeo: false,
     isHrViewer: false,
     isManager,
@@ -153,18 +169,31 @@ export async function resolveFinancialApproverContext(
 export function rowInFinancialScope(
   employeeId: string,
   ctx: FinancialApproverContext,
+  departmentName?: string | null,
 ): boolean {
   if (!ctx.canViewInbox) return String(employeeId) === ctx.viewerId;
   if (ctx.allowedEmployeeIds == null) return true;
-  return ctx.allowedEmployeeIds.has(String(employeeId));
+  const eid = String(employeeId || "").trim();
+  if (ctx.allowedEmployeeIds.has(eid)) return true;
+  // Dept chip fallback (covers id/code quirks after enrich).
+  if (ctx.headHint && chipOwnedByHead(departmentName, ctx.headHint)) {
+    return true;
+  }
+  return false;
 }
 
 /** May this viewer Approve/Reject this request row? */
 export function rowCanFinancialApprove(
   employeeId: string,
   ctx: FinancialApproverContext,
+  departmentName?: string | null,
 ): boolean {
   if (!ctx.canApprove) return false;
   if (ctx.approveEmployeeIds == null) return true;
-  return ctx.approveEmployeeIds.has(String(employeeId));
+  const eid = String(employeeId || "").trim();
+  if (ctx.approveEmployeeIds.has(eid)) return true;
+  if (ctx.headHint && chipOwnedByHead(departmentName, ctx.headHint)) {
+    return true;
+  }
+  return false;
 }

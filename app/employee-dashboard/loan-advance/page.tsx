@@ -53,6 +53,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
   const [canApprove, setCanApprove] = useState(false);
   const [isDeptHeadCeo, setIsDeptHeadCeo] = useState(false);
   const [isHrViewer, setIsHrViewer] = useState(false);
+  const [ownedChips, setOwnedChips] = useState<string[]>([]);
   /** false until role probe finishes — avoids New Request flash for CEOs */
   const [roleReady, setRoleReady] = useState(false);
   const [tab, setTab] = useState<DashTab>("new");
@@ -116,6 +117,9 @@ export default function EmployeeLoanAdvanceRequestPage() {
         setCanApprove(Boolean(data.canApprove));
         setIsDeptHeadCeo(Boolean(data.isDeptHeadCeo));
         setIsHrViewer(Boolean(data.isHrViewer));
+        if (Array.isArray(data.ownedChips)) {
+          setOwnedChips(data.ownedChips.map(String));
+        }
         if (data.viewerName) setEmployeeName(String(data.viewerName));
         setInbox(data.requests || []);
       } else {
@@ -170,6 +174,9 @@ export default function EmployeeLoanAdvanceRequestPage() {
         setCanApprove(approve);
         setIsDeptHeadCeo(Boolean(data.isDeptHeadCeo));
         setIsHrViewer(Boolean(data.isHrViewer));
+        if (Array.isArray(data.ownedChips)) {
+          setOwnedChips(data.ownedChips.map(String));
+        }
         if (data.viewerName) setEmployeeName(String(data.viewerName));
         // Hierarchy CEO / HR: open straight on Requests (CEO: Requests only).
         if (view) {
@@ -391,7 +398,13 @@ export default function EmployeeLoanAdvanceRequestPage() {
           loading={inboxLoading}
           canApprove={canApprove}
           processingId={processingId}
-          emptyHint="Nothing here yet."
+          emptyHint={
+            canApprove
+              ? ownedChips.length
+                ? `No requests in your hierarchy yet (${ownedChips.join(" / ")} + reports).`
+                : "No requests in your hierarchy yet."
+              : "Nothing here yet."
+          }
           onApprove={(id, remarks) => handleAction(id, "approved", remarks)}
           onReject={(id, remarks) => handleAction(id, "rejected", remarks)}
         />

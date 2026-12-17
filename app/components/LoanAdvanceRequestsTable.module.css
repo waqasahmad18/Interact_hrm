@@ -21,43 +21,82 @@
   color: #0b1220;
 }
 
-.filters {
+.filterBar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  align-items: flex-end;
+  align-items: stretch;
+  gap: 10px;
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+}
+
+.searchWide {
+  flex: 1 1 280px;
+  min-width: min(100%, 240px);
 }
 
 .filterField {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+  flex: 0 1 180px;
   min-width: 140px;
 }
 
-.filterLabel {
-  font-size: 10px;
+.filterField label,
+.searchWide label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 11px;
   font-weight: 700;
   color: #64748b;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
 }
 
-.search,
+.input,
 .select {
+  width: 100%;
+  box-sizing: border-box;
   border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 7px 10px;
+  border-radius: 10px;
+  padding: 10px 12px;
   font-size: 13px;
   background: #fff;
   color: #111827;
 }
 
-.search:focus,
+.input:focus,
 .select:focus {
   outline: none;
   border-color: #14b8a6;
   box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
+}
+
+.clearBtn {
+  align-self: flex-end;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  background: #fff;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.clearBtn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.filterMeta {
+  width: 100%;
+  margin: -4px 0 12px;
+  font-size: 13px;
+  color: #64748b;
 }
 
 .tableScroll {

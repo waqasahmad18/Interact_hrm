@@ -168,6 +168,9 @@ export async function GET(req: NextRequest) {
       approver = await resolveFinancialApproverContext(viewerId);
     }
 
+    // Enrich first so hierarchy filter can use live department_name.
+    let enriched = await enrichRows(list);
+
     // Scoped inbox (CEO/HR employee dashboard). Admin company=1 keeps full list.
     if (inbox && viewerId && !companyWide) {
       if (!approver?.canViewInbox) {
@@ -180,18 +183,22 @@ export async function GET(req: NextRequest) {
           isHrViewer: false,
         });
       }
-      list = list.filter((r) =>
-        rowInFinancialScope(String(r.employee_id), approver!),
+      enriched = enriched.filter((r) =>
+        rowInFinancialScope(
+          String((r as { employee_id?: string }).employee_id || ""),
+          approver!,
+          (r as { department_name?: string | null }).department_name,
+        ),
       );
     }
 
-    const enriched = await enrichRows(list);
     const requests = enriched.map((r) => {
       const eid = String((r as { employee_id?: string }).employee_id || "");
+      const dept = (r as { department_name?: string | null }).department_name;
       return {
         ...r,
         viewer_can_approve: Boolean(
-          approver && rowCanFinancialApprove(eid, approver),
+          approver && rowCanFinancialApprove(eid, approver, dept),
         ),
       };
     });
@@ -335,9 +342,16 @@ export async function PATCH(req: NextRequest) {
       );
     }
     const approver = await resolveFinancialApproverContext(String(viewerId));
+    const existingMeta = await fetchEmployeePayrollMeta(
+      String(existing.employee_id),
+    );
     if (
       !approver ||
-      !rowCanFinancialApprove(String(existing.employee_id), approver)
+      !rowCanFinancialApprove(
+        String(existing.employee_id),
+        approver,
+        existingMeta?.department_name,
+      )
     ) {
       return NextResponse.json(
         {

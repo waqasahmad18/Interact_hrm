@@ -35,7 +35,6 @@ type Props = {
   processingId?: number | null;
   onApprove?: (id: number, ceoRemarks: string) => void | Promise<void>;
   onReject?: (id: number, ceoRemarks: string) => void | Promise<void>;
-  /** Show company-wide empty copy vs hierarchy copy */
   emptyHint?: string;
 };
 
@@ -51,6 +50,16 @@ function fmtMoney(n: number | null | undefined) {
   return `PKR ${Number(n).toLocaleString()}`;
 }
 
+function ymdLocal(raw: string | null | undefined) {
+  if (!raw) return "";
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return "";
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export default function LoanAdvanceRequestsTable({
   title = "Pending requests",
   rows,
@@ -62,9 +71,20 @@ export default function LoanAdvanceRequestsTable({
   emptyHint = "Nothing here yet.",
 }: Props) {
   const [search, setSearch] = useState("");
+  const [filterDate, setFilterDate] = useState("");
+  const [departmentFilter, setDepartmentFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [remarksById, setRemarksById] = useState<Record<number, string>>({});
   const [openActionId, setOpenActionId] = useState<number | null>(null);
+
+  const departments = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of rows) {
+      const d = String(r.department_name || "").trim();
+      if (d) set.add(d);
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [rows]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -73,6 +93,14 @@ export default function LoanAdvanceRequestsTable({
         if (statusFilter === "awaiting_ceo" && r.status !== "pending") return false;
         if (statusFilter === "approved" && r.status !== "approved") return false;
         if (statusFilter === "rejected" && r.status !== "rejected") return false;
+      }
+      if (departmentFilter) {
+        if (String(r.department_name || "").trim() !== departmentFilter) {
+          return false;
+        }
+      }
+      if (filterDate) {
+        if (ymdLocal(r.requested_at) !== filterDate) return false;
       }
       if (!q) return true;
       const blob = [
@@ -92,38 +120,101 @@ export default function LoanAdvanceRequestsTable({
         .join(" ");
       return blob.includes(q);
     });
-  }, [rows, search, statusFilter]);
+  }, [rows, search, statusFilter, departmentFilter, filterDate]);
+
+  const hasActiveFilters = Boolean(
+    search.trim() ||
+      filterDate ||
+      departmentFilter ||
+      (statusFilter !== "all" && statusFilter),
+  );
+
+  const clearFilters = () => {
+    setSearch("");
+    setFilterDate("");
+    setDepartmentFilter("");
+    setStatusFilter("all");
+  };
 
   return (
     <div className={styles.wrap}>
       <div className={styles.headRow}>
         <h2 className={styles.title}>{title}</h2>
-        <div className={styles.filters}>
-          <label className={styles.filterField}>
-            <span className={styles.filterLabel}>Search</span>
-            <input
-              className={styles.search}
-              type="search"
-              placeholder="name or code"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
-          <label className={styles.filterField}>
-            <span className={styles.filterLabel}>Status</span>
-            <select
-              className={styles.select}
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="all">All</option>
-              <option value="awaiting_ceo">Awaiting CEO</option>
-              <option value="approved">Approved</option>
-              <option value="rejected">Rejected</option>
-            </select>
-          </label>
-        </div>
       </div>
+
+      <div className={styles.filterBar}>
+        <div className={styles.searchWide}>
+          <label htmlFor="la-req-search">Search</label>
+          <input
+            id="la-req-search"
+            className={styles.input}
+            type="search"
+            placeholder="Search by name, pseudo name, or code…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <div className={styles.filterField}>
+          <label htmlFor="la-req-date">Date</label>
+          <input
+            id="la-req-date"
+            className={styles.input}
+            type="date"
+            value={filterDate}
+            onChange={(e) => setFilterDate(e.target.value)}
+          />
+        </div>
+        <div className={styles.filterField}>
+          <label htmlFor="la-req-dept">Department</label>
+          <select
+            id="la-req-dept"
+            className={styles.select}
+            value={departmentFilter}
+            onChange={(e) => setDepartmentFilter(e.target.value)}
+          >
+            <option value="">All departments</option>
+            {departments.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className={styles.filterField}>
+          <label htmlFor="la-req-status">Status</label>
+          <select
+            id="la-req-status"
+            className={styles.select}
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="all">All</option>
+            <option value="awaiting_ceo">Awaiting CEO</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+          </select>
+        </div>
+        {hasActiveFilters ? (
+          <button
+            type="button"
+            className={styles.clearBtn}
+            onClick={clearFilters}
+          >
+            Clear filters
+          </button>
+        ) : null}
+      </div>
+
+      {hasActiveFilters ? (
+        <p className={styles.filterMeta}>
+          Showing {filtered.length} of {rows.length} request
+          {rows.length === 1 ? "" : "s"}
+        </p>
+      ) : rows.length > 0 ? (
+        <p className={styles.filterMeta}>
+          Showing {filtered.length} request{filtered.length === 1 ? "" : "s"}.
+        </p>
+      ) : null}
 
       <div className={styles.tableScroll}>
         <table className={styles.table}>
@@ -261,7 +352,9 @@ export default function LoanAdvanceRequestsTable({
                                 }
                               }}
                             >
-                              {openActionId === r.id ? "Confirm reject" : "Reject"}
+                              {openActionId === r.id
+                                ? "Confirm reject"
+                                : "Reject"}
                             </button>
                           </div>
                         ) : r.status === "pending" ? (
