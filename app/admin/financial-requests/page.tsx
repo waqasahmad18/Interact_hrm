@@ -35,12 +35,56 @@ type EmpAgg = {
   remaining: number;
   pending: number;
   lastStatus: string;
+  /** Latest request timestamp (ISO / DB). */
+  latestRequestedAt: string | null;
+  /** Latest approval timestamp (ISO / DB). */
+  latestApprovedAt: string | null;
 };
+
+const KARACHI_TZ = "Asia/Karachi";
 
 function fmtMoney(n: number) {
   return `PKR ${Number(n || 0).toLocaleString(undefined, {
     maximumFractionDigits: 2,
   })}`;
+}
+
+function fmtKarachiDate(raw: string | null | undefined) {
+  if (!raw) return "—";
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("en-GB", {
+    timeZone: KARACHI_TZ,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+}
+
+function fmtKarachiDateTime(raw: string | null | undefined) {
+  if (!raw) return "—";
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("en-GB", {
+    timeZone: KARACHI_TZ,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  });
+}
+
+function isLater(a: string | null | undefined, b: string | null | undefined) {
+  if (!a) return false;
+  if (!b) return true;
+  const ta = new Date(a).getTime();
+  const tb = new Date(b).getTime();
+  if (Number.isNaN(ta)) return false;
+  if (Number.isNaN(tb)) return true;
+  return ta >= tb;
 }
 
 export default function AdminFinancialRequestsPage() {
@@ -140,6 +184,8 @@ export default function AdminFinancialRequestsPage() {
         remaining: 0,
         pending: 0,
         lastStatus: r.status,
+        latestRequestedAt: null,
+        latestApprovedAt: null,
       };
       cur.employee_name = r.employee_name || cur.employee_name;
       cur.pseudonym = r.pseudonym || cur.pseudonym;
@@ -148,12 +194,18 @@ export default function AdminFinancialRequestsPage() {
       cur.requestedTotal += Number(r.amount) || 0;
       if (String(r.request_type) === "loan") cur.loanCount += 1;
       if (String(r.request_type) === "advance") cur.advanceCount += 1;
+      if (isLater(r.requested_at, cur.latestRequestedAt)) {
+        cur.latestRequestedAt = r.requested_at || cur.latestRequestedAt;
+      }
       if (String(r.status) === "approved") {
         cur.approvedTotal += Number(r.approved_amount ?? r.amount) || 0;
         cur.remaining = Math.max(
           cur.remaining,
           Number(r.remaining_amount) || 0,
         );
+        if (isLater(r.decision_at, cur.latestApprovedAt)) {
+          cur.latestApprovedAt = r.decision_at || cur.latestApprovedAt;
+        }
       }
       if (String(r.status) === "pending") cur.pending += 1;
       cur.lastStatus = r.status;
@@ -409,6 +461,8 @@ export default function AdminFinancialRequestsPage() {
                         <th>Name</th>
                         <th>Pseudo</th>
                         <th>Department</th>
+                        <th>Requested Date</th>
+                        <th>Approved Date &amp; Time</th>
                         <th>Loans</th>
                         <th>Advances</th>
                         <th>Approved total</th>
@@ -419,13 +473,13 @@ export default function AdminFinancialRequestsPage() {
                     <tbody>
                       {loading ? (
                         <tr>
-                          <td colSpan={9} className={styles.empty}>
+                          <td colSpan={11} className={styles.empty}>
                             Loading…
                           </td>
                         </tr>
                       ) : filteredEmployees.length === 0 ? (
                         <tr>
-                          <td colSpan={9} className={styles.empty}>
+                          <td colSpan={11} className={styles.empty}>
                             No employees with loan/advance activity yet.
                           </td>
                         </tr>
@@ -436,6 +490,8 @@ export default function AdminFinancialRequestsPage() {
                             <td>{e.employee_name}</td>
                             <td>{e.pseudonym || "—"}</td>
                             <td>{e.department_name || "—"}</td>
+                            <td>{fmtKarachiDate(e.latestRequestedAt)}</td>
+                            <td>{fmtKarachiDateTime(e.latestApprovedAt)}</td>
                             <td>{e.loanCount}</td>
                             <td>{e.advanceCount}</td>
                             <td>{fmtMoney(e.approvedTotal)}</td>
