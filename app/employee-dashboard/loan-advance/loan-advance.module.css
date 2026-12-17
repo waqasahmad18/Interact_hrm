@@ -80,40 +80,43 @@
 }
 
 .dashTabs {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px;
   margin: 0 0 18px;
+  padding: 4px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
 }
 
 .dashTab {
   appearance: none;
-  border: 1px solid var(--ig-line);
-  background: #fff;
-  color: var(--ig-muted);
-  border-radius: 999px;
-  padding: 8px 16px;
+  border: none;
+  background: transparent;
+  color: #475569;
+  border-radius: 8px;
+  padding: 9px 16px;
   font-size: 13px;
   font-weight: 650;
   cursor: pointer;
-  transition: border-color 0.15s, color 0.15s, background 0.15s;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
 }
 
 .dashTab:hover {
-  border-color: #99f6e4;
-  color: var(--ig-teal-ink);
+  background: #e2e8f0;
+  color: #0f172a;
 }
 
 .dashTabActive {
-  background: var(--ig-teal);
-  border-color: var(--ig-teal);
-  color: #fff;
+  background: #fff;
+  color: #0f766e;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
 }
 
 .dashTabActive:hover {
-  background: var(--ig-teal-deep);
-  border-color: var(--ig-teal-deep);
-  color: #fff;
+  background: #fff;
+  color: #0f766e;
 }
 
 .panel {

@@ -149,23 +149,23 @@
   border-radius: 8px;
   padding: 9px 18px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 650;
   cursor: pointer;
   background: transparent;
-  color: #64748b;
+  color: #475569;
   transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
   line-height: 1.2;
 }
 
 .tabBtn:hover:not(.tabBtnActive) {
   background: #e2e8f0;
-  color: #334155;
+  color: #0f172a;
 }
 
 .tabBtnActive {
-  background: #fff;
-  color: #0f766e;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  background: #fff !important;
+  color: #0f766e !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
 }
 
 .requestList {

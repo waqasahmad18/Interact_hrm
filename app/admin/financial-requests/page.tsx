@@ -1,7 +1,7 @@
 "use client";
 
 import OptionalAdminShell from "@/app/components/OptionalAdminShell";
-import React from "react";
+import React, { useMemo } from "react";
 import Link from "next/link";
 import adminStyles from "../admin-page.module.css";
 import LoanAdvanceRequestsTable, {
@@ -12,9 +12,30 @@ import LoanAdvanceRegisterPanel, {
   type RegisterSummary,
 } from "@/app/components/LoanAdvanceRegisterPanel";
 import { toastError } from "@/lib/app-toast";
-import laStyles from "@/app/employee-dashboard/loan-advance/loan-advance.module.css";
+import styles from "./financial-requests.module.css";
 
 type Tab = "requests" | "register" | "employees";
+
+type EmpAgg = {
+  employee_id: string;
+  employee_name: string;
+  pseudonym: string | null;
+  department_name: string | null;
+  employment_status: string | null;
+  loanCount: number;
+  advanceCount: number;
+  requestedTotal: number;
+  approvedTotal: number;
+  remaining: number;
+  pending: number;
+  lastStatus: string;
+};
+
+function fmtMoney(n: number) {
+  return `PKR ${Number(n || 0).toLocaleString(undefined, {
+    maximumFractionDigits: 2,
+  })}`;
+}
 
 export default function AdminFinancialRequestsPage() {
   const [tab, setTab] = React.useState<Tab>("register");
@@ -25,6 +46,7 @@ export default function AdminFinancialRequestsPage() {
   const [processingId, setProcessingId] = React.useState<number | null>(null);
   const [viewerId, setViewerId] = React.useState("");
   const [decidedByName, setDecidedByName] = React.useState("Admin");
+  const [empSearch, setEmpSearch] = React.useState("");
 
   const fetchAll = React.useCallback(async () => {
     setLoading(true);
@@ -82,6 +104,64 @@ export default function AdminFinancialRequestsPage() {
     return () => ws.close();
   }, [fetchAll]);
 
+  const employees = useMemo(() => {
+    const map = new Map<string, EmpAgg>();
+    for (const r of registerRows) {
+      const id = String(r.employee_id || "").trim();
+      if (!id) continue;
+      const cur = map.get(id) || {
+        employee_id: id,
+        employee_name: r.employee_name || "Employee",
+        pseudonym: r.pseudonym || null,
+        department_name: r.department_name || null,
+        employment_status: r.employment_status || null,
+        loanCount: 0,
+        advanceCount: 0,
+        requestedTotal: 0,
+        approvedTotal: 0,
+        remaining: 0,
+        pending: 0,
+        lastStatus: r.status,
+      };
+      cur.employee_name = r.employee_name || cur.employee_name;
+      cur.pseudonym = r.pseudonym || cur.pseudonym;
+      cur.department_name = r.department_name || cur.department_name;
+      cur.employment_status = r.employment_status || cur.employment_status;
+      cur.requestedTotal += Number(r.amount) || 0;
+      if (String(r.request_type) === "loan") cur.loanCount += 1;
+      if (String(r.request_type) === "advance") cur.advanceCount += 1;
+      if (String(r.status) === "approved") {
+        cur.approvedTotal += Number(r.approved_amount ?? r.amount) || 0;
+        cur.remaining = Math.max(
+          cur.remaining,
+          Number(r.remaining_amount) || 0,
+        );
+      }
+      if (String(r.status) === "pending") cur.pending += 1;
+      cur.lastStatus = r.status;
+      map.set(id, cur);
+    }
+    return [...map.values()].sort((a, b) =>
+      a.employee_name.localeCompare(b.employee_name),
+    );
+  }, [registerRows]);
+
+  const filteredEmployees = useMemo(() => {
+    const q = empSearch.trim().toLowerCase();
+    if (!q) return employees;
+    return employees.filter((e) => {
+      const blob = [
+        e.employee_id,
+        e.employee_name,
+        e.pseudonym,
+        e.department_name,
+      ]
+        .map((x) => String(x || "").toLowerCase())
+        .join(" ");
+      return blob.includes(q);
+    });
+  }, [employees, empSearch]);
+
   const handleAction = async (
     id: number,
     status: "approved" | "rejected",
@@ -119,88 +199,150 @@ export default function AdminFinancialRequestsPage() {
       <div className={adminStyles.page}>
         <div className={adminStyles.inner}>
           <h1 className={adminStyles.title}>Loan &amp; Advance</h1>
-          <p className={laStyles.heroSub} style={{ marginTop: 0 }}>
+          <p className={adminStyles.subtitle}>
             Company register — requests, approvals, and remaining balances.
           </p>
 
-          <nav className={laStyles.dashTabs} aria-label="Loan & Advance admin">
-            <button
-              type="button"
-              className={`${laStyles.dashTab} ${tab === "requests" ? laStyles.dashTabActive : ""}`}
-              onClick={() => setTab("requests")}
-            >
-              Requests
-            </button>
-            <button
-              type="button"
-              className={`${laStyles.dashTab} ${tab === "register" ? laStyles.dashTabActive : ""}`}
-              onClick={() => setTab("register")}
-            >
-              Register
-            </button>
-            <button
-              type="button"
-              className={`${laStyles.dashTab} ${tab === "employees" ? laStyles.dashTabActive : ""}`}
-              onClick={() => setTab("employees")}
-            >
-              Employees
-            </button>
-          </nav>
+          <div className={adminStyles.tabRow} role="tablist" aria-label="Loan & Advance">
+            {(
+              [
+                ["requests", "Requests"],
+                ["register", "Register"],
+                ["employees", "Employees"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                className={`${adminStyles.tabBtn} ${
+                  tab === key ? adminStyles.tabBtnActive : ""
+                }`}
+                onClick={() => setTab(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
 
-          {tab === "requests" ? (
-            <LoanAdvanceRequestsTable
-              title="Requests"
-              rows={requests}
-              loading={loading}
-              canApprove
-              processingId={processingId}
-              emptyHint="Nothing here yet."
-              onApprove={(id, remarks) => handleAction(id, "approved", remarks)}
-              onReject={(id, remarks) => handleAction(id, "rejected", remarks)}
-            />
-          ) : null}
+          <div className={styles.tabBody}>
+            {tab === "requests" ? (
+              <LoanAdvanceRequestsTable
+                title="Requests"
+                rows={requests}
+                loading={loading}
+                canApprove
+                processingId={processingId}
+                emptyHint="Nothing here yet."
+                onApprove={(id, remarks) =>
+                  handleAction(id, "approved", remarks)
+                }
+                onReject={(id, remarks) =>
+                  handleAction(id, "rejected", remarks)
+                }
+              />
+            ) : null}
 
-          {tab === "register" ? (
-            <LoanAdvanceRegisterPanel
-              rows={registerRows}
-              summary={summary}
-              loading={loading}
-              emptyHint="Nothing here yet."
-            />
-          ) : null}
+            {tab === "register" ? (
+              <LoanAdvanceRegisterPanel
+                rows={registerRows}
+                summary={summary}
+                loading={loading}
+                emptyHint="Nothing here yet."
+              />
+            ) : null}
 
-          {tab === "employees" ? (
-            <div className={laStyles.panel}>
-              <h2 className={laStyles.panelTitle}>Employees</h2>
-              <p className={laStyles.panelHint}>
-                Open financial history for per-employee loans, advances, and
-                recoveries. Use Loan / Advance registers for installment edits.
-              </p>
-              <div className={laStyles.actions}>
-                <Link
-                  href="/admin/employee-financial-history"
-                  className={laStyles.btnPrimary}
-                  style={{ textDecoration: "none", display: "inline-flex" }}
-                >
-                  Financial History
-                </Link>
-                <Link
-                  href="/admin/loan"
-                  className={laStyles.btnGhost}
-                  style={{ textDecoration: "none", display: "inline-flex" }}
-                >
-                  Loan register
-                </Link>
-                <Link
-                  href="/admin/advance"
-                  className={laStyles.btnGhost}
-                  style={{ textDecoration: "none", display: "inline-flex" }}
-                >
-                  Advance register
-                </Link>
-              </div>
-            </div>
-          ) : null}
+            {tab === "employees" ? (
+              <section className={styles.empPanel}>
+                <div className={styles.empHead}>
+                  <div>
+                    <h2 className={styles.empTitle}>Employees with activity</h2>
+                    <p className={styles.empHint}>
+                      Anyone who requested a loan or advance — with remaining
+                      balance.
+                    </p>
+                  </div>
+                  <input
+                    className={styles.empSearch}
+                    type="search"
+                    placeholder="Search name, pseudo, or id…"
+                    value={empSearch}
+                    onChange={(e) => setEmpSearch(e.target.value)}
+                  />
+                </div>
+
+                <div className={styles.tableScroll}>
+                  <table className={styles.table}>
+                    <thead>
+                      <tr>
+                        <th>Employee ID</th>
+                        <th>Name</th>
+                        <th>Pseudo</th>
+                        <th>Department</th>
+                        <th>Loans</th>
+                        <th>Advances</th>
+                        <th>Approved total</th>
+                        <th>Remaining</th>
+                        <th>Pending</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {loading ? (
+                        <tr>
+                          <td colSpan={10} className={styles.empty}>
+                            Loading…
+                          </td>
+                        </tr>
+                      ) : filteredEmployees.length === 0 ? (
+                        <tr>
+                          <td colSpan={10} className={styles.empty}>
+                            No employees with loan/advance activity yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredEmployees.map((e) => (
+                          <tr key={e.employee_id}>
+                            <td>{e.employee_id}</td>
+                            <td>{e.employee_name}</td>
+                            <td>{e.pseudonym || "—"}</td>
+                            <td>{e.department_name || "—"}</td>
+                            <td>{e.loanCount}</td>
+                            <td>{e.advanceCount}</td>
+                            <td>{fmtMoney(e.approvedTotal)}</td>
+                            <td>{fmtMoney(e.remaining)}</td>
+                            <td>{e.pending}</td>
+                            <td>
+                              <Link
+                                className={styles.linkBtn}
+                                href={`/admin/employee-financial-history?employee_id=${encodeURIComponent(e.employee_id)}`}
+                              >
+                                History
+                              </Link>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className={styles.empFooter}>
+                  <Link href="/admin/loan" className={styles.linkBtn}>
+                    Loan register
+                  </Link>
+                  <Link href="/admin/advance" className={styles.linkBtn}>
+                    Advance register
+                  </Link>
+                  <span className={styles.meta}>
+                    {filteredEmployees.length} employee
+                    {filteredEmployees.length === 1 ? "" : "s"}
+                  </span>
+                </div>
+              </section>
+            ) : null}
+          </div>
         </div>
       </div>
     </OptionalAdminShell>

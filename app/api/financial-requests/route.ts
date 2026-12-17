@@ -18,6 +18,7 @@ import {
 import {
   loadEmployeeBalances,
   remainingForRequest,
+  totalMonthlyDeduction,
 } from "@/lib/loan-advance-balances";
 
 function nextMonth(ym: string): string {
@@ -46,20 +47,24 @@ async function enrichRows(list: Record<string, unknown>[]) {
     }
   >();
   if (ids.length) {
-    const placeholders = ids.map(() => "?").join(",");
+    // String + number ids for Mongo employee_id / id shape differences.
+    const idParams = ids.flatMap((id) => [id, Number(id)]);
+    const placeholders = idParams.map(() => "?").join(",");
     const [metaRows]: any = await query(
       `SELECT e.id,
               e.employee_code,
               e.pseudonym,
+              e.first_name,
+              e.last_name,
+              e.middle_name,
               e.status AS employment_status,
               d.name AS department_name,
-              j.job_category,
-              TRIM(CONCAT(COALESCE(e.first_name,''), ' ', COALESCE(e.last_name,''))) AS full_name
+              j.job_category
        FROM hrm_employees e
        LEFT JOIN employee_jobs j ON e.id = j.employee_id
        LEFT JOIN departments d ON j.department_id = d.id
        WHERE e.id IN (${placeholders})`,
-      ids.map(Number),
+      idParams,
     );
     for (const m of Array.isArray(metaRows) ? metaRows : []) {
       const id = String(m.id);
@@ -67,6 +72,9 @@ async function enrichRows(list: Record<string, unknown>[]) {
         (m.department_name ? String(m.department_name) : "") ||
         (m.job_category ? String(m.job_category) : "") ||
         null;
+      const fullName = `${m.first_name || ""} ${m.middle_name || ""} ${m.last_name || ""}`
+        .replace(/\s+/g, " ")
+        .trim();
       // Prefer row that already has a department when jobs join duplicates.
       const prev = metaById.get(id);
       if (prev?.department_name && !dept) continue;
@@ -77,7 +85,7 @@ async function enrichRows(list: Record<string, unknown>[]) {
         employment_status: m.employment_status
           ? String(m.employment_status)
           : null,
-        full_name: m.full_name ? String(m.full_name).trim() : null,
+        full_name: fullName || null,
       });
     }
   }
@@ -93,12 +101,13 @@ async function enrichRows(list: Record<string, unknown>[]) {
         : null;
     const storedName = String(row.employee_name || "").trim();
     const metaName = String(meta?.full_name || "").trim();
+    const placeholder =
+      !storedName || storedName.toLowerCase() === "employee";
     const name =
-      (storedName && storedName.toLowerCase() !== "employee"
-        ? storedName
-        : metaName) ||
-      storedName ||
+      (!placeholder ? storedName : "") ||
       metaName ||
+      String(meta?.pseudonym || "").trim() ||
+      storedName ||
       "Employee";
     return {
       ...row,
@@ -262,34 +271,35 @@ export async function GET(req: NextRequest) {
     const forSummary = requests as SummaryRow[];
     const outstandingSeen = new Set<string>();
     let outstandingTotal = 0;
+    const activeLoanEmps = new Set<string>();
+    const activeAdvEmps = new Set<string>();
     for (const r of forSummary) {
       if (String(r.status) !== "approved") continue;
-      const key = `${String(r.employee_id || "")}:${String(r.request_type || "")}`;
-      if (outstandingSeen.has(key)) continue;
-      outstandingSeen.add(key);
-      outstandingTotal += Number(r.remaining_amount) || 0;
+      const eid = String(r.employee_id || "").trim();
+      const type = String(r.request_type || "").toLowerCase();
+      const key = `${eid}:${type}`;
+      if (!outstandingSeen.has(key)) {
+        outstandingSeen.add(key);
+        outstandingTotal += Number(r.remaining_amount) || 0;
+      }
+      if (type === "loan" && Number(r.remaining_amount) > 0) {
+        activeLoanEmps.add(eid);
+      }
+      if (type === "advance" && Number(r.remaining_amount) > 0) {
+        activeAdvEmps.add(eid);
+      }
     }
     const summary = {
       awaitingHr: 0,
       awaitingManager: forSummary.filter((r) => String(r.status) === "pending")
         .length,
-      activeLoans: forSummary.filter(
-        (r) =>
-          String(r.status) === "approved" &&
-          String(r.request_type) === "loan" &&
-          Number(r.remaining_amount) > 0,
-      ).length,
-      activeAdvances: forSummary.filter(
-        (r) =>
-          String(r.status) === "approved" &&
-          String(r.request_type) === "advance" &&
-          Number(r.remaining_amount) > 0,
-      ).length,
+      activeLoans: activeLoanEmps.size,
+      activeAdvances: activeAdvEmps.size,
       totalDisbursed: forSummary
         .filter((r) => String(r.status) === "approved")
         .reduce((sum, r) => sum + (Number(r.amount) || 0), 0),
       outstanding: Math.round(outstandingTotal * 100) / 100,
-      monthlyDeductionDue: 0,
+      monthlyDeductionDue: totalMonthlyDeduction(balances),
     };
 
     return NextResponse.json({
