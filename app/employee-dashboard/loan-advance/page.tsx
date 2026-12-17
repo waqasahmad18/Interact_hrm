@@ -114,6 +114,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
         setCanApprove(Boolean(data.canApprove));
         setIsDeptHeadCeo(Boolean(data.isDeptHeadCeo));
         setIsHrViewer(Boolean(data.isHrViewer));
+        if (data.viewerName) setEmployeeName(String(data.viewerName));
         setInbox(data.requests || []);
       } else {
         setInbox([]);
@@ -167,6 +168,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
         setCanApprove(approve);
         setIsDeptHeadCeo(Boolean(data.isDeptHeadCeo));
         setIsHrViewer(Boolean(data.isHrViewer));
+        if (data.viewerName) setEmployeeName(String(data.viewerName));
         // Hierarchy CEO / HR: open straight on Requests (CEO: Requests only).
         if (view) {
           setTab("requests");

@@ -13,6 +13,7 @@ import {
 import {
   resolveFinancialApproverContext,
   rowInFinancialScope,
+  rowCanFinancialApprove,
 } from "@/lib/financial-request-scope";
 
 function nextMonth(ym: string): string {
@@ -190,7 +191,7 @@ export async function GET(req: NextRequest) {
       return {
         ...r,
         viewer_can_approve: Boolean(
-          approver?.canApprove && rowInFinancialScope(eid, approver),
+          approver && rowCanFinancialApprove(eid, approver),
         ),
       };
     });
@@ -204,6 +205,7 @@ export async function GET(req: NextRequest) {
       isDeptHeadCeo: Boolean(approver?.isDeptHeadCeo),
       isHrViewer: Boolean(approver?.isHrViewer),
       ownedChips: approver?.ownedChips || [],
+      viewerName: approver?.viewerName || null,
       // backward-compat for previous UI
       canModerate: Boolean(approver?.canApprove),
     });
@@ -334,8 +336,8 @@ export async function PATCH(req: NextRequest) {
     }
     const approver = await resolveFinancialApproverContext(String(viewerId));
     if (
-      !approver?.canApprove ||
-      !rowInFinancialScope(String(existing.employee_id), approver)
+      !approver ||
+      !rowCanFinancialApprove(String(existing.employee_id), approver)
     ) {
       return NextResponse.json(
         {

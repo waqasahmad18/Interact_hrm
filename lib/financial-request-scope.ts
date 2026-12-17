@@ -14,8 +14,16 @@ export type FinancialApproverContext = {
   canViewInbox: boolean;
   /** Only hierarchy dept-head CEO may Approve/Reject. HR cannot. */
   canApprove: boolean;
-  /** null = company-wide list; else filter to these employee ids */
+  /**
+   * VIEW filter: null = company-wide (CEO/HR like Ticket Inbox).
+   * Set = only these employee ids.
+   */
   allowedEmployeeIds: Set<string> | null;
+  /**
+   * APPROVE filter: null = may approve any visible row (generic BOD/CEO).
+   * Set = only these employee ids (mapped Joe/Max/Mubeen chips + direct reports).
+   */
+  approveEmployeeIds: Set<string> | null;
   isDeptHeadCeo: boolean;
   isHrViewer: boolean;
   isManager: boolean;
@@ -23,10 +31,33 @@ export type FinancialApproverContext = {
   viewerName: string;
 };
 
+async function buildCeoApproveIds(
+  viewerId: string,
+  headHint: string,
+): Promise<Set<string>> {
+  const [rows]: any = await query(
+    `SELECT e.id, d.name AS department_name
+     FROM hrm_employees e
+     LEFT JOIN departments d ON e.department_id = d.id
+     WHERE e.status IS NULL OR e.status IN ('enabled','active','Enabled','Active')`,
+  );
+  const allowed = new Set<string>();
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (chipOwnedByHead(r.department_name, headHint)) {
+      allowed.add(String(r.id));
+    }
+  }
+  for (const id of await listDirectReportIds(viewerId)) {
+    allowed.add(String(id));
+  }
+  allowed.add(viewerId);
+  return allowed;
+}
+
 /**
  * Loan/Advance Requests visibility + approve rights.
- * Approve = hierarchy CEO for their owned departments only (not HR Manager).
- * View = that CEO (scoped) + HR staff (company-wide view) + generic BOD/CEO.
+ * View (CEO/HR): company-wide register — same idea as Ticket Inbox.
+ * Approve: hierarchy CEO for owned departments + direct reports only (not HR).
  */
 export async function resolveFinancialApproverContext(
   viewerId: string | null | undefined,
@@ -51,33 +82,17 @@ export async function resolveFinancialApproverContext(
   const head = await loadDeptHeadViewer(vid);
   const isManager = isManagerOrgRole(emp.role);
   const isCeoRole = isCeoOrgRole(emp.role);
-  const isDeptHeadCeo = Boolean(head?.isDeptHeadCeo);
   const isHrViewer = isHrDepartment(emp.department_name);
 
-  // Mapped CEO (Mubeen / Max / Joe): view + approve own chips + direct reports.
+  // Mapped CEO (Mubeen / Max / Joe): see all requests; approve own chips + reports.
   if (head?.headHint && (head.ownedChips?.length || 0) > 0) {
-    const [rows]: any = await query(
-      `SELECT e.id, d.name AS department_name
-       FROM hrm_employees e
-       LEFT JOIN departments d ON e.department_id = d.id
-       WHERE e.status IS NULL OR e.status IN ('enabled','active','Enabled','Active')`,
-    );
-    const allowed = new Set<string>();
-    for (const r of Array.isArray(rows) ? rows : []) {
-      if (chipOwnedByHead(r.department_name, head.headHint)) {
-        allowed.add(String(r.id));
-      }
-    }
-    // Same as Ticket Inbox: explicit Reporting Manager / CEO reports always visible.
-    for (const id of await listDirectReportIds(vid)) {
-      allowed.add(String(id));
-    }
-    allowed.add(vid);
+    const approveIds = await buildCeoApproveIds(vid, head.headHint);
     return {
       viewerId: vid,
       canViewInbox: true,
       canApprove: true,
-      allowedEmployeeIds: allowed,
+      allowedEmployeeIds: null,
+      approveEmployeeIds: approveIds,
       isDeptHeadCeo: true,
       isHrViewer,
       isManager,
@@ -93,6 +108,7 @@ export async function resolveFinancialApproverContext(
       canViewInbox: true,
       canApprove: true,
       allowedEmployeeIds: null,
+      approveEmployeeIds: null,
       isDeptHeadCeo: true,
       isHrViewer,
       isManager,
@@ -108,6 +124,7 @@ export async function resolveFinancialApproverContext(
       canViewInbox: true,
       canApprove: false,
       allowedEmployeeIds: null,
+      approveEmployeeIds: new Set(),
       isDeptHeadCeo: false,
       isHrViewer: true,
       isManager,
@@ -122,6 +139,7 @@ export async function resolveFinancialApproverContext(
     canViewInbox: false,
     canApprove: false,
     allowedEmployeeIds: new Set([vid]),
+    approveEmployeeIds: new Set(),
     isDeptHeadCeo: false,
     isHrViewer: false,
     isManager,
@@ -130,6 +148,7 @@ export async function resolveFinancialApproverContext(
   };
 }
 
+/** May this viewer SEE this request row? */
 export function rowInFinancialScope(
   employeeId: string,
   ctx: FinancialApproverContext,
@@ -137,4 +156,14 @@ export function rowInFinancialScope(
   if (!ctx.canViewInbox) return String(employeeId) === ctx.viewerId;
   if (ctx.allowedEmployeeIds == null) return true;
   return ctx.allowedEmployeeIds.has(String(employeeId));
+}
+
+/** May this viewer Approve/Reject this request row? */
+export function rowCanFinancialApprove(
+  employeeId: string,
+  ctx: FinancialApproverContext,
+): boolean {
+  if (!ctx.canApprove) return false;
+  if (ctx.approveEmployeeIds == null) return true;
+  return ctx.approveEmployeeIds.has(String(employeeId));
 }
