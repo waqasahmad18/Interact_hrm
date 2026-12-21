@@ -406,12 +406,56 @@ const HRM_UI_OCR_SIGNALS = [
   "monthly deduction",
   "employee-dashboard",
   "guard-screenshots",
+  "welcome back",
+  "today's desk",
+  "todays desk",
+  "punch status",
+  "hours today",
+  "clock out",
+  "policy inbox",
   "laan & aiviece",
   "laan &",
   "aiviece",
   "feancial",
   "192.168.",
 ];
+
+/** Tokens OCR often invents from UI chrome — never trust soft OCR-word path alone. */
+const SOFT_TRUST_BLOCKED = new Set([
+  ...AMBIGUOUS_ADULT_TOKENS,
+  "shit",
+  "xnxx",
+  "xnx",
+  "fuck",
+]);
+
+/**
+ * Dashboard “Shift starts/ends” is routinely OCR’d as “Shit …” — never ticket that.
+ */
+export function looksLikeShitFromShiftMisread(
+  rawText: string,
+  needle: string,
+): boolean {
+  if (String(needle || "").trim().toLowerCase() !== "shit") return false;
+  const raw = String(rawText || "");
+  for (const { win, slice } of windowsAroundNeedle(raw, "shit")) {
+    // Capital “Shit” next to shift/attendance chrome ≈ misread of “Shift”.
+    if (
+      /shift|starts|ends|punch|attendance|hours today|clock out|on time|working|late|absent|avg hours|this week|today.?s desk/i.test(
+        win,
+      )
+    ) {
+      return true;
+    }
+    if (
+      slice[0] === "S" &&
+      /start|end|punch|time|hour|desk|week|status/i.test(win)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function wordBoundaryHit(source: string, needle: string): boolean {
   const re = new RegExp(
@@ -532,9 +576,14 @@ export function keywordHitIsAuthentic(
     return false;
   }
 
-  // xxx / xx — adult context required (never Chrome × icons).
+  // xxx / xx — adult context required (never Chrome × icons / Policy inbox subjects).
   if (isMonoLetterRepeat(n)) {
     return monoRepeatKeywordIsCredible(raw, n);
+  }
+
+  // “Shift” → “Shit” on employee dashboard — never authentic.
+  if (looksLikeShitFromShiftMisread(raw, n)) {
+    return false;
   }
 
   // Contiguous word-boundary match in RAW OCR only (no letter-join haystack).
@@ -555,6 +604,7 @@ export function keywordHitIsAuthentic(
 
   const hrmUi = isInteractHrmUiOcr(raw);
   const ambiguousAdult = AMBIGUOUS_ADULT_TOKENS.has(n.toLowerCase());
+  const nLower = n.toLowerCase();
 
   for (const { slice, win } of windows) {
     // Mixed-case short junk (XxX) on short needles.
@@ -569,6 +619,10 @@ export function keywordHitIsAuthentic(
       continue;
     }
     if (hrmUi && ambiguousAdult && !hasAdultCorroboration(win)) {
+      continue;
+    }
+    // Dashboard / Policy UI: short swear tokens are almost always OCR noise.
+    if (hrmUi && (nLower === "shit" || nLower === "fuck") && !hasAdultCorroboration(win)) {
       continue;
     }
     if (hrmUi && n.length <= 4 && looksLikeOcrGibberishWindow(win)) {
@@ -667,6 +721,7 @@ export function keywordInTrustedOcrWords(
  * contiguous authentic match in RAW OCR text is enough (screenshot + readable OCR).
  * High-confidence token match is a bonus path, never a blocker that drops real hits
  * like "besharam" when Tesseract trusted other UI words but scored this token lower.
+ * Soft path is BLOCKED for xxx/shit/etc — trusted OCR alone invented Policy inbox + Shift FPs.
  */
 function hasVisibleKeywordProof(
   raw: string,
@@ -675,6 +730,15 @@ function hasVisibleKeywordProof(
   trustedWords: OcrTrustedWord[] | null | undefined,
 ): boolean {
   if (keywordHitIsAuthentic(raw, source, needle)) return true;
+  const n = String(needle || "").trim().toLowerCase();
+  if (
+    !n ||
+    isMonoLetterRepeat(n) ||
+    SOFT_TRUST_BLOCKED.has(n) ||
+    looksLikeShitFromShiftMisread(raw, needle)
+  ) {
+    return false;
+  }
   // Soft path: exact high-confidence OCR word even if surrounding text is messy.
   return keywordInTrustedOcrWords(needle, trustedWords, 55);
 }
@@ -767,7 +831,8 @@ export type PolicyMatch = {
 };
 
 /**
- * OCR of our own Policy admin UI — do not raise alerts for the word list itself.
+ * OCR of our own Policy admin UI / Policy inbox — do not raise alerts for the
+ * word list itself or for prior ticket subjects (“xxx on screen”) on that page.
  * Must NOT treat normal chat that merely mentions "Guard policy" / tickets as a
  * self-scan (that previously swallowed real hits like “Harami Kutta” in Cursor).
  */
@@ -775,9 +840,32 @@ export function isPolicySettingsSelfScan(text: string): boolean {
   const t = String(text || "").toLowerCase();
   if (!t.trim()) return false;
 
-  // Strong single cues that belong to the Policy settings screen chrome.
+  // Strong single cues that belong to the Policy settings / inbox chrome.
   if (
-    /enable policy alerts|words \(ocr\)|save policy|restricted words/.test(t)
+    /enable policy alerts|words \(ocr\)|save policy|restricted words|policy inbox/.test(
+      t,
+    )
+  ) {
+    return true;
+  }
+
+  // Reading an existing Policy alert ticket (subjects re-trigger matched words).
+  if (
+    /policy alert/.test(t) &&
+    (/restricted word/.test(t) ||
+      /on screen/.test(t) ||
+      /word matched/.test(t) ||
+      /tkt-\d{4}-\d+/i.test(t))
+  ) {
+    return true;
+  }
+
+  // Policy tab strip even when OCR garbles “inbox” / “Words”.
+  if (
+    /websites/.test(t) &&
+    /uploads/.test(t) &&
+    (/apps/.test(t) || /appt/.test(t)) &&
+    (/policy|guard|dedup|settings|satine/.test(t) || /tkt-\d+/i.test(t))
   ) {
     return true;
   }
@@ -789,6 +877,7 @@ export function isPolicySettingsSelfScan(text: string): boolean {
     "guard policy",
     "keyword watch",
     "dedup minutes",
+    "ocr reads the screenshot",
   ];
   const cueHits = adminCues.filter((c) => t.includes(c)).length;
   if (cueHits >= 2) return true;
