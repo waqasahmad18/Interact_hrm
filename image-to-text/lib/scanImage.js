@@ -389,7 +389,12 @@ async function runPolicyVision(data, filename) {
   try {
     const prepared = await shrinkForPolicyVision(data, filename);
     return await readVisibleTextForPolicy(prepared.data, prepared.filename);
-  } catch {
+  } catch (err) {
+    const msg = err && err.message ? String(err.message) : String(err);
+    console.warn(
+      "[guard-policy-vision]",
+      msg.replace(/key=[^&\s]+/gi, "key=redacted").slice(0, 240),
+    );
     return null;
   }
 }

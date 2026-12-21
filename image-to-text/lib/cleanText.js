@@ -67,6 +67,13 @@ function fixCommonOcrTypos(text) {
     .replace(/\bbeshararn\b/gi, "besharam")
     .replace(/\bbesharaam\b/gi, "besharam")
     .replace(/\bbagairath\b/gi, "bagairat")
+    // Notepad / light-UI OCR often swaps K↔R on “kutta”
+    .replace(/\brutta\b/gi, "kutta")
+    .replace(/\bkutla\b/gi, "kutta")
+    .replace(/\bkutia\b/gi, "kutta")
+    .replace(/\bkutte\b/gi, "kutte")
+    .replace(/\bhararni\b/gi, "harami")
+    .replace(/\bharamı\b/gi, "harami")
     .replace(/\bOFf\b/g, "Off")
     .replace(/\s+([,.!?;:])/g, "$1")
     .replace(/([,.!?;:])([A-Za-z])/g, "$1 $2");

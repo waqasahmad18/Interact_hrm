@@ -97,7 +97,8 @@ async function visionWithGemini(imageBuffer, mimeType, prompt, maxTokens) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return null;
 
-  const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+  // Free AI Studio — keep default on a current flash model (2.0 was retired).
+  const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
 
   const imagePart = {
