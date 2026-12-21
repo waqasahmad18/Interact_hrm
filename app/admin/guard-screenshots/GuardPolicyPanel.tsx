@@ -102,7 +102,7 @@ export default function GuardPolicyPanel({ onBack }: Props) {
         Math.min(24 * 60, Math.max(5, Number(s.dedupMinutes) || dedupMinutes))
       );
       toastSuccess(
-        "Policy saved. Matches go to the secret Policy inbox only."
+        "Policy saved. In list words ab tickets banayenge (Policy inbox + screenshot proof)."
       );
     } catch {
       toastError("Network error saving policy");
@@ -172,7 +172,9 @@ export default function GuardPolicyPanel({ onBack }: Props) {
         <div className={styles.block}>
           <h3 className={styles.blockTitle}>Restricted words / phrases</h3>
           <p className={styles.tip} style={{ marginBottom: 8 }}>
-            Always checked on every Image→Text / screenshot OCR. One per line.
+            Jo bhi yahan Save hoga — har screenshot OCR/vision pe check hota hai.
+            Word screen pe authentic (contiguous) dikhe to Policy ticket + screenshot
+            proof. Naya word add karke zaroor <b>Save policy</b> dabao. One per line.
           </p>
           <textarea
             className={styles.scanOutput}

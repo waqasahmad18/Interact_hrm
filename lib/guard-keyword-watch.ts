@@ -254,6 +254,11 @@ export async function saveGuardKeywordWatchSettings(
     ),
   };
   if (!next.keywords.length) next.keywords = DEFAULT_GUARD_KEYWORDS;
+  for (const must of CORE_KEYWORD_VARIANTS) {
+    if (!next.keywords.some((k) => k.toLowerCase() === must)) {
+      next.keywords.push(must);
+    }
+  }
 
   await Promise.all([
     setRaw(KEY_ENABLED, next.enabled ? "1" : "0"),
@@ -263,7 +268,8 @@ export async function saveGuardKeywordWatchSettings(
     setRaw(KEY_UPLOADS, JSON.stringify(next.uploads)),
     setRaw(KEY_DEDUP, String(next.dedupMinutes)),
   ]);
-  return next;
+  // Re-read so UI + matcher share the same persisted list.
+  return getGuardKeywordWatchSettings();
 }
 
 function escapeRegExp(s: string) {
@@ -611,14 +617,22 @@ export function ocrScanLooksReliable(
   if (raw.length < 8) return false;
   const letters = (raw.match(/[A-Za-z\u0600-\u06FF]/g) || []).length;
   if (letters / raw.length < 0.28) return false;
-  if (looksLikeOcrGibberishWindow(raw.slice(0, 400))) return false;
+  // Do NOT judge only the first 400 chars (browser chrome is often gibberish while
+  // Notepad / chat text later is clear). Sample a few windows across the scan.
+  const samples = [
+    raw.slice(0, 400),
+    raw.slice(Math.max(0, Math.floor(raw.length / 2) - 200), Math.floor(raw.length / 2) + 200),
+    raw.slice(Math.max(0, raw.length - 400)),
+  ];
+  const anyReadable = samples.some((s) => s.trim() && !looksLikeOcrGibberishWindow(s));
+  if (!anyReadable) return false;
   const vision = Boolean(opts?.visionAssisted);
   const q = opts?.quality;
   // Vision-read text can be clean even when Tesseract quality is poor.
-  if (!vision && q != null && Number.isFinite(q) && q < 35) return false;
+  if (!vision && q != null && Number.isFinite(q) && q < 28) return false;
   const trusted = opts?.trustedWords || [];
   // Dual-pass OCR should usually yield a few trusted tokens on a real desktop.
-  if (!vision && trusted.length === 0 && raw.length < 80) return false;
+  if (!vision && trusted.length === 0 && raw.length < 40) return false;
   return true;
 }
 
@@ -666,26 +680,21 @@ function hasVisibleKeywordProof(
 }
 
 /**
- * Word-aware match — authentic contiguous RAW OCR only.
- * No flex gaps, no B+C letter joining. 2-letter keywords never ticket from OCR.
+ * Word-aware match against the saved Words list (OCR + vision text).
+ * Authentic contiguous proof → ticket. No flex gaps / letter-join fiction.
+ * If any authentic hit exists, do not drop the whole scan for messy chrome OCR.
  */
 export function findMatchedKeywords(
   text: string,
   keywords: string[],
   trustedWords?: OcrTrustedWord[] | null,
   visionAssisted?: boolean,
+  quality?: number | null,
 ): string[] {
   const raw = String(text || "");
   const source = preparePolicyHaystack(raw);
   if (!source.trim()) return [];
-  if (
-    !ocrScanLooksReliable(raw, {
-      trustedWords: trustedWords || [],
-      visionAssisted: Boolean(visionAssisted),
-    })
-  ) {
-    return [];
-  }
+
   const hits: string[] = [];
   for (const kw of keywords) {
     const needle = String(kw || "").trim();
@@ -701,7 +710,7 @@ export function findMatchedKeywords(
       continue;
     }
 
-    // OCR single tokens: require length ≥ 3 and contiguous raw boundary hit.
+    // Single tokens: length ≥ 3 and contiguous raw boundary hit.
     if (needle.length < 3) continue;
 
     if (
@@ -711,7 +720,23 @@ export function findMatchedKeywords(
       hits.push(needle);
     }
   }
-  return [...new Set(hits)];
+
+  if (!hits.length) return [];
+
+  // Authentic list hits found — keep them even if overall chrome OCR looks messy.
+  // Still require a minimally readable scan so empty/garbage buffers never ticket.
+  const reliable = ocrScanLooksReliable(raw, {
+    quality: quality ?? null,
+    trustedWords: trustedWords || [],
+    visionAssisted: Boolean(visionAssisted),
+  });
+  if (reliable) return [...new Set(hits)];
+
+  // Soft fallback: keep authentic contiguous hits when vision helped or text is long.
+  if (visionAssisted || raw.trim().length >= 40) {
+    return [...new Set(hits)];
+  }
+  return [];
 }
 
 function normalizeLoose(s: string) {
@@ -862,22 +887,22 @@ export function evaluateTextPolicy(
     };
   }
 
-  // Keywords: OCR + vision read + contiguous match + trusted-word proof.
-  if (
-    !ocrScanLooksReliable(source, {
-      quality,
-      trustedWords: trustedWords || [],
-      visionAssisted,
-    })
-  ) {
-    return null;
-  }
+  // Keywords: every saved Words-list entry + authentic contiguous proof.
+  // Do not hard-fail before matching — chrome OCR at the top must not hide
+  // a clear Notepad/chat word later in the same screenshot.
   const words = pickPrimaryMatches(
     source,
-    findMatchedKeywords(source, settings.keywords, trustedWords, visionAssisted),
+    findMatchedKeywords(
+      source,
+      settings.keywords,
+      trustedWords,
+      visionAssisted,
+      quality,
+    ),
     1
   );
   if (words.length) {
+    // Prefer evidence window around the matched word (authentic proof snippet).
     return {
       kind: "keyword",
       matched: words,

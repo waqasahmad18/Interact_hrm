@@ -267,7 +267,25 @@ async function ocrBuffer(data, filename, lang, mode) {
     }
   }
 
-  const trustedWords = words.filter((w) => w.confidence >= MIN_WORD_CONF);
+  // Prefer high-confidence Tesseract tokens; if none, soft-fill from text so
+  // policy matching still has visible-token proof on clean Notepad/chat OCR.
+  let trustedWords = words.filter((w) => w.confidence >= MIN_WORD_CONF);
+  if (trustedWords.length < 3) {
+    const soft = words.filter((w) => w.confidence >= 40);
+    trustedWords = mergeWordLists(trustedWords, soft);
+  }
+  if (trustedWords.length === 0 && String(text || "").trim()) {
+    const seen = new Set();
+    for (const tok of String(text).split(/[^A-Za-z0-9\u0600-\u06FF'+.-]+/)) {
+      const t = String(tok || "").trim();
+      if (t.length < 3) continue;
+      const key = t.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      trustedWords.push({ text: t, confidence: 62 });
+      if (trustedWords.length >= 200) break;
+    }
+  }
   return {
     text,
     words: trustedWords.slice(0, 400),
