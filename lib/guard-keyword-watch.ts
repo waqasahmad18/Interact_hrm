@@ -314,6 +314,72 @@ export function buildEvidenceAroundMatches(
 }
 
 /**
+ * Same character repeated (xxx, xx, aaa). OCR often invents these from
+ * Chrome tab × close icons / UI chrome — never treat as slang flex-match.
+ */
+function isMonoLetterRepeat(s: string): boolean {
+  const t = String(s || "").trim();
+  return t.length >= 2 && /^(.)\1+$/i.test(t);
+}
+
+/** Nearby adult cues so "xxx" on Loan/HRM UI does not raise a ticket. */
+const ADULT_OCR_CUES = [
+  "porn",
+  "pornhub",
+  "xvideos",
+  "xnxx",
+  "xhamster",
+  "onlyfans",
+  "chaturbate",
+  "redtube",
+  "hentai",
+  "nsfw",
+  "nude",
+  "nudes",
+  "erotic",
+  "webcam",
+  "escort",
+  "sex video",
+  "adult video",
+  "adult content",
+];
+
+/**
+ * True when a mono-repeat keyword (e.g. xxx) looks intentional — not OCR
+ * garbage like mixed-case "XxX" from browser tab close buttons.
+ */
+export function monoRepeatKeywordIsCredible(
+  source: string,
+  needle: string,
+): boolean {
+  const raw = String(source || "");
+  const n = String(needle || "").trim();
+  if (!raw || !isMonoLetterRepeat(n)) return false;
+  const lower = raw.toLowerCase();
+  const needleLower = n.toLowerCase();
+  let from = 0;
+  while (from < lower.length) {
+    const idx = lower.indexOf(needleLower, from);
+    if (idx < 0) break;
+    const slice = raw.slice(idx, idx + n.length);
+    // Mixed case XxX / xXx = classic OCR of × icons — never credible alone.
+    const uniformCase =
+      slice === slice.toLowerCase() || slice === slice.toUpperCase();
+    const win = lower.slice(
+      Math.max(0, idx - 120),
+      idx + n.length + 120,
+    );
+    const cued = ADULT_OCR_CUES.some((c) => win.includes(c));
+    const domainish = /(?:^|[^a-z0-9])xxx\s*\.|\/xxx(?:[^a-z0-9]|$)|xxx\s*com/i.test(
+      win,
+    );
+    if (uniformCase && (cued || domainish)) return true;
+    from = idx + Math.max(1, n.length);
+  }
+  return false;
+}
+
+/**
  * Build a richer haystack from OCR so policy never relies on one raw line.
  * Always includes: raw text, collapsed spaced letters (B C → BC), URLs/domains, file names.
  */
@@ -322,10 +388,21 @@ export function preparePolicyHaystack(text: string): string {
   if (!raw.trim()) return "";
 
   // OCR often splits short slang: "B C" / "B.C" → "BC"
-  let collapsed = raw.replace(/\b([A-Za-z])(?:[\s._*-]+)([A-Za-z])\b/g, "$1$2");
+  // Never collapse identical letters (X x X → XxX) — that invents "xxx" from tab × icons.
+  let collapsed = raw.replace(
+    /\b([A-Za-z])(?:[\s._*-]+)([A-Za-z])\b/g,
+    (full, a: string, b: string) =>
+      a.toLowerCase() === b.toLowerCase() ? full : `${a}${b}`,
+  );
   collapsed = collapsed.replace(
     /\b([A-Za-z])(?:[\s._*-]+)([A-Za-z])(?:[\s._*-]+)([A-Za-z])\b/g,
-    "$1$2$3"
+    (full, a: string, b: string, c: string) => {
+      const set = new Set(
+        [a, b, c].map((ch) => String(ch).toLowerCase()),
+      );
+      if (set.size === 1) return full;
+      return `${a}${b}${c}`;
+    },
   );
 
   const urls =
@@ -354,6 +431,13 @@ export function findMatchedKeywords(text: string, keywords: string[]): string[] 
       if (source.toLowerCase().includes(needle.toLowerCase())) hits.push(needle);
       continue;
     }
+
+    // "xxx" / "xx": OCR invents XxX from Chrome UI — require adult context.
+    if (isMonoLetterRepeat(needle)) {
+      if (monoRepeatKeywordIsCredible(source, needle)) hits.push(needle);
+      continue;
+    }
+
     const re = new RegExp(
       `(?:^|[^a-z0-9_])${escapeRegExp(needle)}(?:[^a-z0-9_]|$)`,
       "i"
@@ -363,8 +447,7 @@ export function findMatchedKeywords(text: string, keywords: string[]): string[] 
       continue;
     }
     // Short slang only (e.g. BC): allow OCR gaps B C / B.C.
-    // NEVER flex-match repeated letters like "xxx" — OCR often invents "X x X" / "XxX"
-    // from Chrome UI chrome (Gemini buttons, etc.) and creates false policy tickets.
+    // uniqueLetters >= 2 already excludes mono-repeats like "xxx".
     const uniqueLetters = new Set(needle.toLowerCase().split(""));
     if (
       needle.length <= 4 &&
