@@ -766,17 +766,33 @@ export type PolicyMatch = {
   evidence: string;
 };
 
-/** OCR of our own Policy admin UI — do not raise alerts for the word list itself. */
+/**
+ * OCR of our own Policy admin UI — do not raise alerts for the word list itself.
+ * Must NOT treat normal chat that merely mentions "Guard policy" / tickets as a
+ * self-scan (that previously swallowed real hits like “Harami Kutta” in Cursor).
+ */
 export function isPolicySettingsSelfScan(text: string): boolean {
   const t = String(text || "").toLowerCase();
   if (!t.trim()) return false;
+
+  // Strong single cues that belong to the Policy settings screen chrome.
   if (
-    /restricted words|save policy|reload|policy inbox|guard-screenshots|words \(ocr\)|enable policy alerts|guard policy/.test(
-      t
-    )
+    /enable policy alerts|words \(ocr\)|save policy|restricted words/.test(t)
   ) {
     return true;
   }
+
+  // Weaker admin cues — need two together (never "guard policy" alone in chat).
+  const adminCues = [
+    "policy inbox",
+    "guard-screenshots",
+    "guard policy",
+    "keyword watch",
+    "dedup minutes",
+  ];
+  const cueHits = adminCues.filter((c) => t.includes(c)).length;
+  if (cueHits >= 2) return true;
+
   // Dense dump of many policy keywords = reading the Words textarea.
   const markers = [
     "adult video",
