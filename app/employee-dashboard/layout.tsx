@@ -175,7 +175,7 @@ function navTabIsActive(
 }
 
 /** Bump when menu paths change so stale localStorage links (e.g. ?view=) refresh. */
-const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v10";
+const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v11";
 
 const LOAN_ADVANCE_TAB: NavTab = {
   name: "Loan & Advance",
@@ -311,17 +311,14 @@ type NavDropdownDef = {
   items: NavTab[];
 };
 
-function isRequestsTab(tab: NavTab) {
+/** Former Requests-dropdown pages — now flat top-level sidebar items. */
+function isStandaloneRequestPage(tab: NavTab) {
   const p = pathBase(tab.path);
-  const n = tab.name.toLowerCase();
-  if (p === "/employee-dashboard/leave-ledger") return true;
-  if (p === "/employee-dashboard/loan-advance") return true;
-  if (p === "/employee-dashboard/my-tickets") return true;
-  if (p === "/employee-dashboard/tickets") return true;
-  if (p.startsWith("/employee-dashboard/manage-leaves")) return true;
-  if (n === "leaves" || n === "leave") return true;
-  if (n.includes("loan") || n.includes("advance")) return true;
-  return false;
+  return (
+    p === "/employee-dashboard/leave-ledger" ||
+    p === "/employee-dashboard/loan-advance" ||
+    p === "/employee-dashboard/my-tickets"
+  );
 }
 
 function isAttendanceTab(tab: NavTab) {
@@ -353,7 +350,7 @@ function isOnboardTab(tab: NavTab) {
 
 function isFinanceTab(tab: NavTab) {
   const p = pathBase(tab.path);
-  // Loan & Advance lives under Requests — keep Finance for legacy register paths only
+  // Loan & Advance is a top-level item — Finance only keeps legacy redirect paths
   return (
     p === "/employee-dashboard/advance" ||
     p === "/employee-dashboard/loan"
@@ -404,25 +401,36 @@ function buildManualHrNav(tabs: NavTab[]): {
     }
   }
 
-  const requests = takeMatching(tabs, isRequestsTab, used);
-  // Always offer Loan & Advance under Requests (page is always-allowed).
-  if (!requests.some((t) => pathBase(t.path) === "/employee-dashboard/loan-advance")) {
-    requests.push(LOAN_ADVANCE_TAB);
-    used.add(LOAN_ADVANCE_TAB.path);
-  }
-  // Stable order inside Requests
-  const requestOrder = [
+  // Leave Ledger / Loan & Advance / My Ticket Inbox — top-level (no Requests parent).
+  const standaloneOrder = [
     "/employee-dashboard/leave-ledger",
     "/employee-dashboard/loan-advance",
-    "/employee-dashboard/manage-leaves?tab=requests",
-    "/employee-dashboard/tickets",
     "/employee-dashboard/my-tickets",
   ];
-  requests.sort((a, b) => {
-    const ai = requestOrder.findIndex((p) => pathBase(a.path) === pathBase(p) || a.path === p);
-    const bi = requestOrder.findIndex((p) => pathBase(b.path) === pathBase(p) || b.path === p);
-    return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
-  });
+  for (const path of standaloneOrder) {
+    let hit =
+      tabs.find((t) => pathBase(t.path) === path && !used.has(t.path)) ||
+      null;
+    if (!hit && path === "/employee-dashboard/loan-advance") {
+      hit = LOAN_ADVANCE_TAB;
+    }
+    if (!hit) {
+      hit =
+        BASE_EMPLOYEE_TABS.find((t) => pathBase(t.path) === path) || null;
+    }
+    if (hit && !used.has(hit.path)) {
+      top.push({ ...hit, icon: hit.icon || iconForPath(hit.path, hit.name) });
+      used.add(hit.path);
+    }
+  }
+  if (!used.has(LOAN_ADVANCE_TAB.path)) {
+    top.push(LOAN_ADVANCE_TAB);
+    used.add(LOAN_ADVANCE_TAB.path);
+  }
+  // Mark any other matches so they are not duplicated later
+  for (const t of tabs) {
+    if (isStandaloneRequestPage(t)) used.add(t.path);
+  }
 
   // Admin-style: one Summaries hub (page dropdown switches Attendance/Break/Prayer/…)
   // plus Manage Attendance / Manage Breaks — not separate summary sidebar tabs.
@@ -512,14 +520,6 @@ function buildManualHrNav(tabs: NavTab[]): {
   );
 
   const dropdowns: NavDropdownDef[] = [];
-  if (requests.length) {
-    dropdowns.push({
-      key: "requests",
-      name: "Requests",
-      icon: <FaInbox />,
-      items: requests,
-    });
-  }
   if (attendanceRaw.length) {
     dropdowns.push({
       key: "attendance",
@@ -949,7 +949,7 @@ export default function EmployeeDashboardLayout({ children }: { children: React.
     );
     const [home, myInfo, myTeam, loanAdvance, leaveLedger, myTicketInbox, ...tail] =
       BASE_EMPLOYEE_TABS;
-    // Loan & Advance sits in Requests dropdown (via isRequestsTab); keep in tab list.
+    // Leave Ledger / Loan & Advance / My Ticket Inbox are top-level sidebar items.
     return [
       home,
       myInfo,
