@@ -136,6 +136,8 @@ function pumpOcrQueue(): void {
             result.ticketNumber,
             result.matched,
           );
+        } else if (result.reason && result.reason !== "no_match") {
+          console.log("[guard-ss-ingest] policy skipped:", result.reason);
         }
       } catch (err) {
         console.warn("[guard-ss-ingest] policy queue error:", err);

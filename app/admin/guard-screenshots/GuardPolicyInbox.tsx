@@ -69,19 +69,22 @@ export default function GuardPolicyInbox() {
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
-      const q = new URLSearchParams({ limit: "200" });
+      const q = new URLSearchParams({ limit: "100" });
       if (filter === "open") q.set("status", "open");
       const res = await fetch(`/api/admin/guard-policy-tickets?${q}`, {
         cache: "no-store",
+        signal: AbortSignal.timeout(20000),
       });
       const data = await res.json();
       if (!data.success) {
         toastError(data.error || "Could not load policy inbox");
+        setTickets([]);
         return;
       }
       setTickets(data.tickets || []);
     } catch {
       toastError("Network error loading policy inbox");
+      setTickets([]);
     } finally {
       setLoading(false);
     }

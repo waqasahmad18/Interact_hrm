@@ -1287,19 +1287,30 @@ export async function createGuardPolicyTicket(input: {
   }
 
   const dedupMs = settings.dedupMinutes * 60 * 1000;
+  // Dedup ONLY the same kind + same primary matched token — never block a new
+  // restricted word (e.g. harami) because an earlier kutta ticket is still open.
   try {
     const [dupRows] = await pool.query(
-      `SELECT id, ticket_number, requested_at, status FROM ${EMPLOYEE_TICKETS_TABLE}
+      `SELECT id, ticket_number, requested_at, status, form_data, subject
+       FROM ${EMPLOYEE_TICKETS_TABLE}
        WHERE employee_id = ?
          AND ticket_type = ?
          AND status IN ('pending', 'in_progress')
        ORDER BY id DESC
-       LIMIT 10`,
+       LIMIT 40`,
       [employeeId, GUARD_KEYWORD_TICKET_TYPE]
     );
     const cutoff = Date.now() - dedupMs;
+    const primaryKey = String(primaryMatched[0] || "")
+      .trim()
+      .toLowerCase();
     const recent = (Array.isArray(dupRows) ? dupRows : []).find((row) => {
-      const r = row as { requested_at?: string | Date };
+      const r = row as {
+        id?: number;
+        requested_at?: string | Date;
+        form_data?: unknown;
+        subject?: string;
+      };
       const raw = r.requested_at;
       let ts = 0;
       if (raw instanceof Date) ts = raw.getTime();
@@ -1310,7 +1321,43 @@ export async function createGuardPolicyTicket(input: {
         const hasTz = /[zZ]|[+-]\d{2}:?\d{2}$/.test(normalized);
         ts = Date.parse(hasTz ? normalized : `${normalized}Z`);
       }
-      return Number.isFinite(ts) && ts >= cutoff;
+      if (!Number.isFinite(ts) || ts < cutoff) return false;
+
+      let fd: Record<string, unknown> = {};
+      const rawFd = r.form_data;
+      if (rawFd && typeof rawFd === "object") {
+        fd = rawFd as Record<string, unknown>;
+      } else if (typeof rawFd === "string" && rawFd.trim()) {
+        try {
+          fd = JSON.parse(rawFd) as Record<string, unknown>;
+        } catch {
+          fd = {};
+        }
+      }
+      const kind = String(fd.policy_kind || "keyword").toLowerCase();
+      if (kind !== String(input.kind).toLowerCase()) return false;
+      const matched = Array.isArray(fd.matched)
+        ? (fd.matched as unknown[]).map((m) => String(m || "").trim().toLowerCase())
+        : [];
+      if (primaryKey && matched.some((m) => m === primaryKey)) return true;
+      // Fallback: subject still quotes the word when form_data matched was empty.
+      if (
+        primaryKey &&
+        String(r.subject || "")
+          .toLowerCase()
+          .includes(`“${primaryKey}”`)
+      ) {
+        return true;
+      }
+      if (
+        primaryKey &&
+        String(r.subject || "")
+          .toLowerCase()
+          .includes(`"${primaryKey}"`)
+      ) {
+        return true;
+      }
+      return false;
     }) as { id: number } | undefined;
     if (recent?.id) {
       return { ok: true, skipped: true, reason: "deduped" };
