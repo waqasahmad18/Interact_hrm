@@ -572,14 +572,90 @@ export function preparePolicyHaystack(text: string): string {
     .join("\n");
 }
 
+export type OcrTrustedWord = { text: string; confidence: number };
+
+/** Whole-screenshot OCR must look readable before we raise a keyword ticket. */
+export function ocrScanLooksReliable(
+  text: string,
+  opts?: { quality?: number | null; trustedWords?: OcrTrustedWord[] },
+): boolean {
+  const raw = String(text || "").trim();
+  if (raw.length < 8) return false;
+  const letters = (raw.match(/[A-Za-z\u0600-\u06FF]/g) || []).length;
+  if (letters / raw.length < 0.28) return false;
+  if (looksLikeOcrGibberishWindow(raw.slice(0, 400))) return false;
+  const q = opts?.quality;
+  if (q != null && Number.isFinite(q) && q < 35) return false;
+  const trusted = opts?.trustedWords || [];
+  // Dual-pass OCR should usually yield a few trusted tokens on a real desktop.
+  if (trusted.length === 0 && raw.length < 80) return false;
+  return true;
+}
+
+/**
+ * High-confidence OCR word list proves the token was visibly read (not invented).
+ */
+export function keywordInTrustedOcrWords(
+  needle: string,
+  trustedWords: OcrTrustedWord[] | null | undefined,
+  minConf = 55,
+): boolean {
+  const n = String(needle || "").trim().toLowerCase();
+  if (!n || !trustedWords?.length) return false;
+  for (const w of trustedWords) {
+    if (Number(w.confidence) < minConf) continue;
+    const t = String(w.text || "").trim().toLowerCase();
+    if (!t) continue;
+    if (t === n) return true;
+    // Phrase: all tokens present as trusted words
+    if (/\s/.test(n)) {
+      const parts = n.split(/\s+/).filter(Boolean);
+      if (parts.length && parts.every((p) => trustedWords.some((x) => String(x.text || "").toLowerCase() === p && Number(x.confidence) >= minConf))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Visible proof for a keyword:
+ * 1) High-confidence OCR token equals the keyword, OR
+ * 2) Contiguous authentic text match on a readable scan (several trusted tokens).
+ * Never invent joins; never ticket on gibberish-only OCR.
+ */
+function hasVisibleKeywordProof(
+  raw: string,
+  source: string,
+  needle: string,
+  trustedWords: OcrTrustedWord[] | null | undefined,
+): boolean {
+  if (!keywordHitIsAuthentic(raw, source, needle)) return false;
+  if (keywordInTrustedOcrWords(needle, trustedWords, 55)) return true;
+  // Readable desktop OCR (other UI words trusted) + clear contiguous match.
+  if ((trustedWords?.length || 0) >= 3 && wordBoundaryHit(raw, needle)) {
+    return true;
+  }
+  // No confidence list (legacy cache) — authenticity gate alone.
+  if (!trustedWords?.length) return true;
+  return false;
+}
+
 /**
  * Word-aware match — authentic contiguous RAW OCR only.
  * No flex gaps, no B+C letter joining. 2-letter keywords never ticket from OCR.
  */
-export function findMatchedKeywords(text: string, keywords: string[]): string[] {
+export function findMatchedKeywords(
+  text: string,
+  keywords: string[],
+  trustedWords?: OcrTrustedWord[] | null,
+): string[] {
   const raw = String(text || "");
   const source = preparePolicyHaystack(raw);
   if (!source.trim()) return [];
+  if (!ocrScanLooksReliable(raw, { trustedWords: trustedWords || [] })) {
+    return [];
+  }
   const hits: string[] = [];
   for (const kw of keywords) {
     const needle = String(kw || "").trim();
@@ -588,7 +664,7 @@ export function findMatchedKeywords(text: string, keywords: string[]): string[] 
     if (/\s/.test(needle) || needle.includes(".")) {
       if (
         raw.toLowerCase().includes(needle.toLowerCase()) &&
-        keywordHitIsAuthentic(raw, source, needle)
+        hasVisibleKeywordProof(raw, source, needle, trustedWords)
       ) {
         hits.push(needle);
       }
@@ -598,7 +674,10 @@ export function findMatchedKeywords(text: string, keywords: string[]): string[] 
     // OCR single tokens: require length ≥ 3 and contiguous raw boundary hit.
     if (needle.length < 3) continue;
 
-    if (wordBoundaryHit(raw, needle) && keywordHitIsAuthentic(raw, source, needle)) {
+    if (
+      wordBoundaryHit(raw, needle) &&
+      hasVisibleKeywordProof(raw, source, needle, trustedWords)
+    ) {
       hits.push(needle);
     }
   }
@@ -690,6 +769,13 @@ export function pickPrimaryMatches(
   return scored.slice(0, max).map((s) => s.word);
 }
 
+export type PolicyEvalOptions = {
+  /** High-confidence Tesseract words — required proof for keyword tickets when present. */
+  trustedWords?: OcrTrustedWord[] | null;
+  /** 0–100 scan quality from dual-pass OCR. */
+  quality?: number | null;
+};
+
 /**
  * RULE (mandatory): every OCR / Image→Text result must run this against
  * Policy words + websites/links + uploads/docs (+ apps). Never skip the check
@@ -697,13 +783,16 @@ export function pickPrimaryMatches(
  */
 export function evaluateTextPolicy(
   text: string,
-  settings: GuardKeywordWatchSettings
+  settings: GuardKeywordWatchSettings,
+  opts?: PolicyEvalOptions,
 ): PolicyMatch | null {
   const source = String(text || "");
   if (!source.trim()) return null;
   if (isPolicySettingsSelfScan(source)) return null;
 
   const hay = preparePolicyHaystack(source);
+  const trustedWords = opts?.trustedWords || null;
+  const quality = opts?.quality ?? null;
 
   const sites = pickPrimaryMatches(
     source,
@@ -740,10 +829,13 @@ export function evaluateTextPolicy(
     };
   }
 
-  // Pass RAW OCR into keyword matcher (it builds its own haystack + authenticity gate).
+  // Keywords: readable OCR + contiguous match + (when available) high-confidence word proof.
+  if (!ocrScanLooksReliable(source, { quality, trustedWords: trustedWords || [] })) {
+    return null;
+  }
   const words = pickPrimaryMatches(
     source,
-    findMatchedKeywords(source, settings.keywords),
+    findMatchedKeywords(source, settings.keywords, trustedWords),
     1
   );
   if (words.length) {
@@ -797,7 +889,16 @@ export function evaluateAppActivityPolicy(
   return null;
 }
 
-function ocrTextFromFile(absPath: string): Promise<string> {
+export type OcrScanFileResult = {
+  text: string;
+  words: OcrTrustedWord[];
+  quality: number | null;
+  meanConfidence: number | null;
+  passes: number;
+  darkUi: boolean;
+};
+
+function ocrScanFromFile(absPath: string): Promise<OcrScanFileResult> {
   const script = path.join(process.cwd(), "image-to-text", "run-scan.js");
   return new Promise((resolve, reject) => {
     // Staging is ~2GB RAM — keep OCR child heap modest (override via env).
@@ -811,8 +912,9 @@ function ocrTextFromFile(absPath: string): Promise<string> {
       {
         cwd: process.cwd(),
         env: process.env,
-        timeout: 55000,
-        maxBuffer: 1024 * 1024,
+        // Dual-pass OCR can take longer on dark IDE screenshots.
+        timeout: 90_000,
+        maxBuffer: 2 * 1024 * 1024,
       },
       (err, stdout) => {
         const raw = String(stdout || "").trim();
@@ -820,13 +922,40 @@ function ocrTextFromFile(absPath: string): Promise<string> {
           const parsed = JSON.parse(raw) as {
             ok?: boolean;
             text?: string;
+            words?: OcrTrustedWord[];
+            quality?: number | null;
+            meanConfidence?: number | null;
+            passes?: number;
+            darkUi?: boolean;
             error?: string;
           };
           if (!parsed.ok) {
             reject(new Error(parsed.error || "OCR failed"));
             return;
           }
-          resolve(String(parsed.text || ""));
+          const words = Array.isArray(parsed.words)
+            ? parsed.words
+                .map((w) => ({
+                  text: String(w?.text || "").trim(),
+                  confidence: Number(w?.confidence) || 0,
+                }))
+                .filter((w) => w.text.length >= 2 && w.confidence > 0)
+            : [];
+          resolve({
+            text: String(parsed.text || ""),
+            words,
+            quality:
+              parsed.quality == null || !Number.isFinite(Number(parsed.quality))
+                ? null
+                : Number(parsed.quality),
+            meanConfidence:
+              parsed.meanConfidence == null ||
+              !Number.isFinite(Number(parsed.meanConfidence))
+                ? null
+                : Number(parsed.meanConfidence),
+            passes: Number(parsed.passes) || 1,
+            darkUi: Boolean(parsed.darkUi),
+          });
           return;
         } catch {
           /* fall through */
@@ -846,6 +975,9 @@ export type KeywordAlertInput = {
   employeeName?: string;
   pseudonym?: string;
   ocrText?: string;
+  /** Trusted high-confidence OCR tokens (visible proof). */
+  ocrWords?: OcrTrustedWord[];
+  ocrQuality?: number | null;
 };
 
 export type KeywordAlertResult =
@@ -942,6 +1074,21 @@ export async function createGuardPolicyTicket(input: {
   );
   if (!primaryMatched.length) {
     return { ok: true, skipped: true, reason: "no_match" };
+  }
+
+  // Keyword alerts must attach a screenshot path — visible proof only.
+  if (input.kind === "keyword" && !String(input.relativePath || "").trim()) {
+    return { ok: true, skipped: true, reason: "no_screenshot_proof" };
+  }
+  // Evidence must still contain the matched token (contiguous).
+  if (input.kind === "keyword") {
+    const ev = String(input.evidence || "").toLowerCase();
+    const okProof = primaryMatched.every((m) =>
+      ev.includes(String(m).toLowerCase()),
+    );
+    if (!okProof) {
+      return { ok: true, skipped: true, reason: "evidence_missing_word" };
+    }
   }
 
   const employeeId = String(input.employeeId || "").trim();
@@ -1049,6 +1196,11 @@ export async function createGuardPolicyTicket(input: {
     .filter((line) => line != null)
     .join("\n");
 
+  const screenshotPath = String(input.sourceDetail || "")
+    .toLowerCase()
+    .includes("audio")
+    ? null
+    : input.relativePath || null;
   const formJson = JSON.stringify({
     employee_id: employeeId,
     employee_name: employeeName,
@@ -1060,12 +1212,20 @@ export async function createGuardPolicyTicket(input: {
     caption: caption || null,
     evidence: evidenceClear,
     evidence_has_context: true,
-    screenshot_path: String(input.sourceDetail || "").toLowerCase().includes("audio")
-      ? null
-      : input.relativePath || null,
+    screenshot_path: screenshotPath,
     audio_path: String(input.sourceDetail || "").toLowerCase().includes("audio")
       ? input.relativePath || null
       : null,
+    /** Admin inbox: ticket only when screenshot + OCR evidence exist. */
+    authentic_proof: Boolean(
+      input.kind !== "keyword" || (screenshotPath && evidenceClear),
+    ),
+    proof_type:
+      input.kind === "keyword"
+        ? "screenshot_ocr"
+        : input.kind === "website"
+          ? "ocr_url"
+          : input.kind,
     source: "guard_policy_watch",
     silent: true,
     secret_inbox: true,
@@ -1164,6 +1324,9 @@ export async function scanScreenshotForKeywordAlerts(
     if (!abs || !employeeId) {
       return { ok: false, error: "path and employee_id required" };
     }
+    if (!String(input.relativePath || "").trim()) {
+      return { ok: true, skipped: true, reason: "no_screenshot_proof" };
+    }
 
     const scanKey = `${employeeId}:${abs}`;
     if (scanning.has(scanKey)) {
@@ -1171,12 +1334,25 @@ export async function scanScreenshotForKeywordAlerts(
     }
     scanning.add(scanKey);
     try {
-      // Always obtain OCR text, then ALWAYS evaluate words / sites / docs / apps.
-      const text =
-        typeof input.ocrText === "string"
-          ? input.ocrText
-          : await ocrTextFromFile(abs);
-      const hit = evaluateTextPolicy(text, settings);
+      // Fresh dual-pass OCR when possible (confidence words = visible proof).
+      let text = typeof input.ocrText === "string" ? input.ocrText : "";
+      let trustedWords = Array.isArray(input.ocrWords) ? input.ocrWords : [];
+      let quality =
+        input.ocrQuality == null || !Number.isFinite(Number(input.ocrQuality))
+          ? null
+          : Number(input.ocrQuality);
+
+      if (!text || !trustedWords.length) {
+        const scanned = await ocrScanFromFile(abs);
+        if (!text) text = scanned.text;
+        if (!trustedWords.length) trustedWords = scanned.words;
+        if (quality == null) quality = scanned.quality;
+      }
+
+      const hit = evaluateTextPolicy(text, settings, {
+        trustedWords,
+        quality,
+      });
       if (!hit) {
         return { ok: true, skipped: true, reason: "no_match" };
       }

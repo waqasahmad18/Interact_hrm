@@ -51,8 +51,19 @@ function fixCommonOcrTypos(text) {
     .replace(/\binteract-him20\b/gi, "interact-hrm2.0")
     .replace(/\bNIERACT-HIRAE\b/gi, "interact-hrm2.0")
     .replace(/\bJsshole\b/gi, "asshole")
+    .replace(/\bassh0le\b/gi, "asshole")
     .replace(/\bpomhub\b/gi, "pornhub")
+    .replace(/\bpornhub\b/gi, "pornhub")
+    // Common OCR mangling of abuse words (only clear near-misses).
     .replace(/\bfucka\b/gi, "fuck")
+    .replace(/\bfuclz\b/gi, "fuck")
+    .replace(/\bfuclzed\b/gi, "fucked")
+    .replace(/\bfuckecl\b/gi, "fucked")
+    .replace(/\bfuckecl\b/gi, "fucked")
+    .replace(/\bfuclking\b/gi, "fucking")
+    .replace(/\bshlt\b/gi, "shit")
+    .replace(/\bshiit\b/gi, "shit")
+    .replace(/\bb1tch\b/gi, "bitch")
     .replace(/\bOFf\b/g, "Off")
     .replace(/\s+([,.!?;:])/g, "$1")
     .replace(/([,.!?;:])([A-Za-z])/g, "$1 $2");
@@ -65,13 +76,16 @@ function fixCommonOcrTypos(text) {
 function cleanOcrText(raw, mode = "paragraph") {
   if (!raw) return "";
   if (mode === "raw" || mode === "lines") {
-    return String(raw)
-      .replace(/\r\n/g, "\n")
-      .split("\n")
-      .map((line) => line.replace(/[ \t]+/g, " ").trim())
-      .filter((line) => line.length > 0)
-      .join("\n")
-      .trim();
+    // Keep line structure for policy evidence, but fix clear OCR typos.
+    return fixCommonOcrTypos(
+      String(raw)
+        .replace(/\r\n/g, "\n")
+        .split("\n")
+        .map((line) => line.replace(/[ \t]+/g, " ").trim())
+        .filter((line) => line.length > 0)
+        .join("\n")
+        .trim(),
+    );
   }
 
   let text = String(raw).replace(/\r\n/g, "\n");

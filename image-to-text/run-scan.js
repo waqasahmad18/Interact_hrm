@@ -3,7 +3,7 @@
  * A crash here must not take down the HRM server.
  *
  *   node run-scan.js /absolute/path/to/image.jpg
- * Prints one JSON object to stdout.
+ * Prints one JSON object to stdout (text + trusted OCR words + quality).
  */
 
 const fs = require("fs");
@@ -24,6 +24,11 @@ async function main() {
       text: scanned.text || "",
       mode: scanned.mode || "lines",
       provider: scanned.provider || "tesseract",
+      words: scanned.words || [],
+      quality: scanned.quality ?? null,
+      meanConfidence: scanned.meanConfidence ?? null,
+      passes: scanned.passes ?? 1,
+      darkUi: Boolean(scanned.darkUi),
     }),
   );
 }
