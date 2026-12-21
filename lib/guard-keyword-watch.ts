@@ -135,6 +135,10 @@ function normalizeList(raw: unknown, maxLen = 120): string[] {
   const seen = new Set<string>();
   for (const item of list) {
     if (!item || item.length < 2) continue;
+    // Single-token length < 3 (bc, ok, hr…) causes constant OCR false tickets.
+    // Allow short phrases ("sex video") and domains (x.com style with a dot).
+    const isPhraseOrDomain = /\s/.test(item) || item.includes(".");
+    if (!isPhraseOrDomain && item.length < 3) continue;
     const key = item.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -469,7 +473,8 @@ export function monoRepeatKeywordIsCredible(
 
 /**
  * Final authenticity gate — prefer missing a weak OCR hit over a false ticket.
- * Real typed abuse / adult pages still pass (clear word + readable context).
+ * Real typed abuse / adult pages still pass (clear contiguous word + readable context).
+ * NEVER invent words by joining spaced OCR letters (B + C → BC).
  */
 export function keywordHitIsAuthentic(
   rawText: string,
@@ -481,35 +486,42 @@ export function keywordHitIsAuthentic(
   const n = String(needle || "").trim();
   if (!n || n.length < 2) return false;
 
-  // Phrases / domains: substring is enough if present in raw or hay.
+  // Phrases / domains: must appear as written in RAW OCR (not collapsed fiction).
   if (/\s/.test(n) || n.includes(".")) {
-    const blob = `${raw}\n${hay}`.toLowerCase();
-    return blob.includes(n.toLowerCase());
+    return raw.toLowerCase().includes(n.toLowerCase());
+  }
+
+  // 2-letter tokens (bc, ok, hr, it…) — OCR invents these constantly. Never ticket.
+  if (n.length < 3 && !n.includes(".")) {
+    return false;
   }
 
   // xxx / xx — adult context required (never Chrome × icons).
   if (isMonoLetterRepeat(n)) {
-    return monoRepeatKeywordIsCredible(raw, n) || monoRepeatKeywordIsCredible(hay, n);
+    return monoRepeatKeywordIsCredible(raw, n);
   }
 
-  // Prefer raw OCR (not collapsed slang) for short tokens.
-  const strictSource = n.length <= 4 ? raw : hay;
-  if (!wordBoundaryHit(strictSource, n) && !wordBoundaryHit(raw, n)) {
+  // Contiguous word-boundary match in RAW OCR only (no letter-join haystack).
+  if (!wordBoundaryHit(raw, n)) {
     return false;
   }
 
-  const windows = windowsAroundNeedle(raw, n);
-  if (!windows.length) {
-    // Only found after collapse — allow only longer distinctive words.
-    if (n.length < 5) return false;
-    return wordBoundaryHit(hay, n);
-  }
+  const windows = windowsAroundNeedle(raw, n).filter((w) => {
+    const before = w.idx === 0 ? "" : raw[w.idx - 1];
+    const after =
+      w.idx + n.length >= raw.length ? "" : raw[w.idx + n.length];
+    return (
+      (!before || /[^a-z0-9_]/i.test(before)) &&
+      (!after || /[^a-z0-9_]/i.test(after))
+    );
+  });
+  if (!windows.length) return false;
 
   const hrmUi = isInteractHrmUiOcr(raw);
   const ambiguousAdult = AMBIGUOUS_ADULT_TOKENS.has(n.toLowerCase());
 
   for (const { slice, win } of windows) {
-    // Mixed-case short junk (XxX, FuCk-like OCR of icons) on short needles.
+    // Mixed-case short junk (XxX) on short needles.
     if (
       n.length <= 4 &&
       slice !== slice.toLowerCase() &&
@@ -523,7 +535,6 @@ export function keywordHitIsAuthentic(
     if (hrmUi && ambiguousAdult && !hasAdultCorroboration(win)) {
       continue;
     }
-    // HRM admin/loan screens: skip short weak hits without readable context.
     if (hrmUi && n.length <= 4 && looksLikeOcrGibberishWindow(win)) {
       continue;
     }
@@ -533,30 +544,12 @@ export function keywordHitIsAuthentic(
 }
 
 /**
- * Build a richer haystack from OCR so policy never relies on one raw line.
- * Always includes: raw text, collapsed spaced letters (B C → BC), URLs/domains, file names.
+ * Haystack for websites/files — raw OCR + extracted URLs/filenames.
+ * Does NOT join spaced letters (that invented false "BC" / "xxx" tickets).
  */
 export function preparePolicyHaystack(text: string): string {
   const raw = String(text || "");
   if (!raw.trim()) return "";
-
-  // OCR often splits short slang: "B C" / "B.C" → "BC"
-  // Never collapse identical letters (X x X → XxX) — that invents "xxx" from tab × icons.
-  let collapsed = raw.replace(
-    /\b([A-Za-z])(?:[\s._*-]+)([A-Za-z])\b/g,
-    (full, a: string, b: string) =>
-      a.toLowerCase() === b.toLowerCase() ? full : `${a}${b}`,
-  );
-  collapsed = collapsed.replace(
-    /\b([A-Za-z])(?:[\s._*-]+)([A-Za-z])(?:[\s._*-]+)([A-Za-z])\b/g,
-    (full, a: string, b: string, c: string) => {
-      const set = new Set(
-        [a, b, c].map((ch) => String(ch).toLowerCase()),
-      );
-      if (set.size === 1) return full;
-      return `${a}${b}${c}`;
-    },
-  );
 
   const urls =
     raw.match(
@@ -567,12 +560,15 @@ export function preparePolicyHaystack(text: string): string {
       /\b[\w.-]+\.(?:pdf|docx?|xlsx?|pptx?|zip|rar|7z|torrent|txt|csv|rtf)\b/gi
     ) || [];
 
-  return [raw, collapsed, urls.join("\n"), files.join("\n")]
+  return [raw, urls.join("\n"), files.join("\n")]
     .filter((p) => p && p.trim())
     .join("\n");
 }
 
-/** Word-aware match for OCR keywords — authentic hits only (no false OCR tickets). */
+/**
+ * Word-aware match — authentic contiguous RAW OCR only.
+ * No flex gaps, no B+C letter joining. 2-letter keywords never ticket from OCR.
+ */
 export function findMatchedKeywords(text: string, keywords: string[]): string[] {
   const raw = String(text || "");
   const source = preparePolicyHaystack(raw);
@@ -584,7 +580,7 @@ export function findMatchedKeywords(text: string, keywords: string[]): string[] 
 
     if (/\s/.test(needle) || needle.includes(".")) {
       if (
-        source.toLowerCase().includes(needle.toLowerCase()) &&
+        raw.toLowerCase().includes(needle.toLowerCase()) &&
         keywordHitIsAuthentic(raw, source, needle)
       ) {
         hits.push(needle);
@@ -592,31 +588,10 @@ export function findMatchedKeywords(text: string, keywords: string[]): string[] 
       continue;
     }
 
-    // Candidate: boundary match on haystack OR (short slang) tight flex — then authenticity gate.
-    let candidate = wordBoundaryHit(source, needle) || wordBoundaryHit(raw, needle);
+    // OCR single tokens: require length ≥ 3 and contiguous raw boundary hit.
+    if (needle.length < 3) continue;
 
-    if (!candidate && !isMonoLetterRepeat(needle)) {
-      const uniqueLetters = new Set(needle.toLowerCase().split(""));
-      // Flex only for 2–3 letter slang with mixed letters (e.g. BC). Never 4+ (too noisy).
-      if (
-        needle.length >= 2 &&
-        needle.length <= 3 &&
-        /^[a-z0-9]+$/i.test(needle) &&
-        uniqueLetters.size >= 2
-      ) {
-        const flex = needle
-          .split("")
-          .map((ch) => escapeRegExp(ch))
-          .join("[\\W_]{0,2}");
-        const flexRe = new RegExp(
-          `(?:^|[^a-z0-9_])${flex}(?:[^a-z0-9_]|$)`,
-          "i",
-        );
-        candidate = flexRe.test(raw);
-      }
-    }
-
-    if (candidate && keywordHitIsAuthentic(raw, source, needle)) {
+    if (wordBoundaryHit(raw, needle) && keywordHitIsAuthentic(raw, source, needle)) {
       hits.push(needle);
     }
   }

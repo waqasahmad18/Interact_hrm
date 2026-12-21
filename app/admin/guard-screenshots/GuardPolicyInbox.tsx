@@ -37,7 +37,11 @@ function HighlightEvidence({
   if (!terms.length) {
     return <pre className={styles.policyEvidence}>{source}</pre>;
   }
-  const re = new RegExp(`(${terms.map(escapeRegExp).join("|")})`, "gi");
+  // Word-boundary highlight only — never paint partial OCR joins (b+c → bc).
+  const re = new RegExp(
+    `(?<![a-z0-9_])(${terms.map(escapeRegExp).join("|")})(?![a-z0-9_])`,
+    "gi",
+  );
   const parts = source.split(re);
   return (
     <pre className={styles.policyEvidence}>
