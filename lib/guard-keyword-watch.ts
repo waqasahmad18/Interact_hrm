@@ -204,7 +204,7 @@ export async function getGuardKeywordWatchSettings(): Promise<GuardKeywordWatchS
 
   const dedup = Math.min(
     24 * 60,
-    Math.max(5, Number.parseInt(String(dedupRaw || "60"), 10) || 60)
+    Math.max(5, Number.parseInt(String(dedupRaw || "10"), 10) || 10)
   );
 
   const keywords = parseListOrDefault(keywordsRaw, DEFAULT_GUARD_KEYWORDS);

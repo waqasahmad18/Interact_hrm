@@ -33,7 +33,7 @@ export default function GuardPolicyPanel({ onBack }: Props) {
   const [websitesText, setWebsitesText] = React.useState("");
   const [appsText, setAppsText] = React.useState("");
   const [uploadsText, setUploadsText] = React.useState("");
-  const [dedupMinutes, setDedupMinutes] = React.useState(60);
+  const [dedupMinutes, setDedupMinutes] = React.useState(10);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
 
@@ -55,7 +55,7 @@ export default function GuardPolicyPanel({ onBack }: Props) {
       setAppsText(listToText(s.apps));
       setUploadsText(listToText(s.uploads));
       setDedupMinutes(
-        Math.min(24 * 60, Math.max(5, Number(s.dedupMinutes) || 60))
+        Math.min(24 * 60, Math.max(5, Number(s.dedupMinutes) || 10))
       );
     } catch {
       toastError("Network error loading policy");

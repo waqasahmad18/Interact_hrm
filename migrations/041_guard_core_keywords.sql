@@ -10,6 +10,6 @@ ON DUPLICATE KEY UPDATE setting_key = setting_key;
 INSERT INTO hrm_admin_settings (setting_key, setting_value)
 VALUES (
   'guard_keyword_watch_dedup_minutes',
-  '60'
+  '10'
 )
 ON DUPLICATE KEY UPDATE setting_key = setting_key;
