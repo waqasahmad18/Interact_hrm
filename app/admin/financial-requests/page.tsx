@@ -10,6 +10,7 @@ import LoanAdvanceRegisterPanel, {
   type RegisterSummary,
 } from "@/app/components/LoanAdvanceRegisterPanel";
 import LoanAdvanceEmployeesHistoryPanel from "@/app/components/LoanAdvanceEmployeesHistoryPanel";
+import AdminAddLoanAdvanceForm from "@/app/components/AdminAddLoanAdvanceForm";
 import { toastError } from "@/lib/app-toast";
 import styles from "./financial-requests.module.css";
 
@@ -132,7 +133,8 @@ export default function AdminFinancialRequestsPage() {
         <div className={adminStyles.inner}>
           <h1 className={adminStyles.title}>Loan &amp; Advance</h1>
           <p className={adminStyles.subtitle}>
-            Company register — requests, approvals, and remaining balances.
+            Company register — add loans/advances, approvals, paid vs remaining
+            installments.
           </p>
 
           <div className={adminStyles.tabRow} role="tablist" aria-label="Loan & Advance">
@@ -184,13 +186,20 @@ export default function AdminFinancialRequestsPage() {
             ) : null}
 
             {tab === "register" ? (
-              <LoanAdvanceRegisterPanel
-                rows={registerRows}
-                summary={summary}
-                loading={loading}
-                emptyHint="Nothing here yet."
-                onChanged={() => void fetchAll()}
-              />
+              <>
+                <AdminAddLoanAdvanceForm
+                  viewerId={viewerId || "admin"}
+                  decidedByName={decidedByName || "Admin"}
+                  onCreated={() => void fetchAll()}
+                />
+                <LoanAdvanceRegisterPanel
+                  rows={registerRows}
+                  summary={summary}
+                  loading={loading}
+                  emptyHint="Nothing here yet."
+                  onChanged={() => void fetchAll()}
+                />
+              </>
             ) : null}
 
             {tab === "employees" ? (

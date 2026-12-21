@@ -11,6 +11,12 @@ import LoanAdvanceRegisterPanel, {
 } from "@/app/components/LoanAdvanceRegisterPanel";
 import LoanAdvanceEmployeesHistoryPanel from "@/app/components/LoanAdvanceEmployeesHistoryPanel";
 
+type HistoryScheduleItem = {
+  month: string;
+  amount: number;
+  status: string;
+};
+
 type HistoryRow = {
   id: number;
   request_type: string;
@@ -22,6 +28,14 @@ type HistoryRow = {
   requested_at: string;
   admin_remark?: string | null;
   ceo_remarks?: string | null;
+  decision_by_name?: string | null;
+  decision_at?: string | null;
+  approved_amount?: number | null;
+  remaining_amount?: number | null;
+  installment_amount?: number | null;
+  paid_count?: number | null;
+  total_installments?: number | null;
+  schedule?: HistoryScheduleItem[];
 };
 
 type DashTab = "new" | "requests" | "register" | "employees";
@@ -55,6 +69,9 @@ export default function EmployeeLoanAdvanceRequestPage() {
   const [submitting, setSubmitting] = useState(false);
   const [msg, setMsg] = useState<{ ok?: string; err?: string }>({});
   const [history, setHistory] = useState<HistoryRow[]>([]);
+  const [expandedHistoryId, setExpandedHistoryId] = useState<number | null>(
+    null,
+  );
   const [inbox, setInbox] = useState<LoanAdvanceRequestRow[]>([]);
   const [registerRows, setRegisterRows] = useState<RegisterRow[]>([]);
   const [registerSummary, setRegisterSummary] =
@@ -548,42 +565,150 @@ export default function EmployeeLoanAdvanceRequestPage() {
           </section>
 
           <section className={styles.panel} style={{ marginTop: 16 }}>
-            <h2 className={styles.panelTitle}>Your requests</h2>
+            <h2 className={styles.panelTitle}>Your requests &amp; status</h2>
+            <p className={styles.panelHint}>
+              Approval status, paid installments, and remaining balance.
+            </p>
             {history.length === 0 ? (
               <p className={styles.panelHint} style={{ marginBottom: 0 }}>
                 No requests yet.
               </p>
             ) : (
               <ul className={styles.historyList}>
-                {history.map((row) => (
-                  <li key={row.id} className={styles.historyItem}>
-                    <div className={styles.historyTop}>
-                      <span className={styles.historyAmount}>
-                        {row.request_type === "loan" ? "Loan" : "Advance"} · PKR{" "}
-                        {Number(row.amount).toLocaleString()}
-                      </span>
-                      <span
-                        className={`${styles.badge} ${
-                          row.status === "approved"
-                            ? styles.badgeOk
-                            : row.status === "rejected"
-                              ? styles.badgeBad
-                              : styles.badgePending
-                        }`}
-                      >
-                        {row.status}
-                      </span>
-                    </div>
-                    <div className={styles.historyMeta}>
-                      {row.requested_at
-                        ? new Date(row.requested_at).toLocaleString()
-                        : ""}
-                      {row.ceo_remarks || row.admin_remark
-                        ? ` · CEO: ${row.ceo_remarks || row.admin_remark}`
-                        : ""}
-                    </div>
-                  </li>
-                ))}
+                {history.map((row) => {
+                  const total =
+                    row.total_installments ??
+                    row.installments ??
+                    (Array.isArray(row.schedule) ? row.schedule.length : null);
+                  const paid = row.paid_count;
+                  const remaining = row.remaining_amount;
+                  const schedule = Array.isArray(row.schedule)
+                    ? row.schedule
+                    : [];
+                  const expanded = expandedHistoryId === row.id;
+                  const approved =
+                    String(row.status).toLowerCase() === "approved";
+                  return (
+                    <li key={row.id} className={styles.historyItem}>
+                      <div className={styles.historyTop}>
+                        <span className={styles.historyAmount}>
+                          {row.request_type === "loan" ? "Loan" : "Advance"} ·
+                          PKR {Number(row.amount).toLocaleString()}
+                        </span>
+                        <span
+                          className={`${styles.badge} ${
+                            row.status === "approved"
+                              ? styles.badgeOk
+                              : row.status === "rejected"
+                                ? styles.badgeBad
+                                : styles.badgePending
+                          }`}
+                        >
+                          {row.status}
+                        </span>
+                      </div>
+                      <div className={styles.historyMeta}>
+                        Requested{" "}
+                        {row.requested_at
+                          ? new Date(row.requested_at).toLocaleString()
+                          : "—"}
+                        {row.decision_by_name
+                          ? ` · Decision by ${row.decision_by_name}`
+                          : ""}
+                        {row.ceo_remarks || row.admin_remark
+                          ? ` · Note: ${row.ceo_remarks || row.admin_remark}`
+                          : ""}
+                      </div>
+                      {approved ? (
+                        <div className={styles.statusGrid}>
+                          <div className={styles.statusChip}>
+                            <span className={styles.statusLabel}>Approved</span>
+                            <strong>
+                              PKR{" "}
+                              {Number(
+                                row.approved_amount ?? row.amount,
+                              ).toLocaleString()}
+                            </strong>
+                          </div>
+                          <div className={styles.statusChip}>
+                            <span className={styles.statusLabel}>
+                              Installments paid
+                            </span>
+                            <strong>
+                              {paid != null && total != null
+                                ? `${paid} / ${total}`
+                                : "—"}
+                            </strong>
+                          </div>
+                          <div className={styles.statusChip}>
+                            <span className={styles.statusLabel}>Remaining</span>
+                            <strong>
+                              {remaining != null
+                                ? `PKR ${Number(remaining).toLocaleString()}`
+                                : "—"}
+                            </strong>
+                          </div>
+                          {row.request_type === "loan" &&
+                          row.installment_amount != null ? (
+                            <div className={styles.statusChip}>
+                              <span className={styles.statusLabel}>
+                                Per installment
+                              </span>
+                              <strong>
+                                PKR{" "}
+                                {Number(row.installment_amount).toLocaleString()}
+                              </strong>
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      {approved && schedule.length > 0 ? (
+                        <div className={styles.scheduleToggleWrap}>
+                          <button
+                            type="button"
+                            className={styles.scheduleToggle}
+                            onClick={() =>
+                              setExpandedHistoryId(expanded ? null : row.id)
+                            }
+                          >
+                            {expanded ? "Hide schedule" : "View installment schedule"}
+                          </button>
+                          {expanded ? (
+                            <table className={styles.miniSchedule}>
+                              <thead>
+                                <tr>
+                                  <th>Month</th>
+                                  <th>Amount</th>
+                                  <th>Status</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {schedule.map((s) => (
+                                  <tr key={s.month}>
+                                    <td>{s.month}</td>
+                                    <td>
+                                      PKR {Number(s.amount).toLocaleString()}
+                                    </td>
+                                    <td>
+                                      {String(s.status).toLowerCase() === "paid"
+                                        ? "Paid"
+                                        : String(s.status).toLowerCase() ===
+                                            "stop" ||
+                                          String(s.status).toLowerCase() ===
+                                            "stopped"
+                                          ? "Paused"
+                                          : "Pending"}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>

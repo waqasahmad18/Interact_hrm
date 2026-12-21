@@ -409,6 +409,72 @@
   color: var(--ig-muted);
 }
 
+.statusGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.statusChip {
+  border: 1px solid var(--ig-line);
+  border-radius: 10px;
+  background: #fff;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.statusLabel {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--ig-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.statusChip strong {
+  font-size: 0.9rem;
+  color: var(--ig-teal-ink);
+  font-weight: 750;
+}
+
+.scheduleToggleWrap {
+  margin-top: 10px;
+}
+
+.scheduleToggle {
+  border: none;
+  background: transparent;
+  color: var(--ig-teal-ink);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.miniSchedule {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.miniSchedule th,
+.miniSchedule td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--ig-line);
+}
+
+.miniSchedule th {
+  color: var(--ig-muted);
+  font-weight: 650;
+}
+
 .badge {
   display: inline-flex;
   align-items: center;

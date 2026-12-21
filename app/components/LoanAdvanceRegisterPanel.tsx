@@ -98,7 +98,7 @@ async function patchInstallment(
   employeeId: string,
   month: string,
   body: {
-    status?: "stop" | "pending";
+    status?: "stop" | "pending" | "paid";
     payable_this_month?: number;
     adjust_remaining?: boolean;
   },
@@ -211,6 +211,23 @@ export default function LoanAdvanceRegisterPanel({
       onChanged?.();
     } catch (e) {
       toastError(e instanceof Error ? e.message : "Update failed");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const markInstallmentPaid = async (
+    r: RegisterRow,
+    month: string,
+    key: string,
+  ) => {
+    setBusyKey(key);
+    try {
+      await patchInstallment(String(r.employee_id), month, { status: "paid" });
+      toastSuccess(`${month} marked paid.`);
+      onChanged?.();
+    } catch (e) {
+      toastError(e instanceof Error ? e.message : "Mark paid failed");
     } finally {
       setBusyKey(null);
     }
@@ -591,9 +608,9 @@ export default function LoanAdvanceRegisterPanel({
                           <td colSpan={colCount}>
                             <div className={styles.scheduleBox}>
                               <p className={styles.scheduleHint}>
-                                Edit a month&apos;s amount then Save to lock it
-                                (remaining months auto-adjust). Pause skips that
-                                month in Monthly Payroll; Resume deducts again.
+                                Edit amount, Mark paid, or Pause/Resume. Paid
+                                months count toward progress; Pause skips
+                                Monthly Payroll deduction.
                               </p>
                               <table className={styles.scheduleTable}>
                                 <thead>
@@ -715,46 +732,70 @@ export default function LoanAdvanceRegisterPanel({
                                                     Edit
                                                   </button>
                                                 ) : null}
-                                                {paidRow ? null : paused ? (
-                                                  <button
-                                                    type="button"
-                                                    className={styles.resumeBtn}
-                                                    disabled={
-                                                      busyKey === key ||
-                                                      editingKey != null
-                                                    }
-                                                    onClick={() =>
-                                                      void runPauseResume(
-                                                        r,
-                                                        [s.month],
-                                                        "pending",
-                                                        key,
-                                                      )
-                                                    }
-                                                  >
-                                                    Resume
-                                                  </button>
+                                                {paidRow ? (
+                                                  <span className={styles.empMeta}>
+                                                    Paid
+                                                  </span>
                                                 ) : (
-                                                  <button
-                                                    type="button"
-                                                    className={styles.pauseBtn}
-                                                    disabled={
-                                                      busyKey === key ||
-                                                      editingKey != null
-                                                    }
-                                                    onClick={() =>
-                                                      void runPauseResume(
-                                                        r,
-                                                        [s.month],
-                                                        "stop",
-                                                        key,
-                                                      )
-                                                    }
-                                                  >
-                                                    Pause
-                                                  </button>
+                                                  <>
+                                                    <button
+                                                      type="button"
+                                                      className={styles.resumeBtn}
+                                                      disabled={
+                                                        busyKey === key ||
+                                                        editingKey != null
+                                                      }
+                                                      onClick={() =>
+                                                        void markInstallmentPaid(
+                                                          r,
+                                                          s.month,
+                                                          key,
+                                                        )
+                                                      }
+                                                    >
+                                                      Mark paid
+                                                    </button>
+                                                    {paused ? (
+                                                      <button
+                                                        type="button"
+                                                        className={styles.resumeBtn}
+                                                        disabled={
+                                                          busyKey === key ||
+                                                          editingKey != null
+                                                        }
+                                                        onClick={() =>
+                                                          void runPauseResume(
+                                                            r,
+                                                            [s.month],
+                                                            "pending",
+                                                            key,
+                                                          )
+                                                        }
+                                                      >
+                                                        Resume
+                                                      </button>
+                                                    ) : (
+                                                      <button
+                                                        type="button"
+                                                        className={styles.pauseBtn}
+                                                        disabled={
+                                                          busyKey === key ||
+                                                          editingKey != null
+                                                        }
+                                                        onClick={() =>
+                                                          void runPauseResume(
+                                                            r,
+                                                            [s.month],
+                                                            "stop",
+                                                            key,
+                                                          )
+                                                        }
+                                                      >
+                                                        Pause
+                                                      </button>
+                                                    )}
+                                                  </>
                                                 )}
-                                                {paidRow ? "—" : null}
                                               </>
                                             )}
                                           </div>

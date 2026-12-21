@@ -24,7 +24,9 @@ import {
   totalMonthlyDeduction,
 } from "@/lib/loan-advance-balances";
 import {
+  markMonthDeductionsPaid,
   syncAdvanceLedger,
+  syncLoanInstallmentFromLegacy,
   syncNewLoanFromLegacy,
 } from "@/lib/employee-financial-history";
 
@@ -156,19 +158,31 @@ async function createLoanInstallments(
   loanAmount: number,
   installments: number,
   startMonth: string,
+  paidCount = 0,
 ) {
   const empIdNum = Number(employeeId);
   const empId = Number.isFinite(empIdNum) ? empIdNum : employeeId;
   const perMonth = Math.round((loanAmount / installments) * 100) / 100;
+  const paidN = Math.max(0, Math.min(installments, Math.floor(paidCount) || 0));
   const [y, m] = startMonth.split("-").map(Number);
+  const months: string[] = [];
   for (let i = 0; i < installments; i++) {
     const d = new Date(y, m - 1 + i, 1);
     const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    months.push(month);
+    const isPaid = i < paidN;
     await pool.query(
       `INSERT INTO loan_installments
        (employee_id, month, original_amount, paid_amount, payable_this_month, status, created_at, updated_at)
-       VALUES (?, ?, ?, 0, ?, 'pending', NOW(), NOW())`,
-      [empId, month, perMonth, perMonth],
+       VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+      [
+        empId,
+        month,
+        perMonth,
+        isPaid ? perMonth : 0,
+        perMonth,
+        isPaid ? "paid" : "pending",
+      ],
     );
   }
   await syncNewLoanFromLegacy({
@@ -178,6 +192,16 @@ async function createLoanInstallments(
     startMonth,
     perMonth,
   });
+  // Mirror paid months into history ledger (syncNewLoan always inserts pending).
+  for (let i = 0; i < paidN; i++) {
+    await syncLoanInstallmentFromLegacy({
+      employeeId: empId,
+      month: months[i],
+      payable: perMonth,
+      status: "paid",
+      paidAmount: perMonth,
+    });
+  }
 }
 
 export async function GET(req: NextRequest) {
@@ -408,6 +432,15 @@ export async function POST(req: NextRequest) {
       installments,
       start_month,
       reason,
+      create_approved,
+      createApproved,
+      asAdmin,
+      viewerId,
+      decidedByName,
+      paid_installments,
+      paidInstallments,
+      admin_remark,
+      ceo_remarks,
     } = body;
 
     if (!employee_id || !request_type || !amount) {
@@ -429,9 +462,11 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
+
+    const loanInstallmentCount =
+      request_type === "loan" ? parseInt(String(installments), 10) : 1;
     if (request_type === "loan") {
-      const n = parseInt(String(installments), 10);
-      if (isNaN(n) || n < 1) {
+      if (isNaN(loanInstallmentCount) || loanInstallmentCount < 1) {
         return NextResponse.json(
           { success: false, error: "Installments required for loan" },
           { status: 400 },
@@ -445,23 +480,144 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    await query(
+    const adminCreate =
+      create_approved === true ||
+      create_approved === 1 ||
+      create_approved === "1" ||
+      createApproved === true ||
+      createApproved === 1 ||
+      createApproved === "1";
+    const adminFlag =
+      asAdmin === true || asAdmin === 1 || asAdmin === "1" || asAdmin === "true";
+
+    if (adminCreate && !adminFlag) {
+      return NextResponse.json(
+        { success: false, error: "Admin create requires asAdmin" },
+        { status: 403 },
+      );
+    }
+
+    const paidN = Math.max(
+      0,
+      Math.floor(
+        Number(
+          paid_installments ??
+            paidInstallments ??
+            0,
+        ) || 0,
+      ),
+    );
+    if (request_type === "loan" && paidN > loanInstallmentCount) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Paid installments cannot exceed total installments",
+        },
+        { status: 400 },
+      );
+    }
+    if (request_type === "advance" && paidN > 1) {
+      return NextResponse.json(
+        { success: false, error: "Advance has only one recovery" },
+        { status: 400 },
+      );
+    }
+
+    const empName = String(employee_name || "Employee").trim() || "Employee";
+    const reasonText = String(reason || "").trim();
+    const remarks = String(ceo_remarks ?? admin_remark ?? "").trim();
+    const decisionById =
+      String(viewerId || "admin").trim() || "admin";
+    const decisionByName =
+      String(decidedByName || "").trim() ||
+      (decisionById === "admin" ? "Admin" : decisionById);
+
+    if (!adminCreate) {
+      await query(
+        `INSERT INTO ${FINANCIAL_REQUESTS_TABLE}
+         (employee_id, employee_name, request_type, amount, installments, start_month, reason, status, requested_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NOW(), NOW())`,
+        [
+          String(employee_id),
+          empName,
+          request_type,
+          parsedAmount,
+          request_type === "loan" ? loanInstallmentCount : null,
+          request_type === "loan" ? start_month : null,
+          reasonText,
+        ],
+      );
+      broadcastFinancialRequestUpdate();
+      return NextResponse.json({ success: true });
+    }
+
+    // Admin: create already-approved loan/advance (with optional paid progress).
+    const [insertResult]: any = await query(
       `INSERT INTO ${FINANCIAL_REQUESTS_TABLE}
-       (employee_id, employee_name, request_type, amount, installments, start_month, reason, status, requested_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NOW(), NOW())`,
+       (employee_id, employee_name, request_type, amount, installments, start_month, reason, status,
+        admin_remark, ceo_remarks, decision_by_employee_id, decision_by_name, decision_at,
+        requested_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?, NOW(), NOW(), NOW())`,
       [
         String(employee_id),
-        employee_name || "Employee",
+        empName,
         request_type,
         parsedAmount,
-        request_type === "loan" ? parseInt(String(installments), 10) : null,
+        request_type === "loan" ? loanInstallmentCount : null,
         request_type === "loan" ? start_month : null,
-        reason || "",
+        reasonText || "Added by admin",
+        remarks || "Added by admin",
+        remarks || "Added by admin",
+        decisionById,
+        decisionByName,
       ],
     );
+    const newId = Number(insertResult?.insertId) || null;
+
+    const meta = await fetchEmployeePayrollMeta(String(employee_id));
+    if (request_type === "advance") {
+      const empIdNum = Number(employee_id);
+      const empId = Number.isFinite(empIdNum) ? empIdNum : String(employee_id);
+      const payrollMonth = new Date().toISOString().slice(0, 7);
+      await query(
+        `INSERT INTO advance_salary (employee_id, employee_name, pseudonym, department, advance_amount, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, NOW(), NOW())`,
+        [
+          empId,
+          empName || meta?.employee_name || "Employee",
+          meta?.pseudonym || null,
+          meta?.department_name || "—",
+          parsedAmount,
+        ],
+      );
+      await syncAdvanceLedger({
+        employeeId: empId,
+        payrollMonth,
+        amount: parsedAmount,
+      });
+      if (paidN >= 1) {
+        // Already recovered — clear live payroll advance and mark ledger paid.
+        await query(
+          `UPDATE advance_salary SET advance_amount = 0, updated_at = NOW()
+           WHERE employee_id = ?`,
+          [empId],
+        ).catch(() => undefined);
+        await markMonthDeductionsPaid(empId, payrollMonth);
+      }
+    } else if (request_type === "loan") {
+      const startMonth =
+        start_month || nextMonth(new Date().toISOString().slice(0, 7));
+      await createLoanInstallments(
+        String(employee_id),
+        parsedAmount,
+        loanInstallmentCount,
+        startMonth,
+        paidN,
+      );
+    }
 
     broadcastFinancialRequestUpdate();
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, id: newId, paid_installments: paidN });
   } catch (error) {
     return NextResponse.json(
       {
@@ -590,6 +746,7 @@ export async function PATCH(req: NextRequest) {
           parseFloat(String(existing.amount)),
           installments,
           startMonth,
+          0,
         );
       }
     }
