@@ -67,7 +67,30 @@ export const DEFAULT_GUARD_KEYWORDS = [
   "xnxx",
   "adult video",
   "harassment",
+  // Roman Urdu / Hindi workplace abuse (Notepad / chat often uses these)
+  "besharam",
+  "bagairat",
+  "baghairat",
+  "kutta",
+  "kutte",
+  "kutti",
+  "harami",
+  "haramzada",
+  "randi",
+  "chutiya",
+  "gandu",
 ];
+
+/** Always kept even if an older saved Words list omitted them. */
+const CORE_KEYWORD_VARIANTS = [
+  "fuck",
+  "fucking",
+  "fucked",
+  "besharam",
+  "kutta",
+  "kutte",
+  "harami",
+] as const;
 
 export const DEFAULT_GUARD_WEBSITES = [
   "pornhub.com",
@@ -186,7 +209,7 @@ export async function getGuardKeywordWatchSettings(): Promise<GuardKeywordWatchS
 
   const keywords = parseListOrDefault(keywordsRaw, DEFAULT_GUARD_KEYWORDS);
   // Ensure core variants exist even if an older saved list omitted them.
-  for (const must of ["fucked", "fucking", "fuck"] as const) {
+  for (const must of CORE_KEYWORD_VARIANTS) {
     if (!keywords.some((k) => k.toLowerCase() === must)) keywords.push(must);
   }
 
