@@ -15,4 +15,9 @@ export async function register() {
     "./lib/register-guard-screenshot-retention-cron"
   );
   registerGuardScreenshotRetentionCron();
+
+  const { registerGuardPolicyTicketRetentionCron } = await import(
+    "./lib/register-guard-policy-ticket-retention-cron"
+  );
+  registerGuardPolicyTicketRetentionCron();
 }
