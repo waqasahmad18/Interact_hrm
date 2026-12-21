@@ -10,7 +10,13 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { cleanOcrText } = require("./cleanText");
-const { summarizeImage, readVisibleTextForPolicy, loadEnvFile } = require("./summarize");
+const {
+  summarizeImage,
+  readVisibleTextForPolicy,
+  loadEnvFile,
+  hasCloudVisionKey,
+  visionPolicyMode,
+} = require("./summarize");
 
 const MODES = new Set(["summary", "raw", "clean", "paragraph", "lines"]);
 const TESSDATA = path.join(__dirname, "..", "tessdata");
@@ -33,19 +39,32 @@ async function shrinkForSummary(data, filename) {
   }
 }
 
-/** Slightly sharper shrink for policy vision read (typed words must stay legible). */
+/**
+ * Small JPEG for free-tier vision (cloud) — low bandwidth, low server CPU.
+ * 896px is enough to read typed chat / editor text without hammering RAM.
+ */
 async function shrinkForPolicyVision(data, filename) {
   try {
     const sharp = require("sharp");
     const out = await sharp(data, { failOn: "none", limitInputPixels: 80_000_000 })
       .rotate()
-      .resize({ width: 1280, height: 1280, fit: "inside", withoutEnlargement: true })
-      .jpeg({ quality: 62 })
+      .resize({ width: 896, height: 896, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 48 })
       .toBuffer();
     return { data: out, filename: "policy-read.jpg" };
   } catch {
     return { data, filename };
   }
+}
+
+function ocrLooksWeak(ocr) {
+  const text = String(ocr?.text || "").trim();
+  const quality = Number(ocr?.quality);
+  const words = Array.isArray(ocr?.words) ? ocr.words : [];
+  if (text.length < 40) return true;
+  if (Number.isFinite(quality) && quality < 42) return true;
+  if (words.length < 4) return true;
+  return false;
 }
 
 /** Vision tokens become high-confidence trusted words for keyword proof. */
@@ -307,33 +326,13 @@ async function scanImageBuffer(data, filename, opts = {}) {
   };
 }
 
-/**
- * Guard policy scan: Tesseract OCR + vision screenshot read (when API key present).
- * Never depends on OCR alone when vision can look at the image.
- */
-async function scanImageForPolicy(data, filename, opts = {}) {
-  loadEnvFile();
-  const lang = String(opts.lang || "eng").trim() || "eng";
-
-  const ocrPromise = ocrBuffer(data, filename, lang, "lines");
-  const visionPromise = (async () => {
-    try {
-      const prepared = await shrinkForPolicyVision(data, filename);
-      return await readVisibleTextForPolicy(prepared.data, prepared.filename);
-    } catch {
-      return null;
-    }
-  })();
-
-  const [ocr, vision] = await Promise.all([ocrPromise, visionPromise]);
+function mergeOcrAndVision(ocr, vision) {
   const visionText = vision && vision.text ? String(vision.text).trim() : "";
   const visionProvider = vision && vision.provider ? String(vision.provider) : null;
+  const ocrText = String(ocr?.text || "");
+  const mergedText = [ocrText.trim(), visionText].filter(Boolean).join("\n\n");
 
-  const mergedText = [String(ocr.text || "").trim(), visionText]
-    .filter(Boolean)
-    .join("\n\n");
-
-  const ocrWords = Array.isArray(ocr.words) ? ocr.words : [];
+  const ocrWords = Array.isArray(ocr?.words) ? ocr.words : [];
   const visionWords = visionText ? visionTextToTrustedWords(visionText) : [];
   const wordMap = new Map();
   for (const w of [...ocrWords, ...visionWords]) {
@@ -349,24 +348,84 @@ async function scanImageForPolicy(data, filename, opts = {}) {
   }
 
   return {
-    text: mergedText || String(ocr.text || ""),
+    text: mergedText || ocrText,
     mode: "lines",
     provider: visionText
-      ? `tesseract+${visionProvider || "vision"}`
+      ? ocrText
+        ? `tesseract+${visionProvider || "vision"}`
+        : visionProvider || "vision"
       : "tesseract",
     words: [...wordMap.values()],
-    quality: ocr.quality,
-    meanConfidence: ocr.meanConfidence,
-    passes: ocr.passes,
-    darkUi: ocr.darkUi,
+    quality: ocr?.quality ?? null,
+    meanConfidence: ocr?.meanConfidence ?? null,
+    passes: ocr?.passes ?? 0,
+    darkUi: Boolean(ocr?.darkUi),
     visionText: visionText || "",
     visionAssisted: Boolean(visionText),
-    ocrText: String(ocr.text || ""),
+    ocrText,
   };
+}
+
+async function runPolicyVision(data, filename) {
+  if (!hasCloudVisionKey()) return null;
+  try {
+    const prepared = await shrinkForPolicyVision(data, filename);
+    return await readVisibleTextForPolicy(prepared.data, prepared.filename);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Guard policy scan — keeps the HRM box light:
+ * - Default: local Tesseract only (no cloud call).
+ * - vision=only: cloud read only (used after OCR miss).
+ * - vision=always / if_weak: optional; prefer on_miss in the parent.
+ *
+ * Vision always hits Gemini/Groq cloud — never a local LLM on this server.
+ */
+async function scanImageForPolicy(data, filename, opts = {}) {
+  loadEnvFile();
+  const lang = String(opts.lang || "eng").trim() || "eng";
+  const vision =
+    opts.vision != null
+      ? String(opts.vision).toLowerCase()
+      : visionPolicyMode() === "always"
+        ? "always"
+        : visionPolicyMode() === "if_weak"
+          ? "if_weak"
+          : "off";
+
+  if (vision === "only") {
+    const v = await runPolicyVision(data, filename);
+    return mergeOcrAndVision(
+      {
+        text: "",
+        words: [],
+        quality: null,
+        meanConfidence: null,
+        passes: 0,
+        darkUi: false,
+      },
+      v,
+    );
+  }
+
+  const ocr = await ocrBuffer(data, filename, lang, "lines");
+
+  let v = null;
+  if (vision === "always") {
+    v = await runPolicyVision(data, filename);
+  } else if (vision === "if_weak" && ocrLooksWeak(ocr)) {
+    v = await runPolicyVision(data, filename);
+  }
+
+  return mergeOcrAndVision(ocr, v);
 }
 
 module.exports = {
   scanImageBuffer,
   scanImageForPolicy,
   MIN_WORD_CONF,
+  visionTextToTrustedWords,
 };

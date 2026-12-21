@@ -2,10 +2,12 @@
  * One screenshot scan in its own process.
  * A crash here must not take down the HRM server.
  *
- * Policy path: dual Tesseract OCR + vision screenshot read (when API key set).
- *
- *   node run-scan.js /absolute/path/to/image.jpg
- * Prints one JSON object to stdout (text + trusted words + quality + vision).
+ * Default: local Tesseract only (light on RAM).
+ * Optional vision (cloud Gemini/Groq — not a local LLM):
+ *   node run-scan.js /abs/image.jpg off
+ *   node run-scan.js /abs/image.jpg only      # vision only (after OCR miss)
+ *   node run-scan.js /abs/image.jpg if_weak
+ *   node run-scan.js /abs/image.jpg always
  */
 
 const fs = require("fs");
@@ -15,9 +17,21 @@ const { scanImageForPolicy } = require("./lib/scanImage");
 async function main() {
   const file = process.argv[2];
   if (!file) throw new Error("image path required");
+  const visionArg = String(process.argv[3] || process.env.GUARD_SCAN_VISION || "off")
+    .trim()
+    .toLowerCase();
+  const vision =
+    visionArg === "only" ||
+    visionArg === "always" ||
+    visionArg === "if_weak" ||
+    visionArg === "off"
+      ? visionArg
+      : "off";
+
   const buf = fs.readFileSync(file);
   const scanned = await scanImageForPolicy(buf, path.basename(file), {
     lang: "eng",
+    vision,
   });
   process.stdout.write(
     JSON.stringify({

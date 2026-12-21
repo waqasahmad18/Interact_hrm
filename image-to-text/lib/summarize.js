@@ -132,18 +132,22 @@ async function visionWithGemini(imageBuffer, mimeType, prompt, maxTokens) {
   return text;
 }
 
-async function visionWithOpenAI(imageBuffer, mimeType, prompt, maxTokens) {
-  const key = process.env.OPENAI_API_KEY;
-  if (!key) return null;
+async function visionWithOpenAICompat(
+  imageBuffer,
+  mimeType,
+  prompt,
+  maxTokens,
+  opts,
+) {
+  const { apiKey, model, baseUrl, label } = opts;
+  if (!apiKey) return null;
 
-  const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
   const dataUrl = `data:${mimeType};base64,${imageBuffer.toString("base64")}`;
-
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+  const res = await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${key}`,
+      Authorization: `Bearer ${apiKey}`,
     },
     signal: AbortSignal.timeout(28000),
     body: JSON.stringify({
@@ -165,12 +169,61 @@ async function visionWithOpenAI(imageBuffer, mimeType, prompt, maxTokens) {
   const json = await res.json();
   if (!res.ok) {
     const msg = json.error?.message || JSON.stringify(json);
-    throw new Error(`OpenAI error: ${msg}`);
+    throw new Error(`${label} error: ${msg}`);
   }
 
   const text = json.choices?.[0]?.message?.content?.trim();
-  if (!text) throw new Error("OpenAI returned empty vision text");
+  if (!text) throw new Error(`${label} returned empty vision text`);
   return text;
+}
+
+async function visionWithOpenAI(imageBuffer, mimeType, prompt, maxTokens) {
+  return visionWithOpenAICompat(imageBuffer, mimeType, prompt, maxTokens, {
+    apiKey: process.env.OPENAI_API_KEY,
+    model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+    baseUrl: "https://api.openai.com/v1",
+    label: "OpenAI",
+  });
+}
+
+/** Free tier: https://console.groq.com — vision without loading the HRM server. */
+async function visionWithGroq(imageBuffer, mimeType, prompt, maxTokens) {
+  return visionWithOpenAICompat(imageBuffer, mimeType, prompt, maxTokens, {
+    apiKey: process.env.GROQ_API_KEY,
+    model: process.env.GROQ_VISION_MODEL || "qwen/qwen3.8-27b",
+    baseUrl: "https://api.groq.com/openai/v1",
+    label: "Groq",
+  });
+}
+
+function hasCloudVisionKey() {
+  return Boolean(
+    process.env.GEMINI_API_KEY ||
+      process.env.GROQ_API_KEY ||
+      process.env.OPENAI_API_KEY,
+  );
+}
+
+/**
+ * Free-first provider order (cloud only — never a local LLM on the HRM box):
+ * 1) Gemini AI Studio free key
+ * 2) Groq free vision
+ * 3) OpenAI (paid) last resort
+ */
+async function visionWithPreferredProvider(imageBuffer, mimeType, prompt, maxTokens) {
+  if (process.env.GEMINI_API_KEY) {
+    const text = await visionWithGemini(imageBuffer, mimeType, prompt, maxTokens);
+    return { text, provider: "gemini" };
+  }
+  if (process.env.GROQ_API_KEY) {
+    const text = await visionWithGroq(imageBuffer, mimeType, prompt, maxTokens);
+    return { text, provider: "groq" };
+  }
+  if (process.env.OPENAI_API_KEY) {
+    const text = await visionWithOpenAI(imageBuffer, mimeType, prompt, maxTokens);
+    return { text, provider: "openai" };
+  }
+  return null;
 }
 
 /**
@@ -179,20 +232,18 @@ async function visionWithOpenAI(imageBuffer, mimeType, prompt, maxTokens) {
 async function summarizeImage(imageBuffer, filename = "image.png") {
   loadEnvFile();
   const mimeType = mimeFromName(filename);
-
-  if (process.env.GEMINI_API_KEY) {
-    const text = await visionWithGemini(imageBuffer, mimeType, SUMMARY_PROMPT, 160);
-    return { text, provider: "gemini" };
-  }
-
-  if (process.env.OPENAI_API_KEY) {
-    const text = await visionWithOpenAI(imageBuffer, mimeType, SUMMARY_PROMPT, 160);
-    return { text, provider: "openai" };
-  }
-
-  throw new Error(
-    "Readable summary needs an API key. Create a .env file with GEMINI_API_KEY=... (free from Google AI Studio) or OPENAI_API_KEY=...",
+  const result = await visionWithPreferredProvider(
+    imageBuffer,
+    mimeType,
+    SUMMARY_PROMPT,
+    160,
   );
+  if (!result) {
+    throw new Error(
+      "Readable summary needs a free key: GEMINI_API_KEY (aistudio.google.com/apikey) or GROQ_API_KEY (console.groq.com). OPENAI_API_KEY also works but is paid.",
+    );
+  }
+  return result;
 }
 
 function normalizePolicyVisionText(raw) {
@@ -204,43 +255,44 @@ function normalizePolicyVisionText(raw) {
   return text;
 }
 
+/** GUARD_VISION_POLICY: off | 0 | on_miss (default) | always | if_weak */
+function visionPolicyMode() {
+  const raw = String(process.env.GUARD_VISION_POLICY || "on_miss")
+    .trim()
+    .toLowerCase();
+  if (raw === "0" || raw === "off" || raw === "false" || raw === "never") {
+    return "off";
+  }
+  if (raw === "always" || raw === "1" || raw === "on" || raw === "true") {
+    return "always";
+  }
+  if (raw === "if_weak" || raw === "weak") return "if_weak";
+  return "on_miss";
+}
+
 /**
  * Look at the screenshot (vision) and extract visible text for Guard policy.
- * Returns null when no API key / disabled / empty — callers keep OCR-only.
+ * Cloud APIs only — keeps HRM RAM free. Returns null when disabled / no key.
  * @returns {Promise<{ text: string, provider: string } | null>}
  */
 async function readVisibleTextForPolicy(imageBuffer, filename = "image.jpg") {
   loadEnvFile();
-  if (String(process.env.GUARD_VISION_POLICY || "1").trim() === "0") {
-    return null;
-  }
+  if (visionPolicyMode() === "off") return null;
+  if (!hasCloudVisionKey()) return null;
+
   const mimeType = mimeFromName(filename);
+  // Keep output short — free-tier token budget + faster responses.
+  const result = await visionWithPreferredProvider(
+    imageBuffer,
+    mimeType,
+    POLICY_READ_PROMPT,
+    450,
+  );
+  if (!result) return null;
 
-  let text = null;
-  let provider = null;
-  if (process.env.GEMINI_API_KEY) {
-    text = await visionWithGemini(
-      imageBuffer,
-      mimeType,
-      POLICY_READ_PROMPT,
-      900,
-    );
-    provider = "gemini";
-  } else if (process.env.OPENAI_API_KEY) {
-    text = await visionWithOpenAI(
-      imageBuffer,
-      mimeType,
-      POLICY_READ_PROMPT,
-      900,
-    );
-    provider = "openai";
-  } else {
-    return null;
-  }
-
-  const cleaned = normalizePolicyVisionText(text);
+  const cleaned = normalizePolicyVisionText(result.text);
   if (!cleaned) return null;
-  return { text: cleaned, provider };
+  return { text: cleaned, provider: result.provider };
 }
 
 module.exports = {
@@ -248,4 +300,6 @@ module.exports = {
   readVisibleTextForPolicy,
   loadEnvFile,
   normalizePolicyVisionText,
+  hasCloudVisionKey,
+  visionPolicyMode,
 };

@@ -917,7 +917,26 @@ export type OcrScanFileResult = {
   provider: string;
 };
 
-function ocrScanFromFile(absPath: string): Promise<OcrScanFileResult> {
+type PolicyScanVisionMode = "off" | "only" | "always" | "if_weak";
+
+function policyVisionModeFromEnv(): "off" | "on_miss" | "always" | "if_weak" {
+  const raw = String(process.env.GUARD_VISION_POLICY || "on_miss")
+    .trim()
+    .toLowerCase();
+  if (raw === "0" || raw === "off" || raw === "false" || raw === "never") {
+    return "off";
+  }
+  if (raw === "always" || raw === "1" || raw === "on" || raw === "true") {
+    return "always";
+  }
+  if (raw === "if_weak" || raw === "weak") return "if_weak";
+  return "on_miss";
+}
+
+function ocrScanFromFile(
+  absPath: string,
+  vision: PolicyScanVisionMode = "off",
+): Promise<OcrScanFileResult> {
   const script = path.join(process.cwd(), "image-to-text", "run-scan.js");
   return new Promise((resolve, reject) => {
     // Staging is ~2GB RAM — keep OCR child heap modest (override via env).
@@ -925,14 +944,16 @@ function ocrScanFromFile(absPath: string): Promise<OcrScanFileResult> {
       128,
       Math.min(448, Number(process.env.GUARD_SS_OCR_HEAP_MB || 256) || 256),
     );
+    // Vision-only child needs almost no heap (cloud API + small JPEG).
+    const heap = vision === "only" ? Math.min(192, ocrHeap) : ocrHeap;
     execFile(
       process.execPath,
-      [`--max-old-space-size=${ocrHeap}`, script, absPath],
+      [`--max-old-space-size=${heap}`, script, absPath, vision],
       {
         cwd: process.cwd(),
         env: process.env,
-        // Dual-pass OCR + optional vision read.
-        timeout: 120_000,
+        // OCR alone ~90s; vision-only cloud call usually <30s.
+        timeout: vision === "only" ? 45_000 : 100_000,
         maxBuffer: 4 * 1024 * 1024,
       },
       (err, stdout) => {
@@ -991,6 +1012,25 @@ function ocrScanFromFile(absPath: string): Promise<OcrScanFileResult> {
       }
     );
   });
+}
+
+function mergeTrustedWords(
+  a: OcrTrustedWord[],
+  b: OcrTrustedWord[],
+): OcrTrustedWord[] {
+  const map = new Map<string, OcrTrustedWord>();
+  for (const w of [...a, ...b]) {
+    const key = String(w.text || "").trim().toLowerCase();
+    if (!key) continue;
+    const prev = map.get(key);
+    if (!prev || Number(w.confidence) > Number(prev.confidence)) {
+      map.set(key, {
+        text: String(w.text || "").trim(),
+        confidence: Number(w.confidence) || 0,
+      });
+    }
+  }
+  return [...map.values()];
 }
 
 export type KeywordAlertInput = {
@@ -1360,7 +1400,7 @@ export async function scanScreenshotForKeywordAlerts(
     }
     scanning.add(scanKey);
     try {
-      // Fresh dual-pass OCR + vision screenshot read when possible.
+      // Light path: local OCR first. Cloud vision only on miss (free Gemini/Groq).
       let text = typeof input.ocrText === "string" ? input.ocrText : "";
       let trustedWords = Array.isArray(input.ocrWords) ? input.ocrWords : [];
       let quality =
@@ -1368,24 +1408,55 @@ export async function scanScreenshotForKeywordAlerts(
           ? null
           : Number(input.ocrQuality);
       let visionAssisted = Boolean(input.visionAssisted);
+      const visionMode = policyVisionModeFromEnv();
 
-      // Ingest path (no precomputed text) always runs OCR+vision child scan.
-      // Image→Text may pass already-merged scan output to avoid a second vision call.
       const needsFreshScan =
         input.ocrText == null || !String(text || "").trim();
       if (needsFreshScan) {
-        const scanned = await ocrScanFromFile(abs);
+        const firstVision: PolicyScanVisionMode =
+          visionMode === "always"
+            ? "always"
+            : visionMode === "if_weak"
+              ? "if_weak"
+              : "off";
+        const scanned = await ocrScanFromFile(abs, firstVision);
         text = scanned.text || text;
         trustedWords = scanned.words.length ? scanned.words : trustedWords;
         if (quality == null) quality = scanned.quality;
         visionAssisted = visionAssisted || scanned.visionAssisted;
       }
 
-      const hit = evaluateTextPolicy(text, settings, {
+      let hit = evaluateTextPolicy(text, settings, {
         trustedWords,
         quality,
         visionAssisted,
       });
+
+      // OCR miss → one small cloud vision read (not every screenshot).
+      if (
+        !hit &&
+        !visionAssisted &&
+        (visionMode === "on_miss" || visionMode === "if_weak")
+      ) {
+        try {
+          const visionScan = await ocrScanFromFile(abs, "only");
+          if (visionScan.visionText || visionScan.text) {
+            text = [text, visionScan.visionText || visionScan.text]
+              .filter((p) => String(p || "").trim())
+              .join("\n\n");
+            trustedWords = mergeTrustedWords(trustedWords, visionScan.words);
+            visionAssisted = true;
+            hit = evaluateTextPolicy(text, settings, {
+              trustedWords,
+              quality,
+              visionAssisted: true,
+            });
+          }
+        } catch {
+          /* keep OCR-only result */
+        }
+      }
+
       if (!hit) {
         return { ok: true, skipped: true, reason: "no_match" };
       }

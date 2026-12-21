@@ -15,7 +15,7 @@ Every screenshot OCR / Image→Text path **must** evaluate Guard Policy restrict
 3. **Uploads / docs** (file extensions + upload phrases)
 4. **Apps** (when present in scan text / activity)
 
-Policy scan uses `run-scan.js` → `scanImageForPolicy` (Tesseract dual-pass **and** vision read when `GEMINI_API_KEY` / `OPENAI_API_KEY` is set). Do not strip the vision path.
+Policy scan uses local Tesseract first (light on the HRM box). Cloud vision (free Gemini / Groq) runs only on OCR miss by default (`GUARD_VISION_POLICY=on_miss`). Never run a local LLM for this — it would thrash staging RAM.
 
 ## Do not
 
