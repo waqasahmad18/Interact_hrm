@@ -278,10 +278,10 @@ export default function LoanAdvanceEmployeesHistoryPanel({
         <table className={styles.table}>
           <thead>
             <tr>
-              <th>Employee ID</th>
+              <th>ID</th>
               <th>Name</th>
               <th>Pseudo</th>
-              <th>Department</th>
+              <th>Dept</th>
               <th>Requested Date</th>
               <th>Approved Date</th>
               <th>Loans</th>
