@@ -10,7 +10,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { cleanOcrText } = require("./cleanText");
-const { summarizeImage, loadEnvFile } = require("./summarize");
+const { summarizeImage, readVisibleTextForPolicy, loadEnvFile } = require("./summarize");
 
 const MODES = new Set(["summary", "raw", "clean", "paragraph", "lines"]);
 const TESSDATA = path.join(__dirname, "..", "tessdata");
@@ -31,6 +31,37 @@ async function shrinkForSummary(data, filename) {
   } catch {
     return { data, filename };
   }
+}
+
+/** Slightly sharper shrink for policy vision read (typed words must stay legible). */
+async function shrinkForPolicyVision(data, filename) {
+  try {
+    const sharp = require("sharp");
+    const out = await sharp(data, { failOn: "none", limitInputPixels: 80_000_000 })
+      .rotate()
+      .resize({ width: 1280, height: 1280, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 62 })
+      .toBuffer();
+    return { data: out, filename: "policy-read.jpg" };
+  } catch {
+    return { data, filename };
+  }
+}
+
+/** Vision tokens become high-confidence trusted words for keyword proof. */
+function visionTextToTrustedWords(text) {
+  const out = [];
+  const seen = new Set();
+  for (const raw of String(text || "").split(/[^A-Za-z0-9\u0600-\u06FF'+.-]+/)) {
+    const t = String(raw || "").trim();
+    if (t.length < 2) continue;
+    const key = t.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ text: t, confidence: 92 });
+    if (out.length >= 400) break;
+  }
+  return out;
 }
 
 async function imageIsMostlyDark(data) {
@@ -276,4 +307,66 @@ async function scanImageBuffer(data, filename, opts = {}) {
   };
 }
 
-module.exports = { scanImageBuffer, MIN_WORD_CONF };
+/**
+ * Guard policy scan: Tesseract OCR + vision screenshot read (when API key present).
+ * Never depends on OCR alone when vision can look at the image.
+ */
+async function scanImageForPolicy(data, filename, opts = {}) {
+  loadEnvFile();
+  const lang = String(opts.lang || "eng").trim() || "eng";
+
+  const ocrPromise = ocrBuffer(data, filename, lang, "lines");
+  const visionPromise = (async () => {
+    try {
+      const prepared = await shrinkForPolicyVision(data, filename);
+      return await readVisibleTextForPolicy(prepared.data, prepared.filename);
+    } catch {
+      return null;
+    }
+  })();
+
+  const [ocr, vision] = await Promise.all([ocrPromise, visionPromise]);
+  const visionText = vision && vision.text ? String(vision.text).trim() : "";
+  const visionProvider = vision && vision.provider ? String(vision.provider) : null;
+
+  const mergedText = [String(ocr.text || "").trim(), visionText]
+    .filter(Boolean)
+    .join("\n\n");
+
+  const ocrWords = Array.isArray(ocr.words) ? ocr.words : [];
+  const visionWords = visionText ? visionTextToTrustedWords(visionText) : [];
+  const wordMap = new Map();
+  for (const w of [...ocrWords, ...visionWords]) {
+    const key = String(w.text || "").trim().toLowerCase();
+    if (!key) continue;
+    const prev = wordMap.get(key);
+    if (!prev || Number(w.confidence) > Number(prev.confidence)) {
+      wordMap.set(key, {
+        text: String(w.text || "").trim(),
+        confidence: Number(w.confidence) || 0,
+      });
+    }
+  }
+
+  return {
+    text: mergedText || String(ocr.text || ""),
+    mode: "lines",
+    provider: visionText
+      ? `tesseract+${visionProvider || "vision"}`
+      : "tesseract",
+    words: [...wordMap.values()],
+    quality: ocr.quality,
+    meanConfidence: ocr.meanConfidence,
+    passes: ocr.passes,
+    darkUi: ocr.darkUi,
+    visionText: visionText || "",
+    visionAssisted: Boolean(visionText),
+    ocrText: String(ocr.text || ""),
+  };
+}
+
+module.exports = {
+  scanImageBuffer,
+  scanImageForPolicy,
+  MIN_WORD_CONF,
+};

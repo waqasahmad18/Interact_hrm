@@ -26,10 +26,15 @@ function cachePathFor(relativePath: string): string {
   return abs;
 }
 
+const SCAN_CACHE_VERSION = 2; // OCR + vision read
+
 type OcrCachePayload = {
   text: string;
   words?: { text: string; confidence: number }[];
   quality?: number | null;
+  visionAssisted?: boolean;
+  provider?: string;
+  scanVersion?: number;
   mtimeMs: number;
 };
 
@@ -41,6 +46,8 @@ async function readCache(
     const raw = await fs.readFile(cachePathFor(relativePath), "utf8");
     const saved = JSON.parse(raw) as OcrCachePayload;
     if (saved.mtimeMs !== imageMtimeMs || !saved.text) return null;
+    // Drop pre-vision OCR-only caches so policy can re-read the screenshot.
+    if (Number(saved.scanVersion) !== SCAN_CACHE_VERSION) return null;
     return saved;
   } catch {
     return null;
@@ -68,6 +75,7 @@ type ScanResult = {
   note?: string;
   words?: { text: string; confidence: number }[];
   quality?: number | null;
+  visionAssisted?: boolean;
 };
 
 function scanInChild(absPath: string): Promise<ScanResult> {
@@ -79,8 +87,8 @@ function scanInChild(absPath: string): Promise<ScanResult> {
       {
         cwd: process.cwd(),
         env: process.env,
-        timeout: 90_000,
-        maxBuffer: 2 * 1024 * 1024,
+        timeout: 120_000,
+        maxBuffer: 4 * 1024 * 1024,
       },
       (err, stdout) => {
         const raw = String(stdout || "").trim();
@@ -92,6 +100,7 @@ function scanInChild(absPath: string): Promise<ScanResult> {
             provider?: string;
             words?: { text: string; confidence: number }[];
             quality?: number | null;
+            visionAssisted?: boolean;
             error?: string;
           };
           if (!parsed.ok) {
@@ -104,6 +113,7 @@ function scanInChild(absPath: string): Promise<ScanResult> {
             provider: parsed.provider || "tesseract",
             words: Array.isArray(parsed.words) ? parsed.words : [],
             quality: parsed.quality ?? null,
+            visionAssisted: Boolean(parsed.visionAssisted),
           });
           return;
         } catch {
@@ -132,6 +142,7 @@ function runMandatoryPolicyCheck(input: {
   ocrText: string;
   ocrWords?: { text: string; confidence: number }[];
   ocrQuality?: number | null;
+  visionAssisted?: boolean;
 }) {
   if (!input.employeeId) return;
   void enforcePolicyAfterOcr({
@@ -141,6 +152,7 @@ function runMandatoryPolicyCheck(input: {
     ocrText: input.ocrText || "",
     ocrWords: input.ocrWords || [],
     ocrQuality: input.ocrQuality ?? null,
+    visionAssisted: Boolean(input.visionAssisted),
   }).then((result) => {
     if (!result.ok) {
       console.warn("[image-to-text] policy check failed:", result.error);
@@ -197,14 +209,16 @@ export async function POST(req: NextRequest) {
         ocrText: cached.text,
         ocrWords: cached.words || [],
         ocrQuality: cached.quality ?? null,
+        visionAssisted: Boolean(cached.visionAssisted),
       });
       return NextResponse.json({
         success: true,
         text: cached.text,
         mode: "lines",
-        provider: "cache",
+        provider: cached.provider || "cache",
         words: cached.words || [],
         quality: cached.quality ?? null,
+        visionAssisted: Boolean(cached.visionAssisted),
         note: null,
         fileName: path.basename(abs),
         policyChecked: true,
@@ -215,9 +229,17 @@ export async function POST(req: NextRequest) {
     const text = scanned.text || "";
     const words = scanned.words || [];
     const quality = scanned.quality ?? null;
+    const visionAssisted = Boolean(scanned.visionAssisted);
 
     if (text) {
-      await writeCache(rel, stat.mtimeMs, { text, words, quality });
+      await writeCache(rel, stat.mtimeMs, {
+        text,
+        words,
+        quality,
+        visionAssisted,
+        provider: scanned.provider,
+        scanVersion: SCAN_CACHE_VERSION,
+      });
     }
 
     // Always run — even when OCR text is empty (evaluate returns no_match).
@@ -228,6 +250,7 @@ export async function POST(req: NextRequest) {
       ocrText: text,
       ocrWords: words,
       ocrQuality: quality,
+      visionAssisted,
     });
 
     return NextResponse.json({
@@ -237,6 +260,7 @@ export async function POST(req: NextRequest) {
       provider: scanned.provider,
       words,
       quality,
+      visionAssisted,
       note: null,
       fileName: path.basename(abs),
       policyChecked: true,

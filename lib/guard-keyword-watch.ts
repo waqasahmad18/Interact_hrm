@@ -574,21 +574,28 @@ export function preparePolicyHaystack(text: string): string {
 
 export type OcrTrustedWord = { text: string; confidence: number };
 
-/** Whole-screenshot OCR must look readable before we raise a keyword ticket. */
+/** Whole-screenshot OCR/vision must look readable before we raise a keyword ticket. */
 export function ocrScanLooksReliable(
   text: string,
-  opts?: { quality?: number | null; trustedWords?: OcrTrustedWord[] },
+  opts?: {
+    quality?: number | null;
+    trustedWords?: OcrTrustedWord[];
+    /** True when a vision model also read the screenshot (not OCR-only). */
+    visionAssisted?: boolean;
+  },
 ): boolean {
   const raw = String(text || "").trim();
   if (raw.length < 8) return false;
   const letters = (raw.match(/[A-Za-z\u0600-\u06FF]/g) || []).length;
   if (letters / raw.length < 0.28) return false;
   if (looksLikeOcrGibberishWindow(raw.slice(0, 400))) return false;
+  const vision = Boolean(opts?.visionAssisted);
   const q = opts?.quality;
-  if (q != null && Number.isFinite(q) && q < 35) return false;
+  // Vision-read text can be clean even when Tesseract quality is poor.
+  if (!vision && q != null && Number.isFinite(q) && q < 35) return false;
   const trusted = opts?.trustedWords || [];
   // Dual-pass OCR should usually yield a few trusted tokens on a real desktop.
-  if (trusted.length === 0 && raw.length < 80) return false;
+  if (!vision && trusted.length === 0 && raw.length < 80) return false;
   return true;
 }
 
@@ -643,11 +650,17 @@ export function findMatchedKeywords(
   text: string,
   keywords: string[],
   trustedWords?: OcrTrustedWord[] | null,
+  visionAssisted?: boolean,
 ): string[] {
   const raw = String(text || "");
   const source = preparePolicyHaystack(raw);
   if (!source.trim()) return [];
-  if (!ocrScanLooksReliable(raw, { trustedWords: trustedWords || [] })) {
+  if (
+    !ocrScanLooksReliable(raw, {
+      trustedWords: trustedWords || [],
+      visionAssisted: Boolean(visionAssisted),
+    })
+  ) {
     return [];
   }
   const hits: string[] = [];
@@ -764,10 +777,12 @@ export function pickPrimaryMatches(
 }
 
 export type PolicyEvalOptions = {
-  /** High-confidence Tesseract words — required proof for keyword tickets when present. */
+  /** High-confidence Tesseract / vision words — proof for keyword tickets. */
   trustedWords?: OcrTrustedWord[] | null;
   /** 0–100 scan quality from dual-pass OCR. */
   quality?: number | null;
+  /** Vision model also looked at the screenshot (OCR + image read). */
+  visionAssisted?: boolean;
 };
 
 /**
@@ -787,6 +802,7 @@ export function evaluateTextPolicy(
   const hay = preparePolicyHaystack(source);
   const trustedWords = opts?.trustedWords || null;
   const quality = opts?.quality ?? null;
+  const visionAssisted = Boolean(opts?.visionAssisted);
 
   const sites = pickPrimaryMatches(
     source,
@@ -823,13 +839,19 @@ export function evaluateTextPolicy(
     };
   }
 
-  // Keywords: readable OCR + contiguous match + (when available) high-confidence word proof.
-  if (!ocrScanLooksReliable(source, { quality, trustedWords: trustedWords || [] })) {
+  // Keywords: OCR + vision read + contiguous match + trusted-word proof.
+  if (
+    !ocrScanLooksReliable(source, {
+      quality,
+      trustedWords: trustedWords || [],
+      visionAssisted,
+    })
+  ) {
     return null;
   }
   const words = pickPrimaryMatches(
     source,
-    findMatchedKeywords(source, settings.keywords, trustedWords),
+    findMatchedKeywords(source, settings.keywords, trustedWords, visionAssisted),
     1
   );
   if (words.length) {
@@ -890,6 +912,9 @@ export type OcrScanFileResult = {
   meanConfidence: number | null;
   passes: number;
   darkUi: boolean;
+  visionAssisted: boolean;
+  visionText: string;
+  provider: string;
 };
 
 function ocrScanFromFile(absPath: string): Promise<OcrScanFileResult> {
@@ -906,9 +931,9 @@ function ocrScanFromFile(absPath: string): Promise<OcrScanFileResult> {
       {
         cwd: process.cwd(),
         env: process.env,
-        // Dual-pass OCR can take longer on dark IDE screenshots.
-        timeout: 90_000,
-        maxBuffer: 2 * 1024 * 1024,
+        // Dual-pass OCR + optional vision read.
+        timeout: 120_000,
+        maxBuffer: 4 * 1024 * 1024,
       },
       (err, stdout) => {
         const raw = String(stdout || "").trim();
@@ -921,6 +946,9 @@ function ocrScanFromFile(absPath: string): Promise<OcrScanFileResult> {
             meanConfidence?: number | null;
             passes?: number;
             darkUi?: boolean;
+            visionAssisted?: boolean;
+            visionText?: string;
+            provider?: string;
             error?: string;
           };
           if (!parsed.ok) {
@@ -949,6 +977,9 @@ function ocrScanFromFile(absPath: string): Promise<OcrScanFileResult> {
                 : Number(parsed.meanConfidence),
             passes: Number(parsed.passes) || 1,
             darkUi: Boolean(parsed.darkUi),
+            visionAssisted: Boolean(parsed.visionAssisted),
+            visionText: String(parsed.visionText || ""),
+            provider: String(parsed.provider || "tesseract"),
           });
           return;
         } catch {
@@ -969,9 +1000,10 @@ export type KeywordAlertInput = {
   employeeName?: string;
   pseudonym?: string;
   ocrText?: string;
-  /** Trusted high-confidence OCR tokens (visible proof). */
+  /** Trusted high-confidence OCR / vision tokens (visible proof). */
   ocrWords?: OcrTrustedWord[];
   ocrQuality?: number | null;
+  visionAssisted?: boolean;
 };
 
 export type KeywordAlertResult =
@@ -1328,24 +1360,31 @@ export async function scanScreenshotForKeywordAlerts(
     }
     scanning.add(scanKey);
     try {
-      // Fresh dual-pass OCR when possible (confidence words = visible proof).
+      // Fresh dual-pass OCR + vision screenshot read when possible.
       let text = typeof input.ocrText === "string" ? input.ocrText : "";
       let trustedWords = Array.isArray(input.ocrWords) ? input.ocrWords : [];
       let quality =
         input.ocrQuality == null || !Number.isFinite(Number(input.ocrQuality))
           ? null
           : Number(input.ocrQuality);
+      let visionAssisted = Boolean(input.visionAssisted);
 
-      if (!text || !trustedWords.length) {
+      // Ingest path (no precomputed text) always runs OCR+vision child scan.
+      // Image→Text may pass already-merged scan output to avoid a second vision call.
+      const needsFreshScan =
+        input.ocrText == null || !String(text || "").trim();
+      if (needsFreshScan) {
         const scanned = await ocrScanFromFile(abs);
-        if (!text) text = scanned.text;
-        if (!trustedWords.length) trustedWords = scanned.words;
+        text = scanned.text || text;
+        trustedWords = scanned.words.length ? scanned.words : trustedWords;
         if (quality == null) quality = scanned.quality;
+        visionAssisted = visionAssisted || scanned.visionAssisted;
       }
 
       const hit = evaluateTextPolicy(text, settings, {
         trustedWords,
         quality,
+        visionAssisted,
       });
       if (!hit) {
         return { ok: true, skipped: true, reason: "no_match" };
@@ -1369,7 +1408,9 @@ export async function scanScreenshotForKeywordAlerts(
         matched: hit.matched,
         evidence: hit.evidence,
         relativePath: input.relativePath,
-        sourceDetail: "screenshot OCR",
+        sourceDetail: visionAssisted
+          ? "screenshot OCR + vision"
+          : "screenshot OCR",
         appName,
         caption,
       });

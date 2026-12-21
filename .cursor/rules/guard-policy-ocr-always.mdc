@@ -10,10 +10,12 @@ alwaysApply: false
 
 Every screenshot OCR / Image→Text path **must** evaluate Guard Policy restricted data:
 
-1. **Words / phrases** (OCR keywords)
-2. **Websites / links** (domains + URL tokens in OCR)
+1. **Words / phrases** (OCR + vision screenshot read — not OCR-only)
+2. **Websites / links** (domains + URL tokens in scan text)
 3. **Uploads / docs** (file extensions + upload phrases)
-4. **Apps** (when present in OCR / activity)
+4. **Apps** (when present in scan text / activity)
+
+Policy scan uses `run-scan.js` → `scanImageForPolicy` (Tesseract dual-pass **and** vision read when `GEMINI_API_KEY` / `OPENAI_API_KEY` is set). Do not strip the vision path.
 
 ## Do not
 
