@@ -190,7 +190,8 @@ export default function GuardPolicyPanel({ onBack }: Props) {
         <div className={styles.block}>
           <h3 className={styles.blockTitle}>Restricted websites</h3>
           <p className={styles.tip} style={{ marginBottom: 8 }}>
-            Domain or URL fragment in browser titles / OCR. One per line.
+            Har screenshot OCR/vision pe check — Words ke sath skip nahi. Domain /
+            URL fragment. Save policy ke baad apply. One per line.
           </p>
           <textarea
             className={styles.scanOutput}
@@ -206,7 +207,7 @@ export default function GuardPolicyPanel({ onBack }: Props) {
         <div className={styles.block}>
           <h3 className={styles.blockTitle}>Restricted apps</h3>
           <p className={styles.tip} style={{ marginBottom: 8 }}>
-            App or exe name from Guard activity. One per line.
+            Guard activity + screenshot OCR dono pe check. Save policy. One per line.
           </p>
           <textarea
             className={styles.scanOutput}
@@ -222,7 +223,8 @@ export default function GuardPolicyPanel({ onBack }: Props) {
         <div className={styles.block}>
           <h3 className={styles.blockTitle}>Restricted uploads / file actions</h3>
           <p className={styles.tip} style={{ marginBottom: 8 }}>
-            Extensions or dialog phrases (.torrent, choose file). One per line.
+            Har screenshot pe check — Words/Sites ke sath skip nahi. Extensions /
+            dialog phrases. Save policy. One per line.
           </p>
           <textarea
             className={styles.scanOutput}

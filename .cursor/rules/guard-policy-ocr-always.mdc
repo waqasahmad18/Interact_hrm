@@ -8,14 +8,16 @@ alwaysApply: false
 
 ## Rule
 
-Every screenshot OCR / Image→Text path **must** evaluate Guard Policy restricted data:
+Every screenshot OCR / Image→Text path **must** evaluate **all** Guard Policy tabs — never short-circuit:
 
-1. **Words / phrases** (OCR + vision screenshot read — not OCR-only)
+1. **Words / phrases** (OCR + vision — authentic contiguous proof)
 2. **Websites / links** (domains + URL tokens in scan text)
 3. **Uploads / docs** (file extensions + upload phrases)
-4. **Apps** (when present in scan text / activity)
+4. **Apps** (scan text / Guard activity)
 
-Policy scan uses local Tesseract first (light on the HRM box). Cloud vision (free Gemini / Groq) runs only on OCR miss by default (`GUARD_VISION_POLICY=on_miss`). Never run a local LLM for this — it would thrash staging RAM.
+Use `evaluateAllPolicyMatches` — if `.pdf` / a site hits, still also check Words. Create one Policy ticket per matched kind. Vision on_miss runs when Words did not hit (sites/uploads alone must not skip Words).
+
+Policy scan uses local Tesseract first (light on the HRM box). Cloud vision (free Gemini / Groq) on Words miss by default (`GUARD_VISION_POLICY=on_miss`). Never a local LLM on this box.
 
 ## Do not
 

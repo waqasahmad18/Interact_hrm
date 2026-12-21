@@ -834,62 +834,65 @@ export type PolicyEvalOptions = {
 };
 
 /**
- * RULE (mandatory): every OCR / Image→Text result must run this against
- * Policy words + websites/links + uploads/docs (+ apps). Never skip the check
- * in callers — only ticket creation may skip (disabled / dedup / no_match).
+ * RULE (mandatory): every OCR / Image→Text result must evaluate ALL Policy tabs:
+ * Words + Websites + Uploads + Apps. Never skip a category because another matched.
+ * Callers may still skip ticket create (disabled / dedup / no_match).
  */
-export function evaluateTextPolicy(
+export function evaluateAllPolicyMatches(
   text: string,
   settings: GuardKeywordWatchSettings,
   opts?: PolicyEvalOptions,
-): PolicyMatch | null {
+): PolicyMatch[] {
   const source = String(text || "");
-  if (!source.trim()) return null;
-  if (isPolicySettingsSelfScan(source)) return null;
+  if (!source.trim()) return [];
+  if (isPolicySettingsSelfScan(source)) return [];
 
   const hay = preparePolicyHaystack(source);
   const trustedWords = opts?.trustedWords || null;
   const quality = opts?.quality ?? null;
   const visionAssisted = Boolean(opts?.visionAssisted);
+  const out: PolicyMatch[] = [];
 
   const sites = pickPrimaryMatches(
     source,
     findMatchedLoose(hay, settings.websites),
-    2
+    2,
   );
   if (sites.length) {
-    return {
+    out.push({
       kind: "website",
       matched: sites,
       evidence: buildEvidenceAroundMatches(source, sites),
-    };
+    });
   }
 
   const uploads = pickPrimaryMatches(
     source,
     findMatchedLoose(hay, settings.uploads),
-    2
+    2,
   );
   if (uploads.length) {
-    return {
+    out.push({
       kind: "upload",
       matched: uploads,
       evidence: buildEvidenceAroundMatches(source, uploads),
-    };
+    });
   }
 
-  const apps = pickPrimaryMatches(source, findMatchedLoose(hay, settings.apps), 2);
+  const apps = pickPrimaryMatches(
+    source,
+    findMatchedLoose(hay, settings.apps),
+    2,
+  );
   if (apps.length) {
-    return {
+    out.push({
       kind: "app",
       matched: apps,
       evidence: buildEvidenceAroundMatches(source, apps),
-    };
+    });
   }
 
-  // Keywords: every saved Words-list entry + authentic contiguous proof.
-  // Do not hard-fail before matching — chrome OCR at the top must not hide
-  // a clear Notepad/chat word later in the same screenshot.
+  // Words: every saved list entry + authentic contiguous proof.
   const words = pickPrimaryMatches(
     source,
     findMatchedKeywords(
@@ -899,18 +902,78 @@ export function evaluateTextPolicy(
       visionAssisted,
       quality,
     ),
-    1
+    1,
   );
   if (words.length) {
-    // Prefer evidence window around the matched word (authentic proof snippet).
-    return {
+    out.push({
       kind: "keyword",
       matched: words,
       evidence: buildEvidenceAroundMatches(source, words),
-    };
+    });
   }
 
-  return null;
+  return out;
+}
+
+/**
+ * Single best match (compat for audio / older callers).
+ * Preference: keyword → website → upload → app.
+ */
+export function evaluateTextPolicy(
+  text: string,
+  settings: GuardKeywordWatchSettings,
+  opts?: PolicyEvalOptions,
+): PolicyMatch | null {
+  const all = evaluateAllPolicyMatches(text, settings, opts);
+  if (!all.length) return null;
+  const order: GuardPolicyKind[] = ["keyword", "website", "upload", "app"];
+  for (const kind of order) {
+    const hit = all.find((m) => m.kind === kind);
+    if (hit) return hit;
+  }
+  return all[0] || null;
+}
+
+/** App-activity: scan Apps + Websites + Uploads — never skip a category. */
+export function evaluateAllAppActivityMatches(
+  appName: string,
+  appPath: string | null | undefined,
+  caption: string | null | undefined,
+  settings: GuardKeywordWatchSettings,
+): PolicyMatch[] {
+  const appHay = [appName, appPath || ""].filter(Boolean).join("\n");
+  const captionHay = String(caption || "");
+  const combined = [appHay, captionHay].filter(Boolean).join("\n");
+  const out: PolicyMatch[] = [];
+
+  const apps = findMatchedLoose(appHay, settings.apps);
+  if (apps.length) {
+    out.push({
+      kind: "app",
+      matched: apps,
+      evidence: buildEvidenceAroundMatches(combined, apps),
+    });
+  }
+
+  const sites = findMatchedLoose(combined, settings.websites);
+  if (sites.length) {
+    out.push({
+      kind: "website",
+      matched: sites,
+      evidence: buildEvidenceAroundMatches(combined, sites),
+    });
+  }
+
+  const uploads = findMatchedLoose(combined, settings.uploads);
+  if (uploads.length) {
+    out.push({
+      kind: "upload",
+      matched: uploads,
+      evidence: buildEvidenceAroundMatches(combined, uploads),
+    });
+  }
+
+  return out;
 }
 
 export function evaluateAppActivityPolicy(
@@ -919,38 +982,14 @@ export function evaluateAppActivityPolicy(
   caption: string | null | undefined,
   settings: GuardKeywordWatchSettings
 ): PolicyMatch | null {
-  const appHay = [appName, appPath || ""].filter(Boolean).join("\n");
-  const captionHay = String(caption || "");
-  const combined = [appHay, captionHay].filter(Boolean).join("\n");
-
-  const apps = findMatchedLoose(appHay, settings.apps);
-  if (apps.length) {
-    return {
-      kind: "app",
-      matched: apps,
-      evidence: buildEvidenceAroundMatches(combined, apps),
-    };
+  const all = evaluateAllAppActivityMatches(appName, appPath, caption, settings);
+  if (!all.length) return null;
+  const order: GuardPolicyKind[] = ["app", "website", "upload"];
+  for (const kind of order) {
+    const hit = all.find((m) => m.kind === kind);
+    if (hit) return hit;
   }
-
-  const sites = findMatchedLoose(combined, settings.websites);
-  if (sites.length) {
-    return {
-      kind: "website",
-      matched: sites,
-      evidence: buildEvidenceAroundMatches(combined, sites),
-    };
-  }
-
-  const uploads = findMatchedLoose(combined, settings.uploads);
-  if (uploads.length) {
-    return {
-      kind: "upload",
-      matched: uploads,
-      evidence: buildEvidenceAroundMatches(combined, uploads),
-    };
-  }
-
-  return null;
+  return all[0] || null;
 }
 
 export type OcrScanFileResult = {
@@ -1474,18 +1513,22 @@ export async function scanScreenshotForKeywordAlerts(
         visionAssisted = visionAssisted || scanned.visionAssisted;
       }
 
-      let hit = evaluateTextPolicy(text, settings, {
+      const evalOpts = (): PolicyEvalOptions => ({
         trustedWords,
         quality,
         visionAssisted,
       });
 
-      // OCR miss → one small cloud vision read (not every screenshot).
-      if (
-        !hit &&
+      // Always scan Words + Websites + Uploads + Apps (no category short-circuit).
+      let hits = evaluateAllPolicyMatches(text, settings, evalOpts());
+
+      // Vision on miss: if Words list did not hit, try cloud read (sites/uploads
+      // alone must not skip keyword scanning).
+      const needsVisionForWords =
+        !hits.some((h) => h.kind === "keyword") &&
         !visionAssisted &&
-        (visionMode === "on_miss" || visionMode === "if_weak")
-      ) {
+        (visionMode === "on_miss" || visionMode === "if_weak");
+      if (needsVisionForWords) {
         try {
           const visionScan = await ocrScanFromFile(abs, "only");
           if (visionScan.visionText || visionScan.text) {
@@ -1494,18 +1537,14 @@ export async function scanScreenshotForKeywordAlerts(
               .join("\n\n");
             trustedWords = mergeTrustedWords(trustedWords, visionScan.words);
             visionAssisted = true;
-            hit = evaluateTextPolicy(text, settings, {
-              trustedWords,
-              quality,
-              visionAssisted: true,
-            });
+            hits = evaluateAllPolicyMatches(text, settings, evalOpts());
           }
         } catch {
-          /* keep OCR-only result */
+          /* keep OCR-only hits */
         }
       }
 
-      if (!hit) {
+      if (!hits.length) {
         return { ok: true, skipped: true, reason: "no_match" };
       }
       let appName: string | null = null;
@@ -1519,20 +1558,31 @@ export async function scanScreenshotForKeywordAlerts(
       } catch {
         /* optional */
       }
-      return await createGuardPolicyTicket({
-        employeeId,
-        employeeName: input.employeeName,
-        pseudonym: input.pseudonym,
-        kind: hit.kind,
-        matched: hit.matched,
-        evidence: hit.evidence,
-        relativePath: input.relativePath,
-        sourceDetail: visionAssisted
-          ? "screenshot OCR + vision"
-          : "screenshot OCR",
-        appName,
-        caption,
-      });
+
+      const sourceDetail = visionAssisted
+        ? "screenshot OCR + vision"
+        : "screenshot OCR";
+
+      // One ticket per matched kind so Words is never skipped because .pdf / URL hit first.
+      let last: KeywordAlertResult = { ok: true, skipped: true, reason: "no_match" };
+      let created: KeywordAlertResult | null = null;
+      for (const hit of hits) {
+        const result = await createGuardPolicyTicket({
+          employeeId,
+          employeeName: input.employeeName,
+          pseudonym: input.pseudonym,
+          kind: hit.kind,
+          matched: hit.matched,
+          evidence: hit.evidence,
+          relativePath: input.relativePath,
+          sourceDetail,
+          appName,
+          caption,
+        });
+        last = result;
+        if (result.ok && !result.skipped) created = result;
+      }
+      return created || last;
     } finally {
       scanning.delete(scanKey);
     }
@@ -1571,26 +1621,33 @@ export async function scanAppActivityForPolicyAlerts(input: {
     if (!employeeId || !input.appName) {
       return { ok: false, error: "employee_id and app_name required" };
     }
-    const hit = evaluateAppActivityPolicy(
+    const hits = evaluateAllAppActivityMatches(
       input.appName,
       input.appPath,
       input.caption,
-      settings
+      settings,
     );
-    if (!hit) {
+    if (!hits.length) {
       return { ok: true, skipped: true, reason: "no_match" };
     }
-    return await createGuardPolicyTicket({
-      employeeId,
-      employeeName: input.employeeName || undefined,
-      pseudonym: input.pseudonym || undefined,
-      kind: hit.kind,
-      matched: hit.matched,
-      evidence: hit.evidence,
-      sourceDetail: `app activity · ${input.appName}`,
-      appName: input.appName,
-      caption: input.caption || null,
-    });
+    let last: KeywordAlertResult = { ok: true, skipped: true, reason: "no_match" };
+    let created: KeywordAlertResult | null = null;
+    for (const hit of hits) {
+      const result = await createGuardPolicyTicket({
+        employeeId,
+        employeeName: input.employeeName || undefined,
+        pseudonym: input.pseudonym || undefined,
+        kind: hit.kind,
+        matched: hit.matched,
+        evidence: hit.evidence,
+        sourceDetail: `app activity · ${input.appName}`,
+        appName: input.appName,
+        caption: input.caption || null,
+      });
+      last = result;
+      if (result.ok && !result.skipped) created = result;
+    }
+    return created || last;
   } catch (err) {
     return {
       ok: false,
