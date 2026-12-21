@@ -322,7 +322,7 @@ function isMonoLetterRepeat(s: string): boolean {
   return t.length >= 2 && /^(.)\1+$/i.test(t);
 }
 
-/** Nearby adult cues so "xxx" on Loan/HRM UI does not raise a ticket. */
+/** Adult / indecent cues — required near ambiguous short hits like "xxx". */
 const ADULT_OCR_CUES = [
   "porn",
   "pornhub",
@@ -344,6 +344,111 @@ const ADULT_OCR_CUES = [
   "adult content",
 ];
 
+/** Short adult tokens that OCR often invents from UI chrome. */
+const AMBIGUOUS_ADULT_TOKENS = new Set([
+  "xxx",
+  "xx",
+  "sex",
+  "nude",
+  "porn",
+]);
+
+/** Interact HRM chrome fingerprints (incl. typical OCR garble). */
+const HRM_UI_OCR_SIGNALS = [
+  "interact hrm",
+  "loan & advance",
+  "loan and advance",
+  "financial request",
+  "financial-requests",
+  "employees history",
+  "awaiting manager",
+  "monthly payroll",
+  "monthly deduction",
+  "employee-dashboard",
+  "guard-screenshots",
+  "laan & aiviece",
+  "laan &",
+  "aiviece",
+  "feancial",
+  "192.168.",
+];
+
+function wordBoundaryHit(source: string, needle: string): boolean {
+  const re = new RegExp(
+    `(?:^|[^a-z0-9_])${escapeRegExp(needle)}(?:[^a-z0-9_]|$)`,
+    "i",
+  );
+  return re.test(source);
+}
+
+/** Window around a case-insensitive hit of needle inside source. */
+function windowsAroundNeedle(
+  source: string,
+  needle: string,
+  radius = 120,
+): Array<{ slice: string; win: string; idx: number }> {
+  const raw = String(source || "");
+  const n = String(needle || "");
+  if (!raw || !n) return [];
+  const lower = raw.toLowerCase();
+  const needleLower = n.toLowerCase();
+  const out: Array<{ slice: string; win: string; idx: number }> = [];
+  let from = 0;
+  while (from < lower.length && out.length < 8) {
+    const idx = lower.indexOf(needleLower, from);
+    if (idx < 0) break;
+    out.push({
+      slice: raw.slice(idx, idx + n.length),
+      win: lower.slice(Math.max(0, idx - radius), idx + n.length + radius),
+      idx,
+    });
+    from = idx + Math.max(1, n.length);
+  }
+  return out;
+}
+
+function hasAdultCorroboration(winLower: string): boolean {
+  if (ADULT_OCR_CUES.some((c) => winLower.includes(c))) return true;
+  return /(?:^|[^a-z0-9])xxx\s*\.|\/xxx(?:[^a-z0-9]|$)|xxx\s*com/i.test(
+    winLower,
+  );
+}
+
+/**
+ * OCR garbage around a hit (Chrome tabs, garbled UI) — not readable prose.
+ */
+export function looksLikeOcrGibberishWindow(win: string): boolean {
+  const t = String(win || "").toLowerCase().replace(/[^\S\n]+/g, " ").trim();
+  if (!t) return true;
+  const tokens = t.match(/[a-z0-9]{2,}/g) || [];
+  if (tokens.length < 2) return true;
+  let weird = 0;
+  for (const tok of tokens) {
+    const noVowel = tok.length >= 4 && !/[aeiou]/.test(tok);
+    const xHeavy = /^(?:x+|0x|x{2,})$/i.test(tok);
+    const mixedDigitJunk = /\d/.test(tok) && /[a-z]/.test(tok) && tok.length <= 4;
+    const triple = /(.)\1{2,}/.test(tok);
+    if (noVowel || xHeavy || mixedDigitJunk || triple) weird += 1;
+  }
+  return weird / tokens.length >= 0.45;
+}
+
+/** Screenshot is clearly our HRM app UI (OCR may garble labels). */
+export function isInteractHrmUiOcr(text: string): boolean {
+  const t = String(text || "").toLowerCase();
+  if (!t.trim()) return false;
+  let hits = 0;
+  for (const s of HRM_UI_OCR_SIGNALS) {
+    if (t.includes(s)) hits += 1;
+  }
+  // OCR often keeps "admin" + loan/register even when labels are mangled.
+  if (/admin/.test(t) && /(loan|register|payroll|advance|feancial|laan)/.test(t)) {
+    hits += 1;
+  }
+  if (/chrome/.test(t) && /interact|hrm|192\.168\./.test(t)) hits += 1;
+  return hits >= 2;
+}
+
 /**
  * True when a mono-repeat keyword (e.g. xxx) looks intentional — not OCR
  * garbage like mixed-case "XxX" from browser tab close buttons.
@@ -352,29 +457,77 @@ export function monoRepeatKeywordIsCredible(
   source: string,
   needle: string,
 ): boolean {
-  const raw = String(source || "");
   const n = String(needle || "").trim();
-  if (!raw || !isMonoLetterRepeat(n)) return false;
-  const lower = raw.toLowerCase();
-  const needleLower = n.toLowerCase();
-  let from = 0;
-  while (from < lower.length) {
-    const idx = lower.indexOf(needleLower, from);
-    if (idx < 0) break;
-    const slice = raw.slice(idx, idx + n.length);
-    // Mixed case XxX / xXx = classic OCR of × icons — never credible alone.
+  if (!isMonoLetterRepeat(n)) return false;
+  for (const { slice, win } of windowsAroundNeedle(source, n)) {
     const uniformCase =
       slice === slice.toLowerCase() || slice === slice.toUpperCase();
-    const win = lower.slice(
-      Math.max(0, idx - 120),
-      idx + n.length + 120,
-    );
-    const cued = ADULT_OCR_CUES.some((c) => win.includes(c));
-    const domainish = /(?:^|[^a-z0-9])xxx\s*\.|\/xxx(?:[^a-z0-9]|$)|xxx\s*com/i.test(
-      win,
-    );
-    if (uniformCase && (cued || domainish)) return true;
-    from = idx + Math.max(1, n.length);
+    if (uniformCase && hasAdultCorroboration(win)) return true;
+  }
+  return false;
+}
+
+/**
+ * Final authenticity gate — prefer missing a weak OCR hit over a false ticket.
+ * Real typed abuse / adult pages still pass (clear word + readable context).
+ */
+export function keywordHitIsAuthentic(
+  rawText: string,
+  haystack: string,
+  needle: string,
+): boolean {
+  const raw = String(rawText || "");
+  const hay = String(haystack || raw);
+  const n = String(needle || "").trim();
+  if (!n || n.length < 2) return false;
+
+  // Phrases / domains: substring is enough if present in raw or hay.
+  if (/\s/.test(n) || n.includes(".")) {
+    const blob = `${raw}\n${hay}`.toLowerCase();
+    return blob.includes(n.toLowerCase());
+  }
+
+  // xxx / xx — adult context required (never Chrome × icons).
+  if (isMonoLetterRepeat(n)) {
+    return monoRepeatKeywordIsCredible(raw, n) || monoRepeatKeywordIsCredible(hay, n);
+  }
+
+  // Prefer raw OCR (not collapsed slang) for short tokens.
+  const strictSource = n.length <= 4 ? raw : hay;
+  if (!wordBoundaryHit(strictSource, n) && !wordBoundaryHit(raw, n)) {
+    return false;
+  }
+
+  const windows = windowsAroundNeedle(raw, n);
+  if (!windows.length) {
+    // Only found after collapse — allow only longer distinctive words.
+    if (n.length < 5) return false;
+    return wordBoundaryHit(hay, n);
+  }
+
+  const hrmUi = isInteractHrmUiOcr(raw);
+  const ambiguousAdult = AMBIGUOUS_ADULT_TOKENS.has(n.toLowerCase());
+
+  for (const { slice, win } of windows) {
+    // Mixed-case short junk (XxX, FuCk-like OCR of icons) on short needles.
+    if (
+      n.length <= 4 &&
+      slice !== slice.toLowerCase() &&
+      slice !== slice.toUpperCase()
+    ) {
+      continue;
+    }
+    if (n.length <= 4 && looksLikeOcrGibberishWindow(win) && !hasAdultCorroboration(win)) {
+      continue;
+    }
+    if (hrmUi && ambiguousAdult && !hasAdultCorroboration(win)) {
+      continue;
+    }
+    // HRM admin/loan screens: skip short weak hits without readable context.
+    if (hrmUi && n.length <= 4 && looksLikeOcrGibberishWindow(win)) {
+      continue;
+    }
+    return true;
   }
   return false;
 }
@@ -419,50 +572,52 @@ export function preparePolicyHaystack(text: string): string {
     .join("\n");
 }
 
-/** Word-aware match for OCR keywords (OCR-tolerant for short slang like BC). */
+/** Word-aware match for OCR keywords — authentic hits only (no false OCR tickets). */
 export function findMatchedKeywords(text: string, keywords: string[]): string[] {
-  const source = preparePolicyHaystack(text);
+  const raw = String(text || "");
+  const source = preparePolicyHaystack(raw);
   if (!source.trim()) return [];
   const hits: string[] = [];
   for (const kw of keywords) {
     const needle = String(kw || "").trim();
     if (needle.length < 2) continue;
+
     if (/\s/.test(needle) || needle.includes(".")) {
-      if (source.toLowerCase().includes(needle.toLowerCase())) hits.push(needle);
+      if (
+        source.toLowerCase().includes(needle.toLowerCase()) &&
+        keywordHitIsAuthentic(raw, source, needle)
+      ) {
+        hits.push(needle);
+      }
       continue;
     }
 
-    // "xxx" / "xx": OCR invents XxX from Chrome UI — require adult context.
-    if (isMonoLetterRepeat(needle)) {
-      if (monoRepeatKeywordIsCredible(source, needle)) hits.push(needle);
-      continue;
+    // Candidate: boundary match on haystack OR (short slang) tight flex — then authenticity gate.
+    let candidate = wordBoundaryHit(source, needle) || wordBoundaryHit(raw, needle);
+
+    if (!candidate && !isMonoLetterRepeat(needle)) {
+      const uniqueLetters = new Set(needle.toLowerCase().split(""));
+      // Flex only for 2–3 letter slang with mixed letters (e.g. BC). Never 4+ (too noisy).
+      if (
+        needle.length >= 2 &&
+        needle.length <= 3 &&
+        /^[a-z0-9]+$/i.test(needle) &&
+        uniqueLetters.size >= 2
+      ) {
+        const flex = needle
+          .split("")
+          .map((ch) => escapeRegExp(ch))
+          .join("[\\W_]{0,2}");
+        const flexRe = new RegExp(
+          `(?:^|[^a-z0-9_])${flex}(?:[^a-z0-9_]|$)`,
+          "i",
+        );
+        candidate = flexRe.test(raw);
+      }
     }
 
-    const re = new RegExp(
-      `(?:^|[^a-z0-9_])${escapeRegExp(needle)}(?:[^a-z0-9_]|$)`,
-      "i"
-    );
-    if (re.test(source)) {
+    if (candidate && keywordHitIsAuthentic(raw, source, needle)) {
       hits.push(needle);
-      continue;
-    }
-    // Short slang only (e.g. BC): allow OCR gaps B C / B.C.
-    // uniqueLetters >= 2 already excludes mono-repeats like "xxx".
-    const uniqueLetters = new Set(needle.toLowerCase().split(""));
-    if (
-      needle.length <= 4 &&
-      /^[a-z0-9]+$/i.test(needle) &&
-      uniqueLetters.size >= 2
-    ) {
-      const flex = needle
-        .split("")
-        .map((ch) => escapeRegExp(ch))
-        .join("[\\W_]*");
-      const flexRe = new RegExp(
-        `(?:^|[^a-z0-9_])${flex}(?:[^a-z0-9_]|$)`,
-        "i"
-      );
-      if (flexRe.test(source)) hits.push(needle);
     }
   }
   return [...new Set(hits)];
@@ -500,7 +655,7 @@ export function isPolicySettingsSelfScan(text: string): boolean {
   const t = String(text || "").toLowerCase();
   if (!t.trim()) return false;
   if (
-    /restricted words|save policy|reload|policy inbox|guard-screenshots|words \(ocr\)|enable policy alerts/.test(
+    /restricted words|save policy|reload|policy inbox|guard-screenshots|words \(ocr\)|enable policy alerts|guard policy/.test(
       t
     )
   ) {
@@ -603,9 +758,10 @@ export function evaluateTextPolicy(
     };
   }
 
+  // Pass RAW OCR into keyword matcher (it builds its own haystack + authenticity gate).
   const words = pickPrimaryMatches(
     source,
-    findMatchedKeywords(hay, settings.keywords),
+    findMatchedKeywords(source, settings.keywords),
     1
   );
   if (words.length) {
