@@ -619,10 +619,10 @@ export function keywordInTrustedOcrWords(
 }
 
 /**
- * Visible proof for a keyword:
- * 1) High-confidence OCR token equals the keyword, OR
- * 2) Contiguous authentic text match on a readable scan (several trusted tokens).
- * Never invent joins; never ticket on gibberish-only OCR.
+ * Visible proof for a keyword on a scan that already passed ocrScanLooksReliable:
+ * contiguous authentic match in RAW OCR text is enough (screenshot + readable OCR).
+ * High-confidence token match is a bonus path, never a blocker that drops real hits
+ * like "besharam" when Tesseract trusted other UI words but scored this token lower.
  */
 function hasVisibleKeywordProof(
   raw: string,
@@ -630,15 +630,9 @@ function hasVisibleKeywordProof(
   needle: string,
   trustedWords: OcrTrustedWord[] | null | undefined,
 ): boolean {
-  if (!keywordHitIsAuthentic(raw, source, needle)) return false;
-  if (keywordInTrustedOcrWords(needle, trustedWords, 55)) return true;
-  // Readable desktop OCR (other UI words trusted) + clear contiguous match.
-  if ((trustedWords?.length || 0) >= 3 && wordBoundaryHit(raw, needle)) {
-    return true;
-  }
-  // No confidence list (legacy cache) — authenticity gate alone.
-  if (!trustedWords?.length) return true;
-  return false;
+  if (keywordHitIsAuthentic(raw, source, needle)) return true;
+  // Soft path: exact high-confidence OCR word even if surrounding text is messy.
+  return keywordInTrustedOcrWords(needle, trustedWords, 55);
 }
 
 /**

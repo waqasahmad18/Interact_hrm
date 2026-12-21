@@ -64,6 +64,9 @@ function fixCommonOcrTypos(text) {
     .replace(/\bshlt\b/gi, "shit")
     .replace(/\bshiit\b/gi, "shit")
     .replace(/\bb1tch\b/gi, "bitch")
+    .replace(/\bbeshararn\b/gi, "besharam")
+    .replace(/\bbesharaam\b/gi, "besharam")
+    .replace(/\bbagairath\b/gi, "bagairat")
     .replace(/\bOFf\b/g, "Off")
     .replace(/\s+([,.!?;:])/g, "$1")
     .replace(/([,.!?;:])([A-Za-z])/g, "$1 $2");
