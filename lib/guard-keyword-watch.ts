@@ -48,6 +48,7 @@ export type GuardPolicyKind = "keyword" | "website" | "app" | "upload";
 export const DEFAULT_GUARD_KEYWORDS = [
   "fuck",
   "fucking",
+  "fucked",
   "shit",
   "bitch",
   "bastard",
@@ -183,12 +184,18 @@ export async function getGuardKeywordWatchSettings(): Promise<GuardKeywordWatchS
     Math.max(5, Number.parseInt(String(dedupRaw || "60"), 10) || 60)
   );
 
+  const keywords = parseListOrDefault(keywordsRaw, DEFAULT_GUARD_KEYWORDS);
+  // Ensure core variants exist even if an older saved list omitted them.
+  for (const must of ["fucked", "fucking", "fuck"] as const) {
+    if (!keywords.some((k) => k.toLowerCase() === must)) keywords.push(must);
+  }
+
   return {
     enabled:
       enabledRaw == null
         ? true
         : !/^(0|false|no|off)$/i.test(String(enabledRaw).trim()),
-    keywords: parseListOrDefault(keywordsRaw, DEFAULT_GUARD_KEYWORDS),
+    keywords,
     websites: parseListOrDefault(websitesRaw, DEFAULT_GUARD_WEBSITES),
     apps: parseListOrDefault(appsRaw, DEFAULT_GUARD_APPS, true),
     uploads: parseListOrDefault(uploadsRaw, DEFAULT_GUARD_UPLOADS),
