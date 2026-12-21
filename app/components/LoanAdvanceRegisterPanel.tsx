@@ -410,7 +410,7 @@ export default function LoanAdvanceRegisterPanel({
             <thead>
               <tr>
                 <th>Employee</th>
-                <th>Request Date &amp; Time</th>
+                <th>Request Date</th>
                 <th>Requested Amount</th>
                 <th>Approved Amount</th>
                 <th>Total Installments #</th>

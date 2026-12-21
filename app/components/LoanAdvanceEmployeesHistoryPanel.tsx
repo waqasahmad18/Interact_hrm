@@ -282,8 +282,8 @@ export default function LoanAdvanceEmployeesHistoryPanel({
               <th>Name</th>
               <th>Pseudo</th>
               <th>Department</th>
-              <th>Requested Date &amp; Time</th>
-              <th>Approved Date &amp; Time</th>
+              <th>Requested Date</th>
+              <th>Approved Date</th>
               <th>Loans</th>
               <th>Advances</th>
               <th>Approved total</th>
