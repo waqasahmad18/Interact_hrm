@@ -21,14 +21,6 @@
   filter: brightness(1.05);
 }
 
-.barHint {
-  margin: 0;
-  font-size: 13px;
-  color: #64748b;
-  max-width: 52ch;
-  line-height: 1.4;
-}
-
 .panel {
   background: #fff;
   border: 1px solid #e2e8f0;

@@ -182,10 +182,6 @@ export default function AdminAddLoanAdvanceForm({
         >
           + Add loan / advance
         </button>
-        <p className={styles.barHint}>
-          Admin can book a loan or advance against any employee and set how many
-          installments are already paid.
-        </p>
       </div>
     );
   }
