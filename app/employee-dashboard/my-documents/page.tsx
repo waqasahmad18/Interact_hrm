@@ -149,14 +149,14 @@ export default function MyDocumentsPage() {
         <BackToDashboard />
         <h1 className={styles.title}>My Documents</h1>
         <p className={styles.sub}>
-          These documents are mandatory for every employee. Scan with your phone
-          camera or choose a file.
+          These documents are mandatory for every employee. Choose a file to
+          upload.
         </p>
       </div>
 
       <div className={styles.hint}>
-        Phone se &quot;Scan with camera&quot; dabayein, document ki photo lein,
-        aur wo foran HR review ke liye chali jaayegi.
+        Choose file dabayein, document select karein, aur wo HR review ke liye
+        chali jaayegi.
       </div>
 
       {missingCount > 0 ? (
@@ -210,35 +210,19 @@ export default function MyDocumentsPage() {
                   </button>
                 ) : null}
                 {canUpload ? (
-                  <>
-                    <label className={`${styles.btn} ${styles.btnPri} ${styles.up}`}>
-                      {busy ? "Uploading…" : "Scan with camera"}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        capture="environment"
-                        disabled={busy}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = "";
-                          void upload(item.type, file);
-                        }}
-                      />
-                    </label>
-                    <label className={`${styles.btn} ${styles.up}`}>
-                      Choose file
-                      <input
-                        type="file"
-                        accept="image/*,application/pdf"
-                        disabled={busy}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = "";
-                          void upload(item.type, file);
-                        }}
-                      />
-                    </label>
-                  </>
+                  <label className={`${styles.btn} ${styles.btnPri} ${styles.up}`}>
+                    {busy ? "Uploading…" : "Choose file"}
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      disabled={busy}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        void upload(item.type, file);
+                      }}
+                    />
+                  </label>
                 ) : null}
               </div>
             </article>
