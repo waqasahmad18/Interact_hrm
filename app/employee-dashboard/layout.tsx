@@ -33,6 +33,7 @@ import {
   FaUserPlus,
   FaListAlt,
   FaCalendarCheck,
+  FaIdCard,
 } from "react-icons/fa";
 import { FiChevronDown, FiChevronRight } from "react-icons/fi";
 import styles from "../layout-dashboard.module.css";
@@ -175,7 +176,7 @@ function navTabIsActive(
 }
 
 /** Bump when menu paths change so stale localStorage links (e.g. ?view=) refresh. */
-const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v11";
+const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v12";
 
 const LOAN_ADVANCE_TAB: NavTab = {
   name: "Loan & Advance",
@@ -186,6 +187,7 @@ const LOAN_ADVANCE_TAB: NavTab = {
 const BASE_EMPLOYEE_TABS: NavTab[] = [
   { name: "Employee Dashboard", path: "/employee-dashboard", icon: <FaTachometerAlt /> },
   { name: "My Info", path: "/employee-dashboard/my-info", icon: <FaUser /> },
+  { name: "My Documents", path: "/employee-dashboard/my-documents", icon: <FaIdCard /> },
   { name: "My Team", path: "/employee-dashboard/my-team", icon: <FaUsers /> },
   LOAN_ADVANCE_TAB,
   { name: "Leave Ledger", path: "/employee-dashboard/leave-ledger", icon: <FaFileAlt /> },
@@ -272,6 +274,7 @@ function iconForPath(path: string, name: string): React.ReactNode {
   if (path.includes("inventory") || name.includes("Inventory")) return <FaBoxes />;
   if (path.includes("credential")) return <FaKey />;
   if (path.includes("face-enrollment")) return <FaUser />;
+  if (path.includes("my-documents") || name.includes("My Documents")) return <FaIdCard />;
   if (path.includes("files") || path.includes("formats")) return <FaFileAlt />;
   if (path.includes("add-employee") || name.includes("Add Employee")) return <FaUserPlus />;
   if (path.includes("employee-list")) return <FaListAlt />;
@@ -287,6 +290,7 @@ const PREFETCH_PATHS = [
   "/employee-dashboard",
   "/employee-dashboard/my-team",
   "/employee-dashboard/my-info",
+  "/employee-dashboard/my-documents",
   "/employee-dashboard/leave-ledger",
   "/employee-dashboard/generate-ticket",
   "/employee-dashboard/my-tickets",
@@ -392,6 +396,7 @@ function buildManualHrNav(tabs: NavTab[]): {
   for (const path of [
     "/employee-dashboard",
     "/employee-dashboard/my-info",
+    "/employee-dashboard/my-documents",
     "/employee-dashboard/my-team",
   ]) {
     const hit = tabs.find((t) => t.path === path);
@@ -944,15 +949,17 @@ export default function EmployeeDashboardLayout({ children }: { children: React.
     const rest = accessTabs.filter(
       (t) =>
         t.path !== "/employee-dashboard/my-team" &&
+        t.path !== "/employee-dashboard/my-documents" &&
         t.path !== "/employee-dashboard/tickets" &&
         pathBase(t.path) !== "/employee-dashboard/loan-advance",
     );
-    const [home, myInfo, myTeam, loanAdvance, leaveLedger, myTicketInbox, ...tail] =
+    const [home, myInfo, myDocuments, myTeam, loanAdvance, leaveLedger, myTicketInbox, ...tail] =
       BASE_EMPLOYEE_TABS;
     // Leave Ledger / Loan & Advance / My Ticket Inbox are top-level sidebar items.
     return [
       home,
       myInfo,
+      myDocuments,
       myTeam,
       loanAdvance,
       leaveLedger,
