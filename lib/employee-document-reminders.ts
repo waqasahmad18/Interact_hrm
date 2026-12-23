@@ -46,17 +46,17 @@ export async function latestDocumentRemindersByEmployee(
   const map = new Map<number, string>();
   if (!employeeIds.length) return map;
   await ensureDocumentRemindersTable();
-  const placeholders = employeeIds.map(() => "?").join(",");
+  const idSet = new Set(employeeIds);
   const [rows] = await pool.execute<RowDataPacket[]>(
     `SELECT employee_id, created_at
      FROM hrm_employee_document_reminders
-     WHERE employee_id IN (${placeholders})
      ORDER BY created_at DESC, id DESC`,
-    employeeIds,
   );
   for (const row of rows) {
     const id = Number(row.employee_id);
-    if (!map.has(id) && row.created_at) map.set(id, String(row.created_at));
+    if (idSet.has(id) && !map.has(id) && row.created_at) {
+      map.set(id, String(row.created_at));
+    }
   }
   return map;
 }

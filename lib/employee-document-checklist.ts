@@ -62,8 +62,14 @@ type EmpRow = {
   first_name: string | null;
   last_name: string | null;
   employee_code: string | null;
+  status?: string | null;
   department_name: string | null;
 };
+
+function employeeIsListed(status: unknown): boolean {
+  const raw = String(status ?? "").trim().toLowerCase();
+  return !raw || raw === "active" || raw === "enabled";
+}
 
 function emptyLetter(): ChecklistLetter {
   return {
@@ -163,24 +169,46 @@ export async function loadEmployeeDocumentChecklist(
 ): Promise<ChecklistEmployeeRow[]> {
   await ensureRequiredDocumentsTable();
 
+  // Staging runs the Mongo SQL adapter, which drops WHERE ... IN (...) GROUP BY
+  // queries. Load plain rows and join department names in JS.
   const [empRows] = await pool.execute<RowDataPacket[]>(
-    `SELECT e.id, e.first_name, e.last_name, e.employee_code,
-            MAX(d.name) AS department_name
-     FROM hrm_employees e
-     LEFT JOIN employee_jobs j ON j.employee_id = e.id
-     LEFT JOIN departments d ON d.id = j.department_id
-     WHERE e.status IS NULL OR e.status IN ('enabled', 'active', 'Enabled', 'Active')
-     GROUP BY e.id, e.first_name, e.last_name, e.employee_code
-     ORDER BY e.first_name, e.last_name`,
+    `SELECT id, first_name, last_name, employee_code, status
+     FROM hrm_employees`,
   );
+  const [jobRows] = await pool.execute<RowDataPacket[]>(
+    `SELECT employee_id, department_id FROM employee_jobs`,
+  );
+  const [deptRows] = await pool.execute<RowDataPacket[]>(
+    `SELECT id, name FROM departments`,
+  );
+  const deptNameById = new Map<number, string>();
+  for (const row of deptRows) {
+    const id = Number(row.id);
+    if (Number.isFinite(id) && row.name) deptNameById.set(id, String(row.name));
+  }
+  const deptByEmployee = new Map<number, string>();
+  for (const row of jobRows) {
+    const empId = Number(row.employee_id);
+    const deptId = Number(row.department_id);
+    const name = deptNameById.get(deptId);
+    if (Number.isFinite(empId) && name && !deptByEmployee.has(empId)) {
+      deptByEmployee.set(empId, name);
+    }
+  }
 
   const seen = new Set<number>();
-  let employees = (empRows as EmpRow[]).filter((row) => {
-    const id = Number(row.id);
-    if (!Number.isFinite(id) || id <= 0 || seen.has(id)) return false;
-    seen.add(id);
-    return true;
-  });
+  let employees = (empRows as EmpRow[])
+    .filter((row) => employeeIsListed(row.status))
+    .map((row) => ({
+      ...row,
+      department_name: deptByEmployee.get(Number(row.id)) || null,
+    }))
+    .filter((row) => {
+      const id = Number(row.id);
+      if (!Number.isFinite(id) || id <= 0 || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
 
   if (!viewer.admin) {
     const scope = await resolveViewerDataScope(viewer.viewerId);
@@ -196,17 +224,15 @@ export async function loadEmployeeDocumentChecklist(
 
   const ids = employees.map((row) => Number(row.id));
   if (!ids.length) return [];
+  const idSet = new Set(ids);
 
-  const placeholders = ids.map(() => "?").join(",");
-
-  const [docRows] = await pool.execute<RowDataPacket[]>(
+  const [docRowsRaw] = await pool.execute<RowDataPacket[]>(
     `SELECT r.employee_id, r.doc_type, r.document_id, r.status, r.review_note,
             d.file_name, d.mime_type, d.deleted_at
      FROM hrm_employee_required_documents r
-     LEFT JOIN hrm_employee_documents d ON d.id = r.document_id
-     WHERE r.employee_id IN (${placeholders})`,
-    ids,
+     LEFT JOIN hrm_employee_documents d ON d.id = r.document_id`,
   );
+  const docRows = docRowsRaw.filter((row) => idSet.has(Number(row.employee_id)));
 
   const docsByEmp = new Map<number, Map<string, RowDataPacket>>();
   for (const row of docRows) {
@@ -219,35 +245,29 @@ export async function loadEmployeeDocumentChecklist(
     byType.set(String(row.doc_type), row);
   }
 
-  const [hrDocs] = await pool.execute<RowDataPacket[]>(
-    `SELECT id, employee_id, file_name, mime_type, source_type, folder_type, template_id
-     FROM hrm_employee_documents
-     WHERE deleted_at IS NULL
-       AND employee_id IN (${placeholders})
-       AND (
-         folder_type = 'hr_issued'
-         OR source_type IN ('hr_upload', 'warning', 'appraisal', 'form_submission')
-       )`,
-    ids,
+  const [hrDocsRaw] = await pool.execute<RowDataPacket[]>(
+    `SELECT id, employee_id, file_name, mime_type, source_type, folder_type, template_id, deleted_at
+     FROM hrm_employee_documents`,
   );
-
-  const templateIds = [
-    ...new Set(
-      hrDocs
-        .map((row) => Number(row.template_id))
-        .filter((id) => Number.isFinite(id) && id > 0),
-    ),
-  ];
-  const templateCategory = new Map<number, string>();
-  if (templateIds.length) {
-    const tPlaceholders = templateIds.map(() => "?").join(",");
-    const [templates] = await pool.execute<RowDataPacket[]>(
-      `SELECT id, category, title FROM hrm_form_templates WHERE id IN (${tPlaceholders})`,
-      templateIds,
+  const hrDocs = hrDocsRaw.filter((row) => {
+    if (!idSet.has(Number(row.employee_id)) || row.deleted_at != null) return false;
+    const folder = String(row.folder_type || "");
+    const source = String(row.source_type || "");
+    return (
+      folder === "hr_issued" ||
+      source === "hr_upload" ||
+      source === "warning" ||
+      source === "appraisal" ||
+      source === "form_submission"
     );
-    for (const row of templates) {
-      templateCategory.set(Number(row.id), String(row.category || "").toLowerCase());
-    }
+  });
+
+  const templateCategory = new Map<number, string>();
+  const [templates] = await pool.execute<RowDataPacket[]>(
+    `SELECT id, category, title FROM hrm_form_templates`,
+  );
+  for (const row of templates) {
+    templateCategory.set(Number(row.id), String(row.category || "").toLowerCase());
   }
 
   const lettersByEmp = new Map<
@@ -301,30 +321,17 @@ export async function loadEmployeeDocumentChecklist(
     }
   }
 
-  const [assignments] = await pool.execute<RowDataPacket[]>(
+  const [assignmentRows] = await pool.execute<RowDataPacket[]>(
     `SELECT id, employee_id, template_id, status, result_document_id
-     FROM hrm_form_assignments
-     WHERE employee_id IN (${placeholders})
-       AND status IN ('submitted', 'archived')`,
-    ids,
+     FROM hrm_form_assignments`,
   );
-  const assignmentTemplateIds = [
-    ...new Set(
-      assignments
-        .map((row) => Number(row.template_id))
-        .filter((id) => Number.isFinite(id) && id > 0 && !templateCategory.has(id)),
-    ),
-  ];
-  if (assignmentTemplateIds.length) {
-    const tPlaceholders = assignmentTemplateIds.map(() => "?").join(",");
-    const [templates] = await pool.execute<RowDataPacket[]>(
-      `SELECT id, category FROM hrm_form_templates WHERE id IN (${tPlaceholders})`,
-      assignmentTemplateIds,
+  const assignments = assignmentRows.filter((row) => {
+    const status = String(row.status || "");
+    return (
+      idSet.has(Number(row.employee_id)) &&
+      (status === "submitted" || status === "archived")
     );
-    for (const row of templates) {
-      templateCategory.set(Number(row.id), String(row.category || "").toLowerCase());
-    }
-  }
+  });
   for (const row of assignments) {
     const category = templateCategory.get(Number(row.template_id)) || "";
     if (category !== "warning" && category !== "appraisal") continue;
