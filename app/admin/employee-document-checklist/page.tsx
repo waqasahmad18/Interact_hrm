@@ -120,6 +120,8 @@ export default function EmployeeDocumentChecklistPage() {
   const [viewer, setViewer] = React.useState<ViewerState | null>(null);
   const [rejectNote, setRejectNote] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const uploadTargetRef = React.useRef<{ employeeId: number; docType: string } | null>(null);
 
   const viewerId =
     typeof window !== "undefined"
@@ -275,6 +277,7 @@ export default function EmployeeDocumentChecklistPage() {
     try {
       const res = await fetch("/api/admin/employee-required-documents", {
         method: "PATCH",
+        credentials: "same-origin",
         headers: {
           "Content-Type": "application/json",
           ...viewerHeaders(viewerId),
@@ -306,29 +309,37 @@ export default function EmployeeDocumentChecklistPage() {
     }
   }
 
-  async function remind(ids: number[]) {
+  async function remind(ids: number[], docType?: string) {
     if (!ids.length) return;
     setBusy(true);
     try {
       const res = await fetch("/api/admin/employee-document-checklist", {
         method: "POST",
+        credentials: "same-origin",
         headers: {
           "Content-Type": "application/json",
           ...viewerHeaders(viewerId),
         },
-        body: JSON.stringify({ employeeIds: ids, actorLogin: loginId, viewerId }),
+        body: JSON.stringify({
+          employeeIds: ids,
+          actorLogin: loginId,
+          viewerId,
+          docType: docType || undefined,
+        }),
       });
       const data = await res.json();
-      if (!res.ok || !data.success) throw new Error(data.error || "Reminder failed");
+      if (!res.ok || !data.success) throw new Error(data.error || "Request failed");
       showAppToast({
-        message: `Reminder sent to ${data.sent} employee${data.sent === 1 ? "" : "s"}.`,
+        message: docType
+          ? "Upload request sent to the employee."
+          : `Request sent to ${data.sent} employee${data.sent === 1 ? "" : "s"}.`,
         variant: "success",
       });
       setPicked({});
       await load();
     } catch (err) {
       showAppToast({
-        message: err instanceof Error ? err.message : "Reminder failed",
+        message: err instanceof Error ? err.message : "Request failed",
         variant: "error",
       });
     } finally {
@@ -412,7 +423,7 @@ export default function EmployeeDocumentChecklistPage() {
           disabled={!selectedIds.length || busy}
           onClick={() => void remind(selectedIds)}
         >
-          Remind selected ({selectedIds.length})
+          Request selected ({selectedIds.length})
         </button>
         <button
           type="button"
@@ -420,7 +431,7 @@ export default function EmployeeDocumentChecklistPage() {
           disabled={!incompleteInFilter.length || busy}
           onClick={() => void remind(incompleteInFilter.map((row) => row.id))}
         >
-          Remind all {incompleteInFilter.length} incomplete in this filter
+          Request all {incompleteInFilter.length} incomplete in this filter
         </button>
         <button type="button" className={styles.btn} onClick={clearFilters}>
           Clear filters
@@ -747,6 +758,20 @@ export default function EmployeeDocumentChecklistPage() {
         </div>
       </div>
 
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="application/pdf,image/png,image/jpeg,image/webp"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          const target = uploadTargetRef.current;
+          uploadTargetRef.current = null;
+          if (file && target) void uploadForEmployee(target.employeeId, target.docType, file);
+        }}
+      />
+
       {drawer ? (
         <>
           <button type="button" className={styles.scrim} aria-label="Close" onClick={() => setDrawerId(null)} />
@@ -770,7 +795,7 @@ export default function EmployeeDocumentChecklistPage() {
                 disabled={drawer.status === "complete" || busy}
                 onClick={() => void remind([drawer.id])}
               >
-                Send reminder
+                Request employee
               </button>
               <button
                 type="button"
@@ -781,7 +806,7 @@ export default function EmployeeDocumentChecklistPage() {
                 Approve all submitted
               </button>
             </div>
-            <h3 className={styles.section}>Submitted by employee</h3>
+            <h3 className={styles.section}>Required documents</h3>
             {drawer.docs.map((doc) => (
               <div key={doc.type} className={styles.docRow}>
                 <div>
@@ -793,6 +818,27 @@ export default function EmployeeDocumentChecklistPage() {
                   {doc.documentId ? (
                     <button type="button" className={styles.btn} onClick={() => openDoc(drawer, doc)}>
                       View
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className={styles.btn}
+                    disabled={busy}
+                    onClick={() => {
+                      uploadTargetRef.current = { employeeId: drawer.id, docType: doc.type };
+                      fileInputRef.current?.click();
+                    }}
+                  >
+                    {doc.documentId ? "Replace" : "Upload"}
+                  </button>
+                  {doc.status === "missing" || doc.status === "rejected" ? (
+                    <button
+                      type="button"
+                      className={styles.btn}
+                      disabled={busy}
+                      onClick={() => void remind([drawer.id], doc.type)}
+                    >
+                      Request
                     </button>
                   ) : null}
                   {doc.status === "submitted" ? (
@@ -871,6 +917,35 @@ export default function EmployeeDocumentChecklistPage() {
     </OptionalAdminShell>
   );
 
+  async function uploadForEmployee(employeeId: number, docType: string, file: File) {
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      fd.set("employeeId", String(employeeId));
+      fd.set("docType", docType);
+      fd.set("actorLogin", loginId);
+      fd.set("viewerId", viewerId);
+      fd.set("file", file);
+      const res = await fetch("/api/admin/employee-required-documents", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: viewerHeaders(viewerId),
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || "Upload failed");
+      showAppToast({ message: "Document uploaded for the employee.", variant: "success" });
+      await load();
+    } catch (err) {
+      showAppToast({
+        message: err instanceof Error ? err.message : "Upload failed",
+        variant: "error",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function reviewDoc(
     employeeId: number,
     docType: string,
@@ -881,6 +956,7 @@ export default function EmployeeDocumentChecklistPage() {
     try {
       const res = await fetch("/api/admin/employee-required-documents", {
         method: "PATCH",
+        credentials: "same-origin",
         headers: {
           "Content-Type": "application/json",
           ...viewerHeaders(viewerId),
@@ -920,6 +996,7 @@ export default function EmployeeDocumentChecklistPage() {
       for (const doc of pending) {
         const res = await fetch("/api/admin/employee-required-documents", {
           method: "PATCH",
+          credentials: "same-origin",
           headers: {
             "Content-Type": "application/json",
             ...viewerHeaders(viewerId),

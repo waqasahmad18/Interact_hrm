@@ -1,6 +1,6 @@
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import { pool } from "@/lib/db";
-import { insertDocumentReminderInbox } from "@/lib/employee-inbox";
+import { insertDocumentRequestInbox } from "@/lib/employee-inbox";
 
 let ensurePromise: Promise<void> | null = null;
 
@@ -65,6 +65,7 @@ export async function latestDocumentRemindersByEmployee(
 export async function insertDocumentReminders(
   employeeIds: number[],
   remindedBy: string,
+  docLabel?: string | null,
 ): Promise<number> {
   if (!employeeIds.length) return 0;
   await ensureDocumentRemindersTable();
@@ -76,7 +77,7 @@ export async function insertDocumentReminders(
       [employeeId, remindedBy || null],
     );
     const reminderId = Number(result.insertId || 0) || null;
-    await insertDocumentReminderInbox(employeeId, reminderId);
+    await insertDocumentRequestInbox(employeeId, reminderId, docLabel);
     inserted += 1;
   }
   return inserted;

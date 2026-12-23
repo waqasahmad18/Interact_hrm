@@ -84,6 +84,24 @@ export async function insertInboxMessage(opts: {
   return Number(result.insertId || 0);
 }
 
+export async function insertDocumentRequestInbox(
+  employeeId: number,
+  reminderId: number | null,
+  docLabel?: string | null,
+): Promise<void> {
+  const label = String(docLabel || "").trim();
+  await insertInboxMessage({
+    employeeId,
+    kind: DOCUMENT_REMINDER_KIND,
+    title: label ? `Please upload ${label}` : "Mandatory documents pending",
+    body: label
+      ? `Human Resources has asked you to upload your ${label}. Please open My Documents and submit the file.`
+      : "Human Resources has asked you to upload your pending mandatory documents. Please open My Documents and submit any missing files.",
+    linkPath: "/employee-dashboard/my-documents",
+    sourceId: reminderId,
+  });
+}
+
 export async function insertDocumentReminderInbox(
   employeeId: number,
   reminderId: number | null,

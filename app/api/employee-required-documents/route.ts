@@ -220,7 +220,7 @@ export async function POST(req: NextRequest) {
       await pool.execute(
         `UPDATE hrm_employee_documents
          SET deleted_at = NOW(), deleted_by = ?
-         WHERE id = ? AND employee_id = ? AND deleted_at IS NULL`,
+         WHERE id = ? AND employee_id = ?`,
         [actorLogin || String(employeeId), Number(existing.document_id), employeeId],
       );
     }
