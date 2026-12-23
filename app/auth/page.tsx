@@ -10,7 +10,6 @@ import {
   FaEyeSlash,
   FaIdCard,
   FaMoneyBillWave,
-  FaUser,
   FaUsers,
 } from "react-icons/fa";
 import { persistSavedLogin } from "@/lib/saved-login-client";
@@ -40,7 +39,6 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
   const [carouselImages, setCarouselImages] = useState<CarouselSlideDto[]>([]);
   const [carouselSettings, setCarouselSettings] = useState<CarouselSettingsDto>({
@@ -93,7 +91,6 @@ export default function LoginPage() {
   const performLogin = useCallback(
     async (rawLoginId: string, rawPassword: string) => {
       setError("");
-      setNotice("");
       setLoading(true);
       const trimmedLoginId = rawLoginId.trim();
       const id = trimmedLoginId.toLowerCase();
@@ -244,20 +241,6 @@ export default function LoginPage() {
       <section className={styles.rightPanel}>
         <div className={styles.formWrap}>
           <div className={styles.loginCard}>
-            <div className={styles.cardBrand}>
-              <Image
-                src="/interact-globe-logo.png"
-                alt=""
-                width={48}
-                height={48}
-                className={styles.cardBrandImg}
-                priority
-              />
-              <span className={styles.cardBrandText}>
-                <strong>INTERACT</strong>
-                <em>GLOBAL</em>
-              </span>
-            </div>
             <h3 className={styles.formTitle}>Sign in to continue</h3>
             <p className={styles.formSubtitle}>
               Enter your credentials to access the HRM workspace
@@ -339,31 +322,6 @@ export default function LoginPage() {
               </form>
             </div>
 
-            <div className={styles.ssoRow}>
-              <span>Sign in with Single Sign-On (SSO) or</span>
-              <button
-                type="button"
-                className={styles.ssoBtn}
-                aria-label="Sign in with Google"
-                onClick={() => {
-                  setError("");
-                  setNotice("Single sign-on is not available yet. Please sign in with your login ID.");
-                }}
-              >
-                G
-              </button>
-              <button
-                type="button"
-                className={styles.ssoBtn}
-                aria-label="Sign in with SSO"
-                onClick={() => {
-                  setError("");
-                  setNotice("Single sign-on is not available yet. Please sign in with your login ID.");
-                }}
-              >
-                <FaUser aria-hidden />
-              </button>
-            </div>
             <p className={styles.assistLine}>
               Need assistance?{" "}
               <a href="https://interactglobals.com/" target="_blank" rel="noopener noreferrer">
@@ -372,7 +330,6 @@ export default function LoginPage() {
             </p>
 
             {error && <div className={styles.error}>{error}</div>}
-            {notice && !error && <div className={styles.notice}>{notice}</div>}
           </div>
         </div>
       </section>
