@@ -63,7 +63,7 @@ const sidebarLinks = [
 			{ name: "Recruitment", path: "/recruitment", icon: <FaUserPlus /> },
 			{ name: "Ticket Inbox", path: "/admin/tickets", icon: <FaTicketAlt /> },
 			{ name: "Employee Files", path: "/admin/employee-files", icon: <FaFolderOpen /> },
-			{ name: "Document Checklist", path: "/admin/employee-document-checklist", icon: <FaClipboardList /> },
+			{ name: "Employee Documents", path: "/admin/employee-document-checklist", icon: <FaClipboardList /> },
 			{ name: "Form Templates", path: "/admin/formats-library", icon: <FaFileAlt /> },
 			{ name: "Medical Tracker", path: "/admin/medical-tracker", icon: <FaNotesMedical /> },
 			{ name: "Pending Appraisals", path: "/admin/pending-appraisals", icon: <FaClipboardList /> },

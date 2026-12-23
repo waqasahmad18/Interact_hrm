@@ -241,7 +241,7 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
   },
   {
     permission: "people.files.view",
-    name: "Document Checklist",
+    name: "Employee Documents",
     path: "/employee-dashboard/employee-document-checklist",
     group: "people",
   },

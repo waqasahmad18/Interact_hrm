@@ -176,7 +176,7 @@ function navTabIsActive(
 }
 
 /** Bump when menu paths change so stale localStorage links (e.g. ?view=) refresh. */
-const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v14";
+const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v15";
 
 const LOAN_ADVANCE_TAB: NavTab = {
   name: "Loan & Advance",
@@ -309,6 +309,7 @@ const PREFETCH_PATHS = [
   "/employee-dashboard/employee-list",
   "/employee-dashboard/formats-library",
   "/employee-dashboard/employee-files",
+  "/employee-dashboard/employee-document-checklist",
 ];
 
 type NavDropdownDef = {
