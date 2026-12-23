@@ -31,7 +31,7 @@ type EmpRow = {
 
 type FilterKey = "all" | "incomplete" | "review" | "complete";
 type SortKey = "name" | "ida" | "idd" | "prog";
-type ViewTab = "hr" | "checklist" | "employee";
+type ViewTab = "hr" | "checklist";
 
 type ViewerState = {
   title: string;
@@ -117,7 +117,6 @@ export default function EmployeeDocumentChecklistPage() {
   const [page, setPage] = React.useState(0);
   const [picked, setPicked] = React.useState<Record<number, true>>({});
   const [drawerId, setDrawerId] = React.useState<number | null>(null);
-  const [previewId, setPreviewId] = React.useState<number | null>(null);
   const [viewer, setViewer] = React.useState<ViewerState | null>(null);
   const [rejectNote, setRejectNote] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -158,7 +157,6 @@ export default function EmployeeDocumentChecklistPage() {
       const employees = Array.isArray(data.employees) ? (data.employees as EmpRow[]) : [];
       setRows(employees);
       setDepartments(Array.isArray(data.departments) ? data.departments : []);
-      setPreviewId((current) => current ?? employees[0]?.id ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load checklist");
     } finally {
@@ -224,7 +222,6 @@ export default function EmployeeDocumentChecklistPage() {
   const selectedIds = Object.keys(picked).map(Number);
   const incompleteInFilter = filtered.filter((row) => row.status !== "complete");
   const drawer = rows.find((row) => row.id === drawerId) || null;
-  const preview = rows.find((row) => row.id === previewId) || rows[0] || null;
 
   React.useEffect(() => {
     if (page !== safePage) setPage(safePage);
@@ -477,7 +474,6 @@ export default function EmployeeDocumentChecklistPage() {
               [
                 ["hr", "HR view"],
                 ["checklist", "Checklist"],
-                ["employee", "Employee view (preview)"],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -748,72 +744,6 @@ export default function EmployeeDocumentChecklistPage() {
             </div>
           ) : null}
 
-          {tab === "employee" ? (
-            <div className={`${styles.panel} ${styles.previewPanel}`}>
-              <div className={styles.previewHead}>
-                <div>
-                  <h2 className={styles.drawerTitle}>
-                    {preview ? `Salam, ${preview.name.split(" ")[0]}` : "Employee preview"}
-                  </h2>
-                  <p className={styles.empMeta}>
-                    {preview
-                      ? `${preview.docs.filter((doc) => doc.status !== "missing" && doc.status !== "rejected").length} of ${preview.docs.length} documents submitted`
-                      : "Select an employee"}
-                  </p>
-                </div>
-                <select
-                  className={styles.select}
-                  value={preview?.id || ""}
-                  onChange={(e) => setPreviewId(Number(e.target.value))}
-                  aria-label="Preview as"
-                >
-                  {rows.map((row) => (
-                    <option key={row.id} value={row.id}>
-                      {row.name} (ID {row.id})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <p className={styles.hint}>
-                Employee yahan se documents upload karta hai. Yeh preview sirf HR ke liye hai.
-              </p>
-              {preview?.docs.map((doc) => (
-                <div key={doc.type} className={styles.docRow}>
-                  <div>
-                    <div className={styles.docLabel}>{doc.label}</div>
-                    <div className={styles.docMeta}>{STATUS_LABEL[doc.status]}</div>
-                    {doc.reviewNote ? <div className={styles.note}>{doc.reviewNote}</div> : null}
-                  </div>
-                  <div className={styles.actions}>
-                    {doc.documentId ? (
-                      <button type="button" className={styles.btn} onClick={() => openDoc(preview, doc)}>
-                        View
-                      </button>
-                    ) : null}
-                    {doc.status === "submitted" ? (
-                      <>
-                        <button
-                          type="button"
-                          className={`${styles.btn} ${styles.btnOk}`}
-                          disabled={busy}
-                          onClick={() => void reviewDoc(preview.id, doc.type, "approve")}
-                        >
-                          Approve
-                        </button>
-                        <button
-                          type="button"
-                          className={`${styles.btn} ${styles.btnDanger}`}
-                          onClick={() => openDoc(preview, doc)}
-                        >
-                          Send back
-                        </button>
-                      </>
-                    ) : null}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : null}
         </div>
       </div>
 
