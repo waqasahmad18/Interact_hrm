@@ -28,30 +28,32 @@
 
 .topLogo {
   position: absolute;
-  top: 22px;
-  left: 24px;
+  top: 20px;
+  left: 20px;
   z-index: 8;
   display: inline-flex;
   align-items: center;
-  padding: 0;
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  transition: transform 0.2s ease, opacity 0.2s ease;
+  justify-content: center;
+  padding: 8px 10px 6px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 16px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
 .topLogo:hover {
   transform: translateY(-1px);
-  opacity: 0.92;
+  box-shadow: 0 16px 32px rgba(0, 0, 0, 0.32);
 }
 
 .topLogoImg {
   width: auto;
-  height: 68px;
+  height: 72px;
   object-fit: contain;
   display: block;
   background: transparent;
-  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.35));
+  filter: none;
 }
 
 .leftContent {
@@ -408,10 +410,10 @@
   object-fit: contain;
   width: auto;
   height: auto;
-  max-width: 112px;
-  max-height: 92px;
+  max-width: 118px;
+  max-height: 96px;
   background: transparent;
-  filter: drop-shadow(0 6px 14px rgba(15, 23, 42, 0.12));
+  filter: none;
   transition: transform 0.3s ease;
 }
 
@@ -826,12 +828,14 @@
   }
 
   .topLogo {
-    top: 14px;
-    left: 14px;
+    top: 12px;
+    left: 12px;
+    padding: 6px 8px 4px;
+    border-radius: 14px;
   }
 
   .topLogoImg {
-    height: 54px;
+    height: 58px;
   }
 }
 
