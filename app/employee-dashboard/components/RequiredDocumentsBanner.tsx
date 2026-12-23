@@ -55,7 +55,6 @@ export function RequiredDocumentsBanner({ employeeId, onNavigate }: Props) {
       onClick={() => onNavigate("/employee-dashboard/my-documents")}
     >
       <span>
-        {reminded ? "HR reminded you: " : ""}
         {missingCount} mandatory document{missingCount === 1 ? "" : "s"} still
         need{missingCount === 1 ? "s" : ""} to be uploaded.
       </span>

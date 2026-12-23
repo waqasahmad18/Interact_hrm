@@ -1,0 +1,89 @@
+.page {
+  max-width: 820px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 8px 12px 40px;
+  box-sizing: border-box;
+  color: #1f2937;
+}
+
+.title {
+  margin: 8px 0 4px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.sub {
+  margin: 0 0 16px;
+  color: #6b7280;
+  font-size: 14px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.card {
+  width: 100%;
+  text-align: left;
+  background: #fff;
+  border: 1px solid #e8edf3;
+  border-radius: 14px;
+  padding: 14px 16px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.cardUnread {
+  border-color: #d8b4e2;
+  background: #fbf7fc;
+}
+
+.cardTop {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.time {
+  font-size: 12px;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.body {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.badge {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #611f69;
+}
+
+.empty,
+.error {
+  padding: 18px 4px;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.error {
+  color: #b91c1c;
+}

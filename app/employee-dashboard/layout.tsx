@@ -176,7 +176,7 @@ function navTabIsActive(
 }
 
 /** Bump when menu paths change so stale localStorage links (e.g. ?view=) refresh. */
-const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v13";
+const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v14";
 
 const LOAN_ADVANCE_TAB: NavTab = {
   name: "Loan & Advance",
@@ -188,6 +188,7 @@ const BASE_EMPLOYEE_TABS: NavTab[] = [
   { name: "Employee Dashboard", path: "/employee-dashboard", icon: <FaTachometerAlt /> },
   { name: "My Info", path: "/employee-dashboard/my-info", icon: <FaUser /> },
   { name: "My Documents", path: "/employee-dashboard/my-documents", icon: <FaIdCard /> },
+  { name: "Inbox", path: "/employee-dashboard/inbox", icon: <FaInbox /> },
   { name: "My Team", path: "/employee-dashboard/my-team", icon: <FaUsers /> },
   LOAN_ADVANCE_TAB,
   { name: "Leave Ledger", path: "/employee-dashboard/leave-ledger", icon: <FaFileAlt /> },
@@ -275,6 +276,7 @@ function iconForPath(path: string, name: string): React.ReactNode {
   if (path.includes("credential")) return <FaKey />;
   if (path.includes("face-enrollment")) return <FaUser />;
   if (path.includes("my-documents") || name.includes("My Documents")) return <FaIdCard />;
+  if (path.endsWith("/inbox") || name === "Inbox") return <FaInbox />;
   if (path.includes("files") || path.includes("formats")) return <FaFileAlt />;
   if (path.includes("add-employee") || name.includes("Add Employee")) return <FaUserPlus />;
   if (path.includes("employee-list")) return <FaListAlt />;
@@ -291,6 +293,7 @@ const PREFETCH_PATHS = [
   "/employee-dashboard/my-team",
   "/employee-dashboard/my-info",
   "/employee-dashboard/my-documents",
+  "/employee-dashboard/inbox",
   "/employee-dashboard/leave-ledger",
   "/employee-dashboard/generate-ticket",
   "/employee-dashboard/my-tickets",
@@ -397,6 +400,7 @@ function buildManualHrNav(tabs: NavTab[]): {
     "/employee-dashboard",
     "/employee-dashboard/my-info",
     "/employee-dashboard/my-documents",
+    "/employee-dashboard/inbox",
     "/employee-dashboard/my-team",
   ]) {
     const hit = tabs.find((t) => t.path === path);
@@ -950,24 +954,25 @@ export default function EmployeeDashboardLayout({ children }: { children: React.
       (t) =>
         t.path !== "/employee-dashboard/my-team" &&
         t.path !== "/employee-dashboard/my-documents" &&
+        t.path !== "/employee-dashboard/inbox" &&
         t.path !== "/employee-dashboard/tickets" &&
         pathBase(t.path) !== "/employee-dashboard/loan-advance",
     );
-    const [home, myInfo, myDocuments, myTeam, loanAdvance, leaveLedger, myTicketInbox, ...tail] =
-      BASE_EMPLOYEE_TABS;
+    const tabByPath = (path: string) =>
+      BASE_EMPLOYEE_TABS.find((tab) => tab.path === path) || null;
     // Leave Ledger / Loan & Advance / My Ticket Inbox are top-level sidebar items.
     return [
-      home,
-      myInfo,
-      myDocuments,
-      myTeam,
-      loanAdvance,
-      leaveLedger,
-      myTicketInbox,
+      tabByPath("/employee-dashboard"),
+      tabByPath("/employee-dashboard/my-info"),
+      tabByPath("/employee-dashboard/my-documents"),
+      tabByPath("/employee-dashboard/inbox"),
+      tabByPath("/employee-dashboard/my-team"),
+      tabByPath("/employee-dashboard/loan-advance"),
+      tabByPath("/employee-dashboard/leave-ledger"),
+      tabByPath("/employee-dashboard/my-tickets"),
       ...ticketInbox,
-      ...tail,
       ...rest,
-    ].filter(Boolean);
+    ].filter((tab): tab is NavTab => Boolean(tab));
   }, [accessTabs]);
 
   const [sidebarOpen, setSidebarOpen] = React.useState(false);

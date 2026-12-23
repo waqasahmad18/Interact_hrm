@@ -315,7 +315,7 @@ export default function EmployeeDocumentChecklistPage() {
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || "Reminder failed");
       showAppToast({
-        message: `Reminder saved for ${data.sent} employee${data.sent === 1 ? "" : "s"}.`,
+        message: `Reminder sent to ${data.sent} employee${data.sent === 1 ? "" : "s"}.`,
         variant: "success",
       });
       setPicked({});

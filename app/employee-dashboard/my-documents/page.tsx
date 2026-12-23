@@ -163,7 +163,6 @@ export default function MyDocumentsPage() {
 
       {missingCount > 0 ? (
         <div className={styles.bannerWarn}>
-          {reminded ? "HR sent a reminder. " : ""}
           {missingCount} required document{missingCount === 1 ? "" : "s"} still
           need{missingCount === 1 ? "s" : ""} to be uploaded.
         </div>
