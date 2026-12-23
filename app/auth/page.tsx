@@ -2,7 +2,14 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { FaEye, FaEyeSlash } from "react-icons/fa";
+import {
+  FaCalendarAlt,
+  FaCalendarCheck,
+  FaEye,
+  FaEyeSlash,
+  FaMoneyBillWave,
+  FaUsers,
+} from "react-icons/fa";
 import { persistSavedLogin } from "@/lib/saved-login-client";
 import {
   markAdminPortal,
@@ -172,13 +179,17 @@ export default function LoginPage() {
           rel="noopener noreferrer"
         >
           <Image
-            src="/logo1.png"
-            alt="Interact Global"
-            width={120}
-            height={96}
+            src="/interact-globe-logo.png"
+            alt=""
+            width={56}
+            height={56}
             className={styles.topLogoImg}
             priority
           />
+          <span className={styles.topLogoText}>
+            <strong>INTERACT</strong>
+            <em>GLOBAL</em>
+          </span>
         </a>
         <AuthLoginCarousel
           images={carouselImages}
@@ -191,7 +202,7 @@ export default function LoginPage() {
               <div className={styles.brandLockup}>
                 <span className={styles.kicker}>WELCOME TO</span>
                 <h1 className={styles.brandTitle}>
-                  <span className={styles.shimmer}>INTERACT GLOBAL</span>
+                  INTERACT <span>GLOBAL</span>
                 </h1>
                 <h2 className={styles.brandSub}>HRM PLATFORM</h2>
               </div>
@@ -201,13 +212,22 @@ export default function LoginPage() {
               </p>
 
               <div className={styles.wordStrip} aria-label="What you can manage">
-                <span>Attendance</span>
-                <span className={styles.dot} aria-hidden />
-                <span>Leave</span>
-                <span className={styles.dot} aria-hidden />
-                <span>Payroll</span>
-                <span className={styles.dot} aria-hidden />
-                <span>My Team</span>
+                <span>
+                  <FaCalendarCheck aria-hidden />
+                  Attendance
+                </span>
+                <span>
+                  <FaCalendarAlt aria-hidden />
+                  Leave
+                </span>
+                <span>
+                  <FaMoneyBillWave aria-hidden />
+                  Payroll
+                </span>
+                <span>
+                  <FaUsers aria-hidden />
+                  My Team
+                </span>
               </div>
 
               <p className={styles.heroFoot}>Sign in on the right to continue.</p>
