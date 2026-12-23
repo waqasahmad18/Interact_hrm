@@ -9,13 +9,13 @@ import {
 } from "@/lib/employee-required-documents";
 import {
   employeeInViewerScope,
-  viewerIdFromChecklistRequest,
+  resolveChecklistViewer,
 } from "@/lib/employee-document-checklist";
 
 export async function PATCH(req: NextRequest) {
   try {
-    const viewerId = viewerIdFromChecklistRequest(req);
-    if (!viewerId) {
+    const viewer = resolveChecklistViewer(req);
+    if (!viewer) {
       return NextResponse.json(
         { success: false, error: "Viewer login required" },
         { status: 401 },
@@ -27,7 +27,7 @@ export async function PATCH(req: NextRequest) {
     const docType = String(body?.docType || "").trim();
     const action = String(body?.action || "").trim();
     const note = String(body?.note || "").trim().slice(0, 500);
-    const actorLogin = String(body?.actorLogin || viewerId).slice(0, 128);
+    const actorLogin = String(body?.actorLogin || viewer.actor).slice(0, 128);
 
     if (!Number.isFinite(employeeId) || employeeId <= 0 || !docType) {
       return NextResponse.json(
@@ -54,7 +54,7 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    const inScope = await employeeInViewerScope(viewerId, employeeId);
+    const inScope = await employeeInViewerScope(viewer, employeeId);
     if (!inScope) {
       return NextResponse.json(
         { success: false, error: "Out of scope for this employee" },

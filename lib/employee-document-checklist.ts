@@ -11,6 +11,14 @@ import {
   resolveViewerDataScope,
   rowInViewerScope,
 } from "@/lib/access-control/data-scope";
+import { ADMIN_ACTOR_COOKIE } from "@/lib/admin-activity-log";
+import { isAdminLoginId } from "@/lib/admin-settings";
+
+export type ChecklistViewer = {
+  admin: boolean;
+  viewerId: string;
+  actor: string;
+};
 
 export type ChecklistDocCell = {
   type: RequiredDocType;
@@ -86,6 +94,30 @@ function nameHas(fileName: string, patterns: RegExp[]) {
   return patterns.some((re) => re.test(n));
 }
 
+export function adminActorFromChecklistRequest(req: {
+  cookies?: { get?: (name: string) => { value?: string } | undefined };
+}): string {
+  const cookie = String(req.cookies?.get?.(ADMIN_ACTOR_COOKIE)?.value || "").trim();
+  return cookie && isAdminLoginId(cookie) ? cookie : "";
+}
+
+export function resolveChecklistViewer(req: {
+  headers: Headers;
+  cookies?: { get?: (name: string) => { value?: string } | undefined };
+  nextUrl?: { searchParams: URLSearchParams };
+  url?: string;
+}): ChecklistViewer | null {
+  const admin = adminActorFromChecklistRequest(req);
+  if (admin) {
+    return { admin: true, viewerId: "", actor: admin };
+  }
+  const viewerId = viewerIdFromChecklistRequest(req);
+  if (/^\d+$/.test(viewerId)) {
+    return { admin: false, viewerId, actor: viewerId };
+  }
+  return null;
+}
+
 export function viewerIdFromChecklistRequest(req: {
   headers: Headers;
   nextUrl?: { searchParams: URLSearchParams };
@@ -104,10 +136,11 @@ export function viewerIdFromChecklistRequest(req: {
 }
 
 export async function employeeInViewerScope(
-  viewerId: string,
+  viewer: ChecklistViewer,
   employeeId: number,
 ): Promise<boolean> {
-  const scope = await resolveViewerDataScope(viewerId);
+  if (viewer.admin) return true;
+  const scope = await resolveViewerDataScope(viewer.viewerId);
   if (scope.mode === "all") return true;
   const [deptRows] = await pool.execute<RowDataPacket[]>(
     `SELECT d.name AS department_name
@@ -126,7 +159,7 @@ export async function employeeInViewerScope(
 }
 
 export async function loadEmployeeDocumentChecklist(
-  viewerId: string,
+  viewer: ChecklistViewer,
 ): Promise<ChecklistEmployeeRow[]> {
   await ensureRequiredDocumentsTable();
 
@@ -149,14 +182,16 @@ export async function loadEmployeeDocumentChecklist(
     return true;
   });
 
-  const scope = await resolveViewerDataScope(viewerId);
-  if (scope.mode !== "all") {
-    employees = employees.filter((row) =>
-      rowInViewerScope(scope, {
-        employeeId: row.id,
-        departmentName: row.department_name,
-      }),
-    );
+  if (!viewer.admin) {
+    const scope = await resolveViewerDataScope(viewer.viewerId);
+    if (scope.mode !== "all") {
+      employees = employees.filter((row) =>
+        rowInViewerScope(scope, {
+          employeeId: row.id,
+          departmentName: row.department_name,
+        }),
+      );
+    }
   }
 
   const ids = employees.map((row) => Number(row.id));

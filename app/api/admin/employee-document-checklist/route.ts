@@ -1,20 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   loadEmployeeDocumentChecklist,
-  viewerIdFromChecklistRequest,
+  resolveChecklistViewer,
 } from "@/lib/employee-document-checklist";
 import { insertDocumentReminders } from "@/lib/employee-document-reminders";
 
 export async function GET(req: NextRequest) {
   try {
-    const viewerId = viewerIdFromChecklistRequest(req);
-    if (!viewerId) {
+    const viewer = resolveChecklistViewer(req);
+    if (!viewer) {
       return NextResponse.json(
         { success: false, error: "Viewer login required" },
         { status: 401 },
       );
     }
-    const employees = await loadEmployeeDocumentChecklist(viewerId);
+    const employees = await loadEmployeeDocumentChecklist(viewer);
     const departments = [
       ...new Set(
         employees
@@ -36,8 +36,8 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const viewerId = viewerIdFromChecklistRequest(req);
-    if (!viewerId) {
+    const viewer = resolveChecklistViewer(req);
+    if (!viewer) {
       return NextResponse.json(
         { success: false, error: "Viewer login required" },
         { status: 401 },
@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const employees = await loadEmployeeDocumentChecklist(viewerId);
+    const employees = await loadEmployeeDocumentChecklist(viewer);
     const allowed = new Map(employees.map((row) => [row.id, row]));
     const targets: number[] = [];
     for (const id of requested) {
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
       if (row.status !== "complete") targets.push(id);
     }
 
-    const remindedBy = String(body?.actorLogin || viewerId).slice(0, 128);
+    const remindedBy = String(body?.actorLogin || viewer.actor).slice(0, 128);
     const sent = await insertDocumentReminders(targets, remindedBy);
     return NextResponse.json({
       success: true,

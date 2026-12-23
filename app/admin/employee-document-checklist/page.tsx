@@ -3,6 +3,7 @@
 import React from "react";
 import OptionalAdminShell from "@/app/components/OptionalAdminShell";
 import { showAppToast } from "@/lib/app-toast";
+import { isAdminBrowserSession } from "@/lib/access-control/employee-shell";
 import styles from "./checklist.module.css";
 
 type DocStatus = "missing" | "submitted" | "approved" | "rejected";
@@ -135,18 +136,21 @@ export default function EmployeeDocumentChecklistPage() {
       typeof window !== "undefined"
         ? String(localStorage.getItem("employeeId") || "").trim()
         : "";
-    if (!id) {
-      setError("Employee session not found. Please log in again.");
+    const admin = typeof window !== "undefined" && isAdminBrowserSession();
+    if (!admin && !id) {
+      setError("Login session not found. Please log in again.");
       setLoading(false);
       return;
     }
     setLoading(true);
     setError("");
     try {
-      const res = await fetch(
-        `/api/admin/employee-document-checklist?viewerId=${encodeURIComponent(id)}`,
-        { cache: "no-store", headers: viewerHeaders(id) },
-      );
+      const qs = id ? `?viewerId=${encodeURIComponent(id)}` : "";
+      const res = await fetch(`/api/admin/employee-document-checklist${qs}`, {
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: viewerHeaders(id),
+      });
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(data.error || "Could not load checklist");
