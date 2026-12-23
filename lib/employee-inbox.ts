@@ -196,3 +196,13 @@ export async function markInboxRead(
     [employeeId],
   );
 }
+
+export async function markInboxUnread(employeeId: number): Promise<void> {
+  await ensureEmployeeInboxTable();
+  await pool.execute(
+    `UPDATE hrm_employee_inbox
+     SET read_at = NULL
+     WHERE employee_id = ?`,
+    [employeeId],
+  );
+}

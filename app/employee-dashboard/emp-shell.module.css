@@ -486,7 +486,7 @@
   justify-content: flex-end;
   gap: 10px;
   min-width: 0;
-  max-width: 420px;
+  max-width: 520px;
   margin-left: auto;
   position: relative;
   z-index: 50;
@@ -567,7 +567,7 @@
   color: #0f172a;
   min-width: 0;
   flex-shrink: 0;
-  max-width: min(100%, 420px);
+  max-width: min(100%, 520px);
   overflow: visible;
 }
 

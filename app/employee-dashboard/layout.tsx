@@ -41,6 +41,7 @@ import empStyles from "./emp-shell.module.css";
 import { fetchShellBranding } from "../shell-branding-api";
 import { EmployeeAvatar } from "../components/EmployeeAvatar";
 import { EmployeeProfileMenu } from "./components/EmployeeProfileMenu";
+import { NotificationBell } from "./components/NotificationBell";
 import { MedicalPackageBadge } from "./components/MedicalPackageBadge";
 import { InteractGlobeLogo } from "./components/InteractGlobeLogo";
 import { syncInteractGuardBind } from "./sync-interact-guard";
@@ -1124,6 +1125,7 @@ export default function EmployeeDashboardLayout({ children }: { children: React.
 
                 <div className={empStyles.heroRight}>
                   <HeroSearch />
+                  <NotificationBell employeeId={employeeId} />
                   <EmployeeProfileMenu
                     employeeId={employeeId}
                     onAvatarUpdated={(dataUrl) => setEmployeeAvatar(dataUrl)}
@@ -1151,6 +1153,7 @@ export default function EmployeeDashboardLayout({ children }: { children: React.
               />
               <span>{employeeName || "Employee"}</span>
               <MedicalPackageBadge packageId={medicalPackage} size="sm" />
+              <NotificationBell employeeId={employeeId} />
               <EmployeeProfileMenu
                 employeeId={employeeId}
                 onAvatarUpdated={(dataUrl) => setEmployeeAvatar(dataUrl)}

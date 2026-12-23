@@ -31,12 +31,6 @@ const FaceSelfEnrollWidget = dynamic(
   { ssr: false, loading: () => null },
 );
 
-const InboxNoticeBanner = dynamic(
-  () =>
-    import("./components/InboxNoticeBanner").then((m) => m.InboxNoticeBanner),
-  { ssr: false, loading: () => null },
-);
-
 type TicketWidgetRow = {
   id: number;
   ticket_number: string;
@@ -378,10 +372,6 @@ export default function DashboardHomeView(props: DashboardHomeViewProps) {
       <div className={styles.inner}>
         {employeeId ? <TardyNoteWidget employeeId={employeeId} variant="slack" /> : null}
         {employeeId ? <FaceSelfEnrollWidget employeeId={employeeId} /> : null}
-        {employeeId ? (
-          <InboxNoticeBanner employeeId={employeeId} onNavigate={onNavigate} />
-        ) : null}
-
         <div className={styles.greetingActions}>
           <div className={styles.greetingMeta}>
             <span className={`${styles.chip} ${statusChipClass}`}>{todayStatus}</span>

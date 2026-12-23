@@ -5,6 +5,7 @@ import {
   countUnreadInbox,
   listEmployeeInbox,
   markInboxRead,
+  markInboxUnread,
 } from "@/lib/employee-inbox";
 
 async function resolveViewerEmployeeId(req: NextRequest): Promise<number | null> {
@@ -48,8 +49,15 @@ export async function PATCH(req: NextRequest) {
       );
     }
     const body = await req.json().catch(() => ({}));
+    const action = String(body?.action || "").trim();
     const messageId = body?.messageId != null ? Number(body.messageId) : null;
-    await markInboxRead(employeeId, messageId);
+    if (action === "markAllUnread") {
+      await markInboxUnread(employeeId);
+    } else if (action === "markAllRead") {
+      await markInboxRead(employeeId, null);
+    } else {
+      await markInboxRead(employeeId, messageId);
+    }
     const unreadCount = await countUnreadInbox(employeeId);
     return NextResponse.json({ success: true, unreadCount });
   } catch (err) {

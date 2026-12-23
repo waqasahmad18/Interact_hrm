@@ -92,6 +92,7 @@ export default function EmployeeInboxPage() {
           },
           body: JSON.stringify({ messageId: message.id }),
         });
+        window.dispatchEvent(new Event("hrm-inbox-changed"));
       } catch {
         /* still open the linked page */
       }
