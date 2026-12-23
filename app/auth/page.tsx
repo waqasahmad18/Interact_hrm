@@ -4,13 +4,8 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import {
   FaArrowRight,
-  FaHome,
   FaIdCard,
   FaLock,
-  FaRegCalendarAlt,
-  FaRegQuestionCircle,
-  FaShieldAlt,
-  FaUsers,
 } from "react-icons/fa";
 import { persistSavedLogin } from "@/lib/saved-login-client";
 import {
@@ -23,6 +18,7 @@ import {
 } from "@/lib/employee-login-lookup";
 import styles from "./login.module.css";
 import { AuthLoginCarousel } from "./AuthLoginCarousel";
+import { WaveMesh } from "./WaveMesh";
 
 type CarouselSlideDto = { id: number; url: string };
 type CarouselSettingsDto = {
@@ -180,20 +176,24 @@ export default function LoginPage() {
         intervalMs={carouselSettings.intervalMs}
         animation={carouselSettings.animation}
         showControls
-        brand={<div className={styles.ribbonScene} aria-hidden />}
+        brand={<WaveMesh />}
       />
 
-      <aside className={styles.rail} aria-hidden>
-        <span className={`${styles.railIcon} ${styles.railIconActive}`}>
-          <Image src="/interact-globe-logo.png" alt="" width={28} height={28} />
-        </span>
-        <span className={styles.railIcon}><FaHome /></span>
-        <span className={styles.railIcon}><FaUsers /></span>
-        <span className={styles.railIcon}><FaRegCalendarAlt /></span>
-        <span className={styles.railIcon}><FaRegQuestionCircle /></span>
-        <span className={styles.railIcon}><FaShieldAlt /></span>
-        <span className={styles.railStatus}>ONLINE · HRM</span>
-      </aside>
+      <section className={styles.heroPane}>
+        <h2>
+          Empowering global BPO operations
+          <br />
+          in a connected workspace.
+        </h2>
+        <p>
+          The unified internal workforce platform for
+          <br />
+          Interact Global teams worldwide.
+        </p>
+        <a href="https://interactglobals.com/" target="_blank" rel="noopener noreferrer">
+          LEARN MORE <FaArrowRight aria-hidden />
+        </a>
+      </section>
 
       <section className={styles.loginPane}>
         <div className={styles.loginCard}>
@@ -300,22 +300,6 @@ export default function LoginPage() {
             </p>
           </div>
         </div>
-      </section>
-
-      <section className={styles.heroPane}>
-        <h2>
-          Empowering global BPO operations
-          <br />
-          in a connected workspace.
-        </h2>
-        <p>
-          The unified internal workforce platform for
-          <br />
-          Interact Global teams worldwide.
-        </p>
-        <a href="https://interactglobals.com/" target="_blank" rel="noopener noreferrer">
-          LEARN MORE <FaArrowRight aria-hidden />
-        </a>
       </section>
     </div>
   );

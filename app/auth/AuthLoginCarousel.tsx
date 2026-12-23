@@ -155,7 +155,7 @@ export function AuthLoginCarousel({
           </div>
         );
       })}
-      {showControls && frames.length > 1 && (
+      {showControls && frames.length > 0 && (
         <div className={styles.carouselControls}>
           <button
             type="button"

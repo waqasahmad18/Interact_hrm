@@ -1134,24 +1134,42 @@
   box-shadow: 0 0 8px #22d3ee;
 }
 
+.waveCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.brandSlide .leftContent {
+  padding: 0;
+}
+
 .loginPane {
-  position: relative;
+  position: absolute;
   z-index: 3;
+  top: 0;
+  right: 0;
   min-height: 100vh;
   display: flex;
   align-items: center;
-  padding: 36px 24px 36px 104px;
-  width: min(520px, 100%);
+  justify-content: flex-end;
+  padding: 28px 48px 28px 24px;
+  width: min(500px, 100%);
 }
 
 .authStage .loginCard {
   width: 100%;
-  max-width: 390px;
+  max-width: 420px;
   padding: 22px 24px 18px;
   border-radius: 22px;
-  background: rgba(10, 16, 28, 0.62);
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
+  background: rgba(8, 14, 26, 0.58);
+  border: 1px solid rgba(147, 197, 253, 0.28);
+  box-shadow:
+    -10px 0 28px rgba(37, 99, 235, 0.16),
+    0 24px 60px rgba(0, 0, 0, 0.42);
   backdrop-filter: blur(22px);
 }
 
@@ -1269,15 +1287,15 @@
 .heroPane {
   position: absolute;
   z-index: 2;
-  left: 44%;
-  top: 36%;
+  left: 6.5%;
+  top: 34%;
   max-width: 540px;
   pointer-events: none;
 }
 
 .heroPane h2 {
   margin: 0 0 12px;
-  font-size: clamp(1.5rem, 2.2vw, 2rem);
+  font-size: clamp(1.45rem, 2vw, 1.9rem);
   line-height: 1.25;
   font-weight: 650;
   color: #fff;
@@ -1305,8 +1323,8 @@
 .carouselControls {
   position: absolute;
   z-index: 4;
-  right: 28px;
-  bottom: 28px;
+  left: 28px;
+  bottom: 24px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1344,25 +1362,42 @@
   }
 
   .loginPane {
+    position: relative;
+    right: auto;
     width: 100%;
-    padding: 28px 18px 120px;
+    max-width: 100%;
+    padding: 20px 16px 72px;
     align-items: flex-start;
+    justify-content: center;
+    box-sizing: border-box;
+  }
+
+  .authStage .loginCard {
+    max-width: 100%;
   }
 
   .heroPane {
     position: relative;
     left: auto;
     top: auto;
+    width: 100%;
     max-width: none;
-    padding: 0 18px 88px;
+    padding: 28px 18px 20px;
+    box-sizing: border-box;
+  }
+
+  .heroPane h2,
+  .heroPane p {
+    overflow-wrap: anywhere;
   }
 
   .authStage {
-    overflow: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
   }
 
   .carouselControls {
-    right: 16px;
+    left: 16px;
     bottom: 16px;
   }
 }
