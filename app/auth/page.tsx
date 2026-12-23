@@ -4,12 +4,12 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import {
   FaArrowRight,
-  FaCalendarAlt,
-  FaCalendarCheck,
-  FaEye,
-  FaEyeSlash,
+  FaHome,
   FaIdCard,
-  FaMoneyBillWave,
+  FaLock,
+  FaRegCalendarAlt,
+  FaRegQuestionCircle,
+  FaShieldAlt,
   FaUsers,
 } from "react-icons/fa";
 import { persistSavedLogin } from "@/lib/saved-login-client";
@@ -172,166 +172,150 @@ export default function LoginPage() {
   };
 
   return (
-    <div className={styles.splitWrap}>
-      <section className={styles.leftPanel}>
-        <a
-          className={styles.topLogo}
-          href="https://interactglobals.com/"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            src="/interact-globe-logo.png"
-            alt=""
-            width={56}
-            height={56}
-            className={styles.topLogoImg}
-            priority
-          />
-          <span className={styles.topLogoText}>
-            <strong>INTERACT</strong>
-            <em>GLOBAL</em>
+    <div className={styles.authStage}>
+      <AuthLoginCarousel
+        images={carouselImages}
+        includeBrandSlide={carouselSettings.includeBrandSlide}
+        enabled={carouselSettings.enabled}
+        intervalMs={carouselSettings.intervalMs}
+        animation={carouselSettings.animation}
+        showControls
+        brand={<div className={styles.ribbonScene} aria-hidden />}
+      />
+
+      <aside className={styles.rail} aria-hidden>
+        <span className={`${styles.railIcon} ${styles.railIconActive}`}>
+          <Image src="/interact-globe-logo.png" alt="" width={28} height={28} />
+        </span>
+        <span className={styles.railIcon}><FaHome /></span>
+        <span className={styles.railIcon}><FaUsers /></span>
+        <span className={styles.railIcon}><FaRegCalendarAlt /></span>
+        <span className={styles.railIcon}><FaRegQuestionCircle /></span>
+        <span className={styles.railIcon}><FaShieldAlt /></span>
+        <span className={styles.railStatus}>ONLINE · HRM</span>
+      </aside>
+
+      <section className={styles.loginPane}>
+        <div className={styles.loginCard}>
+          <div className={styles.cardBrand}>
+            <Image
+              src="/interact-globe-logo.png"
+              alt=""
+              width={46}
+              height={46}
+              className={styles.cardBrandImg}
+              priority
+            />
+            <span className={styles.cardBrandText}>
+              <strong>interact global</strong>
+              <em>HRM PLATFORM</em>
+            </span>
+          </div>
+
+          <span className={styles.accessBadge}>
+            <FaLock aria-hidden />
+            INTERNAL ACCESS ONLY
           </span>
-        </a>
-        <AuthLoginCarousel
-          images={carouselImages}
-          includeBrandSlide={carouselSettings.includeBrandSlide}
-          enabled={carouselSettings.enabled}
-          intervalMs={carouselSettings.intervalMs}
-          animation={carouselSettings.animation}
-          brand={
-            <>
-              <div className={styles.brandLockup}>
-                <span className={styles.kicker}>WELCOME TO</span>
-                <h1 className={styles.brandTitle}>
-                  INTERACT <span>GLOBAL</span>
-                </h1>
-                <h2 className={styles.brandSub}>HRM PLATFORM</h2>
-              </div>
+          <h1 className={styles.formTitle}>Sign In</h1>
 
-              <p className={styles.brandText}>
-                Your day, your team, your records — in one calm workspace.
-              </p>
-
-              <div className={styles.wordStrip} aria-label="What you can manage">
-                <span>
-                  <FaCalendarCheck aria-hidden />
-                  Attendance
-                </span>
-                <span>
-                  <FaCalendarAlt aria-hidden />
-                  Leave
-                </span>
-                <span>
-                  <FaMoneyBillWave aria-hidden />
-                  Payroll
-                </span>
-                <span>
-                  <FaUsers aria-hidden />
-                  My Team
-                </span>
-              </div>
-
-              <p className={styles.heroFoot}>Sign in on the right to continue.</p>
-            </>
-          }
-        />
-      </section>
-
-      <section className={styles.rightPanel}>
-        <div className={styles.formWrap}>
-          <div className={styles.loginCard}>
-            <h3 className={styles.formTitle}>Sign in to continue</h3>
-            <p className={styles.formSubtitle}>
-              Enter your credentials to access the HRM workspace
-            </p>
-
-            <div className={styles.formRow}>
-              <form className={styles.form} onSubmit={handleSubmit} method="post" autoComplete="on">
-                <label className={styles.fieldLabel} htmlFor="hrm-login-id">
-                  Email, username, or employee ID
-                </label>
-                <div className={styles.inputWrap}>
-                  <input
-                    id="hrm-login-id"
-                    type="text"
-                    name="username"
-                    autoComplete="username"
-                    placeholder="Enter your login ID"
-                    className={`${styles.input} ${styles.inputWithIcon}`}
-                    value={loginId}
-                    onChange={(e) => setLoginId(e.target.value)}
-                    required
-                  />
-                  <span className={styles.inputIcon} aria-hidden>
-                    <FaIdCard />
-                  </span>
-                </div>
-                <div className={styles.passwordBlock}>
-                  <label className={styles.fieldLabel} htmlFor="hrm-login-password">
-                    Password
-                  </label>
-                  <div className={styles.passwordWrapper}>
-                    <input
-                      id="hrm-login-password"
-                      type={showPassword ? "text" : "password"}
-                      name="password"
-                      autoComplete="current-password"
-                      placeholder="Enter your password"
-                      className={styles.input}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      required
-                    />
-                    <button
-                      type="button"
-                      className={styles.togglePasswordBtn}
-                      onClick={() => setShowPassword(!showPassword)}
-                      aria-label="Toggle password visibility"
-                    >
-                      {showPassword ? <FaEyeSlash /> : <FaEye />}
-                    </button>
-                  </div>
-                </div>
-                <div className={styles.rowBetween}>
-                  <label className={styles.remember}>
-                    <input
-                      type="checkbox"
-                      checked={rememberMe}
-                      onChange={(e) => setRememberMe(e.target.checked)}
-                    />
-                    Remember me
-                  </label>
-                  <a
-                    className={styles.linkBtn}
-                    onClick={() => router.push("/auth/forgot-password")}
-                  >
-                    Forgot password?
-                  </a>
-                </div>
-                <button type="submit" className={styles.button} disabled={loading}>
-                  {loading ? (
-                    "Logging in..."
-                  ) : (
-                    <>
-                      Login to Workspace
-                      <FaArrowRight aria-hidden />
-                    </>
-                  )}
-                </button>
-              </form>
+          <form className={styles.form} onSubmit={handleSubmit} method="post" autoComplete="on">
+            <label className={styles.fieldLabel} htmlFor="hrm-login-id">
+              Work Email or Employee ID
+            </label>
+            <div className={styles.inputWrap}>
+              <span className={styles.inputIconLeft} aria-hidden>
+                <FaIdCard />
+              </span>
+              <input
+                id="hrm-login-id"
+                type="text"
+                name="username"
+                autoComplete="username"
+                placeholder="e.g., name@interactglobal.com or IG-XXXXX"
+                className={`${styles.input} ${styles.inputWithLeftIcon}`}
+                value={loginId}
+                onChange={(e) => setLoginId(e.target.value)}
+                required
+              />
             </div>
 
-            <p className={styles.assistLine}>
-              Need assistance?{" "}
+            <label className={styles.fieldLabel} htmlFor="hrm-login-password">
+              Password
+            </label>
+            <div className={styles.passwordWrapper}>
+              <span className={styles.inputIconLeft} aria-hidden>
+                <FaLock />
+              </span>
+              <input
+                id="hrm-login-password"
+                type={showPassword ? "text" : "password"}
+                name="password"
+                autoComplete="current-password"
+                placeholder="Enter your password"
+                className={`${styles.input} ${styles.inputWithLeftIcon} ${styles.inputWithShow}`}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+              <button
+                type="button"
+                className={styles.togglePasswordBtn}
+                onClick={() => setShowPassword(!showPassword)}
+              >
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
+
+            <div className={styles.rowBetween}>
+              <label className={styles.remember}>
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                />
+                Remember me
+              </label>
+              <a
+                className={styles.linkBtn}
+                onClick={() => router.push("/auth/forgot-password")}
+              >
+                Forgot Password?
+              </a>
+            </div>
+
+            <button type="submit" className={styles.button} disabled={loading}>
+              {loading ? "SIGNING IN..." : "SIGN IN"}
+            </button>
+          </form>
+
+          {error && <div className={styles.error}>{error}</div>}
+
+          <div className={styles.cardFoot}>
+            <p>Authorized personnel only.</p>
+            <p>
+              Need help?{" "}
               <a href="https://interactglobals.com/" target="_blank" rel="noopener noreferrer">
                 Contact HRM Support
               </a>
             </p>
-
-            {error && <div className={styles.error}>{error}</div>}
           </div>
         </div>
+      </section>
+
+      <section className={styles.heroPane}>
+        <h2>
+          Empowering global BPO operations
+          <br />
+          in a connected workspace.
+        </h2>
+        <p>
+          The unified internal workforce platform for
+          <br />
+          Interact Global teams worldwide.
+        </p>
+        <a href="https://interactglobals.com/" target="_blank" rel="noopener noreferrer">
+          LEARN MORE <FaArrowRight aria-hidden />
+        </a>
       </section>
     </div>
   );
