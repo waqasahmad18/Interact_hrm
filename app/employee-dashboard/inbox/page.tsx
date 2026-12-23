@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FaBell } from "react-icons/fa";
+import { parseTicketInstant } from "@/lib/ticket-time";
+import { SERVER_TIMEZONE } from "@/lib/timezone";
 import { BackToDashboard } from "../components/BackToDashboard";
 import { useEmployeeSession } from "../employee-session-context";
 import styles from "./inbox.module.css";
@@ -23,9 +25,11 @@ function storedEmployeeId() {
 
 function formatWhen(value: string | null) {
   if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(undefined, {
+  // Mongo/sqlNow stores naive UTC wall clock, e.g. "2026-12-23 15:25:52".
+  const date = parseTicketInstant(value);
+  if (!date) return value;
+  return date.toLocaleString("en-US", {
+    timeZone: SERVER_TIMEZONE,
     day: "numeric",
     month: "short",
     year: "numeric",
