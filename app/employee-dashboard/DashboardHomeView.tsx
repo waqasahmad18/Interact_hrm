@@ -31,14 +31,6 @@ const FaceSelfEnrollWidget = dynamic(
   { ssr: false, loading: () => null },
 );
 
-const RequiredDocumentsBanner = dynamic(
-  () =>
-    import("./components/RequiredDocumentsBanner").then(
-      (m) => m.RequiredDocumentsBanner,
-    ),
-  { ssr: false, loading: () => null },
-);
-
 const InboxNoticeBanner = dynamic(
   () =>
     import("./components/InboxNoticeBanner").then((m) => m.InboxNoticeBanner),
@@ -388,9 +380,6 @@ export default function DashboardHomeView(props: DashboardHomeViewProps) {
         {employeeId ? <FaceSelfEnrollWidget employeeId={employeeId} /> : null}
         {employeeId ? (
           <InboxNoticeBanner employeeId={employeeId} onNavigate={onNavigate} />
-        ) : null}
-        {employeeId ? (
-          <RequiredDocumentsBanner employeeId={employeeId} onNavigate={onNavigate} />
         ) : null}
 
         <div className={styles.greetingActions}>

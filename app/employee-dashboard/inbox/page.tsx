@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { FaBell } from "react-icons/fa";
 import { BackToDashboard } from "../components/BackToDashboard";
 import { useEmployeeSession } from "../employee-session-context";
 import styles from "./inbox.module.css";
@@ -24,18 +25,25 @@ function formatWhen(value: string | null) {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString();
+  return date.toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 export default function EmployeeInboxPage() {
   const router = useRouter();
   const session = useEmployeeSession();
+  const [employeeId, setEmployeeId] = useState("");
   const [messages, setMessages] = useState<InboxMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const load = useCallback(async (employeeId: string) => {
-    if (!employeeId) {
+  const load = useCallback(async (id: string) => {
+    if (!id) {
       setError("Please log in again to view your inbox.");
       setLoading(false);
       return;
@@ -43,29 +51,18 @@ export default function EmployeeInboxPage() {
     setLoading(true);
     setError("");
     try {
-      const headers = {
-        "x-employee-id": employeeId,
-        "x-hrm-employee-id": employeeId,
-      };
-      const res = await fetch("/api/employee-inbox", { cache: "no-store", headers });
+      const res = await fetch("/api/employee-inbox", {
+        cache: "no-store",
+        headers: {
+          "x-employee-id": id,
+          "x-hrm-employee-id": id,
+        },
+      });
       const data = await res.json();
       if (!res.ok || !data?.success) {
         throw new Error(data?.error || "Could not load inbox");
       }
       setMessages(Array.isArray(data.messages) ? data.messages : []);
-      if (Number(data.unreadCount) > 0) {
-        await fetch("/api/employee-inbox", {
-          method: "PATCH",
-          headers: { ...headers, "Content-Type": "application/json" },
-          body: JSON.stringify({}),
-        });
-        setMessages((current) =>
-          current.map((message) => ({
-            ...message,
-            readAt: message.readAt || new Date().toISOString(),
-          })),
-        );
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load inbox");
     } finally {
@@ -75,14 +72,43 @@ export default function EmployeeInboxPage() {
 
   useEffect(() => {
     const id = session.employeeId || storedEmployeeId();
+    setEmployeeId(id);
     void load(id);
   }, [session.employeeId, load]);
+
+  async function openMessage(message: InboxMessage) {
+    if (!message.readAt && employeeId) {
+      try {
+        await fetch("/api/employee-inbox", {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            "x-employee-id": employeeId,
+            "x-hrm-employee-id": employeeId,
+          },
+          body: JSON.stringify({ messageId: message.id }),
+        });
+      } catch {
+        /* still open the linked page */
+      }
+    }
+    if (message.linkPath) router.push(message.linkPath);
+    else {
+      setMessages((current) =>
+        current.map((row) =>
+          row.id === message.id
+            ? { ...row, readAt: row.readAt || new Date().toISOString() }
+            : row,
+        ),
+      );
+    }
+  }
 
   return (
     <div className={styles.page}>
       <BackToDashboard />
       <h1 className={styles.title}>Inbox</h1>
-      <p className={styles.sub}>Messages from Human Resources and the HRM system.</p>
+      <p className={styles.sub}>Reminders and messages from Human Resources.</p>
       {error ? <p className={styles.error}>{error}</p> : null}
       {loading ? <p className={styles.empty}>Loading inbox…</p> : null}
       {!loading && !error && messages.length === 0 ? (
@@ -94,17 +120,27 @@ export default function EmployeeInboxPage() {
             key={message.id}
             type="button"
             className={`${styles.card} ${message.readAt ? "" : styles.cardUnread}`}
-            onClick={() => {
-              if (message.linkPath) router.push(message.linkPath);
-            }}
+            onClick={() => void openMessage(message)}
           >
-            <div className={styles.cardTop}>
-              <h2 className={styles.cardTitle}>{message.title}</h2>
-              <span className={styles.time}>{formatWhen(message.createdAt)}</span>
-            </div>
-            <p className={styles.body}>{message.body}</p>
-            {!message.readAt ? <span className={styles.badge}>New</span> : null}
-            {message.linkPath ? <span className={styles.badge}>Open My Documents</span> : null}
+            <span className={styles.avatar} aria-hidden>
+              <FaBell />
+            </span>
+            <span className={styles.content}>
+              <span className={styles.cardTop}>
+                <span>
+                  <span className={styles.from}>Human Resources</span>
+                  <span className={styles.cardTitle}>{message.title}</span>
+                </span>
+                <span className={styles.time}>{formatWhen(message.createdAt)}</span>
+              </span>
+              <span className={styles.body}>{message.body}</span>
+              <span className={styles.meta}>
+                {!message.readAt ? <span className={styles.badge}>New</span> : null}
+                {message.linkPath ? (
+                  <span className={styles.action}>Upload documents</span>
+                ) : null}
+              </span>
+            </span>
           </button>
         ))}
       </div>
