@@ -3,11 +3,14 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import {
+  FaArrowRight,
   FaCalendarAlt,
   FaCalendarCheck,
   FaEye,
   FaEyeSlash,
+  FaIdCard,
   FaMoneyBillWave,
+  FaUser,
   FaUsers,
 } from "react-icons/fa";
 import { persistSavedLogin } from "@/lib/saved-login-client";
@@ -37,6 +40,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
   const [carouselImages, setCarouselImages] = useState<CarouselSlideDto[]>([]);
   const [carouselSettings, setCarouselSettings] = useState<CarouselSettingsDto>({
@@ -89,6 +93,7 @@ export default function LoginPage() {
   const performLogin = useCallback(
     async (rawLoginId: string, rawPassword: string) => {
       setError("");
+      setNotice("");
       setLoading(true);
       const trimmedLoginId = rawLoginId.trim();
       const id = trimmedLoginId.toLowerCase();
@@ -239,15 +244,19 @@ export default function LoginPage() {
       <section className={styles.rightPanel}>
         <div className={styles.formWrap}>
           <div className={styles.loginCard}>
-            <div className={styles.logoWrap}>
+            <div className={styles.cardBrand}>
               <Image
-                src="/logo1.png"
-                alt="Interact Global"
-                width={110}
-                height={90}
-                className={styles.logoImage}
+                src="/interact-globe-logo.png"
+                alt=""
+                width={48}
+                height={48}
+                className={styles.cardBrandImg}
                 priority
               />
+              <span className={styles.cardBrandText}>
+                <strong>INTERACT</strong>
+                <em>GLOBAL</em>
+              </span>
             </div>
             <h3 className={styles.formTitle}>Sign in to continue</h3>
             <p className={styles.formSubtitle}>
@@ -259,17 +268,22 @@ export default function LoginPage() {
                 <label className={styles.fieldLabel} htmlFor="hrm-login-id">
                   Email, username, or employee ID
                 </label>
-                <input
-                  id="hrm-login-id"
-                  type="text"
-                  name="username"
-                  autoComplete="username"
-                  placeholder="Enter your login ID"
-                  className={styles.input}
-                  value={loginId}
-                  onChange={(e) => setLoginId(e.target.value)}
-                  required
-                />
+                <div className={styles.inputWrap}>
+                  <input
+                    id="hrm-login-id"
+                    type="text"
+                    name="username"
+                    autoComplete="username"
+                    placeholder="Enter your login ID"
+                    className={`${styles.input} ${styles.inputWithIcon}`}
+                    value={loginId}
+                    onChange={(e) => setLoginId(e.target.value)}
+                    required
+                  />
+                  <span className={styles.inputIcon} aria-hidden>
+                    <FaIdCard />
+                  </span>
+                </div>
                 <div className={styles.passwordBlock}>
                   <label className={styles.fieldLabel} htmlFor="hrm-login-password">
                     Password
@@ -313,20 +327,52 @@ export default function LoginPage() {
                   </a>
                 </div>
                 <button type="submit" className={styles.button} disabled={loading}>
-                  {loading ? "Logging in..." : "Login"}
+                  {loading ? (
+                    "Logging in..."
+                  ) : (
+                    <>
+                      Login to Workspace
+                      <FaArrowRight aria-hidden />
+                    </>
+                  )}
                 </button>
               </form>
             </div>
 
-            {error && <div className={styles.error}>{error}</div>}
-          </div>
+            <div className={styles.ssoRow}>
+              <span>Sign in with Single Sign-On (SSO) or</span>
+              <button
+                type="button"
+                className={styles.ssoBtn}
+                aria-label="Sign in with Google"
+                onClick={() => {
+                  setError("");
+                  setNotice("Single sign-on is not available yet. Please sign in with your login ID.");
+                }}
+              >
+                G
+              </button>
+              <button
+                type="button"
+                className={styles.ssoBtn}
+                aria-label="Sign in with SSO"
+                onClick={() => {
+                  setError("");
+                  setNotice("Single sign-on is not available yet. Please sign in with your login ID.");
+                }}
+              >
+                <FaUser aria-hidden />
+              </button>
+            </div>
+            <p className={styles.assistLine}>
+              Need assistance?{" "}
+              <a href="https://interactglobals.com/" target="_blank" rel="noopener noreferrer">
+                Contact HRM Support
+              </a>
+            </p>
 
-          <div className={styles.rightFooter}>
-            Powered by{" "}
-            <a href="https://interactglobals.com/" target="_blank" rel="noopener noreferrer">
-              Interact Global
-            </a>
-            <em> v1.0</em>
+            {error && <div className={styles.error}>{error}</div>}
+            {notice && !error && <div className={styles.notice}>{notice}</div>}
           </div>
         </div>
       </section>
