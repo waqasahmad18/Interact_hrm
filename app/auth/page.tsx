@@ -236,23 +236,31 @@ export default function LoginPage() {
 
             <div className={styles.formRow}>
               <form className={styles.form} onSubmit={handleSubmit} method="post" autoComplete="on">
+                <label className={styles.fieldLabel} htmlFor="hrm-login-id">
+                  Email, username, or employee ID
+                </label>
                 <input
+                  id="hrm-login-id"
                   type="text"
                   name="username"
                   autoComplete="username"
-                  placeholder="Email, username, or employee ID"
+                  placeholder="Enter your login ID"
                   className={styles.input}
                   value={loginId}
                   onChange={(e) => setLoginId(e.target.value)}
                   required
                 />
                 <div className={styles.passwordBlock}>
+                  <label className={styles.fieldLabel} htmlFor="hrm-login-password">
+                    Password
+                  </label>
                   <div className={styles.passwordWrapper}>
                     <input
+                      id="hrm-login-password"
                       type={showPassword ? "text" : "password"}
                       name="password"
                       autoComplete="current-password"
-                      placeholder="Password"
+                      placeholder="Enter your password"
                       className={styles.input}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
