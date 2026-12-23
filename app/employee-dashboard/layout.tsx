@@ -176,7 +176,7 @@ function navTabIsActive(
 }
 
 /** Bump when menu paths change so stale localStorage links (e.g. ?view=) refresh. */
-const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v12";
+const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v13";
 
 const LOAN_ADVANCE_TAB: NavTab = {
   name: "Loan & Advance",

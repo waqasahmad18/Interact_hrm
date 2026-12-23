@@ -58,6 +58,7 @@ export default function MyDocumentsPage() {
   const [error, setError] = useState("");
   const [uploadingType, setUploadingType] = useState("");
   const [viewer, setViewer] = useState<ChecklistItem | null>(null);
+  const [reminded, setReminded] = useState(false);
 
   const headers = useMemo(
     () => ({
@@ -91,6 +92,7 @@ export default function MyDocumentsPage() {
         throw new Error(data?.error || "Could not load documents");
       }
       setItems(Array.isArray(data.documents) ? data.documents : []);
+      setReminded(Boolean(data.lastReminderAt));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load documents");
     } finally {
@@ -161,6 +163,7 @@ export default function MyDocumentsPage() {
 
       {missingCount > 0 ? (
         <div className={styles.bannerWarn}>
+          {reminded ? "HR sent a reminder. " : ""}
           {missingCount} required document{missingCount === 1 ? "" : "s"} still
           need{missingCount === 1 ? "s" : ""} to be uploaded.
         </div>

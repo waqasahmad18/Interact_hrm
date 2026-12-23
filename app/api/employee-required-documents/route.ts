@@ -19,6 +19,7 @@ import {
   viewerEmployeeIdFromRequest,
   type RequiredDocType,
 } from "@/lib/employee-required-documents";
+import { latestDocumentReminderAt } from "@/lib/employee-document-reminders";
 
 async function resolveNumericId(raw: string): Promise<number | null> {
   const n = Number(raw);
@@ -88,12 +89,15 @@ export async function GET(req: NextRequest) {
     const firstName = String(nameRows[0]?.first_name || "").trim();
     const fullName = `${nameRows[0]?.first_name || ""} ${nameRows[0]?.last_name || ""}`.trim();
 
+    const lastReminderAt = await latestDocumentReminderAt(auth.employeeId);
+
     return NextResponse.json({
       success: true,
       employeeId: auth.employeeId,
       firstName,
       fullName,
       documents,
+      lastReminderAt,
       ...progress,
     });
   } catch (err) {

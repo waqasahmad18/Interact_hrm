@@ -1,0 +1,374 @@
+import type { RowDataPacket } from "mysql2";
+import { pool } from "@/lib/db";
+import {
+  REQUIRED_DOC_TYPES,
+  ensureRequiredDocumentsTable,
+  type RequiredDocStatus,
+  type RequiredDocType,
+} from "@/lib/employee-required-documents";
+import { latestDocumentRemindersByEmployee } from "@/lib/employee-document-reminders";
+import {
+  resolveViewerDataScope,
+  rowInViewerScope,
+} from "@/lib/access-control/data-scope";
+
+export type ChecklistDocCell = {
+  type: RequiredDocType;
+  label: string;
+  status: RequiredDocStatus;
+  documentId: number | null;
+  fileName: string | null;
+  mimeType: string | null;
+  reviewNote: string | null;
+};
+
+export type ChecklistLetter = {
+  issued: boolean;
+  documentId: number | null;
+  fileName: string | null;
+  mimeType: string | null;
+  count: number;
+};
+
+export type ChecklistEmployeeRow = {
+  id: number;
+  name: string;
+  employeeCode: string | null;
+  department: string | null;
+  docs: ChecklistDocCell[];
+  approvedCount: number;
+  submittedCount: number;
+  missingCount: number;
+  rejectedCount: number;
+  status: "complete" | "review" | "incomplete";
+  hrLettersPending: boolean;
+  contract: ChecklistLetter;
+  openingLetter: ChecklistLetter;
+  evaluation: ChecklistLetter;
+  warnings: ChecklistLetter;
+  lastReminderAt: string | null;
+};
+
+type EmpRow = {
+  id: number;
+  first_name: string | null;
+  last_name: string | null;
+  employee_code: string | null;
+  department_name: string | null;
+};
+
+function emptyLetter(): ChecklistLetter {
+  return {
+    issued: false,
+    documentId: null,
+    fileName: null,
+    mimeType: null,
+    count: 0,
+  };
+}
+
+function addLetter(target: ChecklistLetter, doc: {
+  id: number;
+  fileName: string | null;
+  mimeType: string | null;
+}) {
+  target.issued = true;
+  target.count += 1;
+  if (!target.documentId) {
+    target.documentId = doc.id;
+    target.fileName = doc.fileName;
+    target.mimeType = doc.mimeType;
+  }
+}
+
+function nameHas(fileName: string, patterns: RegExp[]) {
+  const n = fileName.toLowerCase();
+  return patterns.some((re) => re.test(n));
+}
+
+export function viewerIdFromChecklistRequest(req: {
+  headers: Headers;
+  nextUrl?: { searchParams: URLSearchParams };
+  url?: string;
+}): string {
+  const fromQuery =
+    req.nextUrl?.searchParams.get("viewerId") ||
+    (req.url ? new URL(req.url).searchParams.get("viewerId") : "") ||
+    "";
+  return (
+    req.headers.get("x-hrm-employee-id") ||
+    req.headers.get("x-employee-id") ||
+    fromQuery ||
+    ""
+  ).trim();
+}
+
+export async function employeeInViewerScope(
+  viewerId: string,
+  employeeId: number,
+): Promise<boolean> {
+  const scope = await resolveViewerDataScope(viewerId);
+  if (scope.mode === "all") return true;
+  const [deptRows] = await pool.execute<RowDataPacket[]>(
+    `SELECT d.name AS department_name
+     FROM hrm_employees e
+     LEFT JOIN employee_jobs j ON e.id = j.employee_id
+     LEFT JOIN departments d ON j.department_id = d.id
+     WHERE e.id = ?
+     LIMIT 1`,
+    [employeeId],
+  );
+  const dept = deptRows[0]?.department_name ?? null;
+  return rowInViewerScope(scope, {
+    employeeId,
+    departmentName: dept != null ? String(dept) : null,
+  });
+}
+
+export async function loadEmployeeDocumentChecklist(
+  viewerId: string,
+): Promise<ChecklistEmployeeRow[]> {
+  await ensureRequiredDocumentsTable();
+
+  const [empRows] = await pool.execute<RowDataPacket[]>(
+    `SELECT e.id, e.first_name, e.last_name, e.employee_code,
+            MAX(d.name) AS department_name
+     FROM hrm_employees e
+     LEFT JOIN employee_jobs j ON j.employee_id = e.id
+     LEFT JOIN departments d ON d.id = j.department_id
+     WHERE e.status IS NULL OR e.status IN ('enabled', 'active', 'Enabled', 'Active')
+     GROUP BY e.id, e.first_name, e.last_name, e.employee_code
+     ORDER BY e.first_name, e.last_name`,
+  );
+
+  const seen = new Set<number>();
+  let employees = (empRows as EmpRow[]).filter((row) => {
+    const id = Number(row.id);
+    if (!Number.isFinite(id) || id <= 0 || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+
+  const scope = await resolveViewerDataScope(viewerId);
+  if (scope.mode !== "all") {
+    employees = employees.filter((row) =>
+      rowInViewerScope(scope, {
+        employeeId: row.id,
+        departmentName: row.department_name,
+      }),
+    );
+  }
+
+  const ids = employees.map((row) => Number(row.id));
+  if (!ids.length) return [];
+
+  const placeholders = ids.map(() => "?").join(",");
+
+  const [docRows] = await pool.execute<RowDataPacket[]>(
+    `SELECT r.employee_id, r.doc_type, r.document_id, r.status, r.review_note,
+            d.file_name, d.mime_type, d.deleted_at
+     FROM hrm_employee_required_documents r
+     LEFT JOIN hrm_employee_documents d ON d.id = r.document_id
+     WHERE r.employee_id IN (${placeholders})`,
+    ids,
+  );
+
+  const docsByEmp = new Map<number, Map<string, RowDataPacket>>();
+  for (const row of docRows) {
+    const empId = Number(row.employee_id);
+    let byType = docsByEmp.get(empId);
+    if (!byType) {
+      byType = new Map();
+      docsByEmp.set(empId, byType);
+    }
+    byType.set(String(row.doc_type), row);
+  }
+
+  const [hrDocs] = await pool.execute<RowDataPacket[]>(
+    `SELECT id, employee_id, file_name, mime_type, source_type, folder_type, template_id
+     FROM hrm_employee_documents
+     WHERE deleted_at IS NULL
+       AND employee_id IN (${placeholders})
+       AND (
+         folder_type = 'hr_issued'
+         OR source_type IN ('hr_upload', 'warning', 'appraisal', 'form_submission')
+       )`,
+    ids,
+  );
+
+  const templateIds = [
+    ...new Set(
+      hrDocs
+        .map((row) => Number(row.template_id))
+        .filter((id) => Number.isFinite(id) && id > 0),
+    ),
+  ];
+  const templateCategory = new Map<number, string>();
+  if (templateIds.length) {
+    const tPlaceholders = templateIds.map(() => "?").join(",");
+    const [templates] = await pool.execute<RowDataPacket[]>(
+      `SELECT id, category, title FROM hrm_form_templates WHERE id IN (${tPlaceholders})`,
+      templateIds,
+    );
+    for (const row of templates) {
+      templateCategory.set(Number(row.id), String(row.category || "").toLowerCase());
+    }
+  }
+
+  const lettersByEmp = new Map<
+    number,
+    {
+      contract: ChecklistLetter;
+      openingLetter: ChecklistLetter;
+      evaluation: ChecklistLetter;
+      warnings: ChecklistLetter;
+    }
+  >();
+  const lettersFor = (empId: number) => {
+    let row = lettersByEmp.get(empId);
+    if (!row) {
+      row = {
+        contract: emptyLetter(),
+        openingLetter: emptyLetter(),
+        evaluation: emptyLetter(),
+        warnings: emptyLetter(),
+      };
+      lettersByEmp.set(empId, row);
+    }
+    return row;
+  };
+
+  for (const row of hrDocs) {
+    const empId = Number(row.employee_id);
+    const fileName = String(row.file_name || "");
+    const category = templateCategory.get(Number(row.template_id)) || "";
+    const source = String(row.source_type || "");
+    const bucket = lettersFor(empId);
+    const doc = {
+      id: Number(row.id),
+      fileName: fileName || null,
+      mimeType: row.mime_type ? String(row.mime_type) : null,
+    };
+    if (source === "warning" || category === "warning") {
+      addLetter(bucket.warnings, doc);
+      continue;
+    }
+    if (source === "appraisal" || category === "appraisal") {
+      addLetter(bucket.evaluation, doc);
+      continue;
+    }
+    if (nameHas(fileName, [/contract/, /\bagreement\b/])) {
+      addLetter(bucket.contract, doc);
+      continue;
+    }
+    if (nameHas(fileName, [/opening/, /account\s*open/, /bank\s*letter/])) {
+      addLetter(bucket.openingLetter, doc);
+    }
+  }
+
+  const [assignments] = await pool.execute<RowDataPacket[]>(
+    `SELECT id, employee_id, template_id, status, result_document_id
+     FROM hrm_form_assignments
+     WHERE employee_id IN (${placeholders})
+       AND status IN ('submitted', 'archived')`,
+    ids,
+  );
+  const assignmentTemplateIds = [
+    ...new Set(
+      assignments
+        .map((row) => Number(row.template_id))
+        .filter((id) => Number.isFinite(id) && id > 0 && !templateCategory.has(id)),
+    ),
+  ];
+  if (assignmentTemplateIds.length) {
+    const tPlaceholders = assignmentTemplateIds.map(() => "?").join(",");
+    const [templates] = await pool.execute<RowDataPacket[]>(
+      `SELECT id, category FROM hrm_form_templates WHERE id IN (${tPlaceholders})`,
+      assignmentTemplateIds,
+    );
+    for (const row of templates) {
+      templateCategory.set(Number(row.id), String(row.category || "").toLowerCase());
+    }
+  }
+  for (const row of assignments) {
+    const category = templateCategory.get(Number(row.template_id)) || "";
+    if (category !== "warning" && category !== "appraisal") continue;
+    const empId = Number(row.employee_id);
+    const bucket = lettersFor(empId);
+    const target = category === "warning" ? bucket.warnings : bucket.evaluation;
+    if (target.issued) continue;
+    const resultId = Number(row.result_document_id);
+    addLetter(target, {
+      id: Number.isFinite(resultId) && resultId > 0 ? resultId : 0,
+      fileName: null,
+      mimeType: null,
+    });
+    if (!target.documentId) target.documentId = null;
+  }
+
+  const reminders = await latestDocumentRemindersByEmployee(ids);
+
+  return employees.map((emp) => {
+    const empId = Number(emp.id);
+    const byType = docsByEmp.get(empId) || new Map<string, RowDataPacket>();
+    const docs: ChecklistDocCell[] = REQUIRED_DOC_TYPES.map((def) => {
+      const row = byType.get(def.type);
+      const deleted = row?.deleted_at != null;
+      const hasFile = row?.document_id != null && !deleted;
+      let status: RequiredDocStatus = "missing";
+      if (hasFile) {
+        const raw = String(row?.status || "submitted");
+        status =
+          raw === "approved" || raw === "rejected" || raw === "submitted"
+            ? raw
+            : "submitted";
+      }
+      return {
+        type: def.type,
+        label: def.label,
+        status,
+        documentId: hasFile ? Number(row?.document_id) : null,
+        fileName: hasFile && row?.file_name ? String(row.file_name) : null,
+        mimeType: hasFile && row?.mime_type ? String(row.mime_type) : null,
+        reviewNote: hasFile && row?.review_note ? String(row.review_note) : null,
+      };
+    });
+    const approvedCount = docs.filter((d) => d.status === "approved").length;
+    const submittedCount = docs.filter((d) => d.status === "submitted").length;
+    const rejectedCount = docs.filter((d) => d.status === "rejected").length;
+    const missingCount = docs.filter(
+      (d) => d.status === "missing" || d.status === "rejected",
+    ).length;
+    const status: ChecklistEmployeeRow["status"] =
+      approvedCount === docs.length
+        ? "complete"
+        : submittedCount > 0
+          ? "review"
+          : "incomplete";
+    const letters = lettersByEmp.get(empId) || {
+      contract: emptyLetter(),
+      openingLetter: emptyLetter(),
+      evaluation: emptyLetter(),
+      warnings: emptyLetter(),
+    };
+    const name = `${emp.first_name || ""} ${emp.last_name || ""}`.trim() || `Employee ${empId}`;
+    return {
+      id: empId,
+      name,
+      employeeCode: emp.employee_code ? String(emp.employee_code) : null,
+      department: emp.department_name ? String(emp.department_name) : null,
+      docs,
+      approvedCount,
+      submittedCount,
+      missingCount,
+      rejectedCount,
+      status,
+      hrLettersPending: !letters.contract.issued || !letters.openingLetter.issued,
+      contract: letters.contract,
+      openingLetter: letters.openingLetter,
+      evaluation: letters.evaluation,
+      warnings: letters.warnings,
+      lastReminderAt: reminders.get(empId) || null,
+    };
+  });
+}
