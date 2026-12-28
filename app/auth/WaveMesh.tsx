@@ -3,16 +3,12 @@
 import React, { useEffect, useRef } from "react";
 import styles from "./login.module.css";
 
-type Key = [number, number];
-
 const FRAME_MS = 1000 / 30;
+const COLS = 72;
+const ROWS = 20;
 
 function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n));
-}
-
-function smooth(t: number) {
-  return t * t * (3 - 2 * t);
 }
 
 function smoothstep(edge0: number, edge1: number, x: number) {
@@ -20,84 +16,91 @@ function smoothstep(edge0: number, edge1: number, x: number) {
   return t * t * (3 - 2 * t);
 }
 
-function sample(u: number, keys: Key[]) {
-  if (u <= keys[0][0]) return keys[0][1];
-  for (let i = 1; i < keys.length; i += 1) {
-    if (u <= keys[i][0]) {
-      const [u0, v0] = keys[i - 1];
-      const [u1, v1] = keys[i];
-      const t = smooth((u - u0) / (u1 - u0));
-      return v0 + (v1 - v0) * t;
-    }
-  }
-  return keys[keys.length - 1][1];
-}
-
-const MAIN_Y: Key[] = [
-  [-0.08, 0.57],
-  [0.14, 0.61],
-  [0.3, 0.68],
-  [0.46, 0.6],
-  [0.6, 0.5],
-  [0.74, 0.4],
-  [0.9, 0.28],
-  [1.12, 0.16],
-];
-
-const MAIN_W: Key[] = [
-  [-0.08, 0.07],
-  [0.24, 0.095],
-  [0.44, 0.125],
-  [0.62, 0.17],
-  [0.8, 0.24],
-  [1.12, 0.34],
-];
-
-const LOW_Y: Key[] = [
-  [-0.06, 0.76],
-  [0.18, 0.8],
-  [0.36, 0.84],
-  [0.54, 0.76],
-  [0.72, 0.66],
-  [0.9, 0.56],
-  [1.1, 0.48],
-];
-
-const LOW_W: Key[] = [
-  [-0.06, 0.05],
-  [0.28, 0.065],
-  [0.56, 0.085],
-  [0.8, 0.12],
-  [1.08, 0.16],
-];
-
 type Ribbon = {
   cols: number;
   rows: number;
   xs: Float32Array;
   ys: Float32Array;
+  depth: Float32Array;
+  fold: Float32Array;
 };
 
 function makeRibbon(cols: number, rows: number): Ribbon {
-  return { cols, rows, xs: new Float32Array(cols * rows), ys: new Float32Array(cols * rows) };
+  const n = cols * rows;
+  return {
+    cols,
+    rows,
+    xs: new Float32Array(n),
+    ys: new Float32Array(n),
+    depth: new Float32Array(n),
+    fold: new Float32Array(n),
+  };
 }
 
 function paintBackground(ctx: CanvasRenderingContext2D, width: number, height: number) {
-  ctx.fillStyle = "#050814";
+  ctx.fillStyle = "#03060d";
   ctx.fillRect(0, 0, width, height);
 
-  const glow = ctx.createRadialGradient(width * 0.7, height * 0.42, 30, width * 0.66, height * 0.46, width * 0.5);
-  glow.addColorStop(0, "rgba(64, 132, 184, 0.18)");
-  glow.addColorStop(1, "rgba(5, 8, 20, 0)");
+  const glow = ctx.createRadialGradient(
+    width * 0.58,
+    height * 0.5,
+    30,
+    width * 0.55,
+    height * 0.52,
+    width * 0.48,
+  );
+  glow.addColorStop(0, "rgba(48, 110, 168, 0.2)");
+  glow.addColorStop(1, "rgba(3, 6, 13, 0)");
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, width, height);
 
-  for (let i = 0; i < 48; i += 1) {
-    const x = (((i * 137) % 997) / 997) * width;
+  for (let i = 0; i < 64; i += 1) {
+    const x = (((i * 149) % 997) / 997) * width;
     const y = (((i * 89) % 991) / 991) * height;
-    ctx.fillStyle = `rgba(196, 220, 238, ${0.16 + (i % 4) * 0.06})`;
-    ctx.fillRect(x, y, i % 6 === 0 ? 1.4 : 0.8, i % 6 === 0 ? 1.4 : 0.8);
+    const size = i % 8 === 0 ? 1.5 : 0.8;
+    ctx.fillStyle = `rgba(186, 214, 236, ${0.1 + (i % 5) * 0.045})`;
+    ctx.fillRect(x, y, size, size);
   }
+}
+
+function spineY(
+  u: number,
+  time: number,
+  mouseX: number,
+  mouseY: number,
+  energy: number,
+  yLift = 0,
+) {
+  const sweep =
+    0.68
+    + 0.08 * Math.sin(u * Math.PI * 1.45 + 0.1)
+    + 0.04 * smoothstep(0.04, 0.26, u)
+    - 0.12 * smoothstep(0.28, 0.48, u)
+    - 0.34 * smoothstep(0.46, 0.78, u)
+    - 0.06 * smoothstep(0.78, 1, u)
+    + yLift;
+  const idle = Math.sin(u * 4.2 + time * 0.34) * 0.008;
+  const pull = Math.exp(-Math.pow((u - mouseX) * 3.2, 2));
+  return (
+    sweep
+    + idle
+    + pull * (mouseY - sweep) * 0.12
+    + Math.sin((u - mouseX) * 12 - time * 1.8) * pull * (0.006 + energy * 0.024)
+  );
+}
+
+function twistAt(u: number, time: number) {
+  return (
+    0.05
+    + 0.18 * smoothstep(0.2, 0.4, u)
+    + 1.15 * smoothstep(0.4, 0.64, u)
+    - 0.22 * smoothstep(0.78, 1, u)
+    + Math.sin(time * 0.2 + u * 1.5) * 0.02
+  );
+}
+
+function halfWidthAt(u: number) {
+  return 0.125 + 0.02 * smoothstep(0, 0.35, u) + 0.045 * smoothstep(0.55, 1, u);
 }
 
 function buildRibbon(
@@ -108,47 +111,63 @@ function buildRibbon(
   mouseX: number,
   mouseY: number,
   energy: number,
-  yKeys: Key[],
-  wKeys: Key[],
-  phase: number,
+  yLift = 0,
+  twistBoost = 0,
+  widthScale = 1,
 ) {
-  const { cols, rows, xs, ys } = ribbon;
-  const u0 = -0.04;
-  const u1 = 1.06;
+  const { cols, rows, xs, ys, depth, fold } = ribbon;
 
   for (let c = 0; c < cols; c += 1) {
-    const u = u0 + (c / (cols - 1)) * (u1 - u0);
-    const idle = Math.sin(u * 4.2 + time * 0.45 + phase) * 0.01;
-    const base = sample(u, yKeys) + idle;
-    const pull = Math.exp(-Math.pow((u - mouseX) * 3.4, 2));
-    const follow = pull * (mouseY - base) * 0.32;
-    const ripple = Math.sin((u - mouseX) * 18 - time * 2.4 + phase) * pull * (0.014 + energy * 0.055);
-    const cy = (base + follow + ripple) * height;
-    const sail = smoothstep(0.4, 1.02, u);
-    const half = sample(u, wKeys) * height;
-    const lift = sail * height * 0.3;
-    const sway = Math.sin(time * 0.35 + u * 2.4 + phase) * 4;
-    const xShift = sway + pull * (mouseX - u) * 16;
-    const yShift = pull * (mouseY - 0.5) * height * 0.04;
-    const xBase = u * width + xShift;
+    const u = c / (cols - 1);
+    const x = (-0.08 + u * 1.16) * width;
+    const y = spineY(u, time, mouseX, mouseY, energy, yLift) * height;
+    const yNext = spineY(Math.min(1, u + 0.012), time, mouseX, mouseY, energy, yLift) * height;
+    const slope = (yNext - y) / Math.max(width * 0.012, 1);
+    const twist = twistAt(u, time) + twistBoost;
+    const half = halfWidthAt(u) * height * widthScale;
+    const nx = -slope;
+    const ny = 1;
+    const nLen = Math.hypot(nx, ny) || 1;
+    const baseX = nx / nLen;
+    const baseY = ny / nLen;
+    const dirX = baseX * Math.cos(twist) - baseY * Math.sin(twist);
+    const dirY = baseX * Math.sin(twist) + baseY * Math.cos(twist);
+    const foldAmt = smoothstep(0.48, 0.72, u) * (1 - smoothstep(0.86, 1, u));
 
     for (let r = 0; r < rows; r += 1) {
-      const v = r / (rows - 1) - 0.5;
+      const v = (r / (rows - 1)) * 2 - 1;
+      const lip = foldAmt * Math.max(0, v) * height * 0.035;
       const i = r * cols + c;
-      xs[i] = xBase + v * (10 + sail * 26);
-      ys[i] = cy + v * half * 2 - v * lift + yShift;
+      xs[i] = x + dirX * v * half + foldAmt * v * 10;
+      ys[i] = y + dirY * v * half - lip;
+      depth[i] = Math.abs(v);
+      fold[i] = foldAmt * (0.45 + Math.max(0, v) * 0.55);
     }
   }
 }
 
-function strokeRibbon(ctx: CanvasRenderingContext2D, ribbon: Ribbon, alpha: number) {
-  const { cols, rows, xs, ys } = ribbon;
+function drawRibbon(ctx: CanvasRenderingContext2D, ribbon: Ribbon) {
+  const { cols, rows, xs, ys, depth, fold } = ribbon;
+
+  ctx.beginPath();
+  for (let c = 0; c < cols; c += 1) {
+    if (c === 0) ctx.moveTo(xs[c], ys[c]);
+    else ctx.lineTo(xs[c], ys[c]);
+  }
+  for (let c = cols - 1; c >= 0; c -= 1) {
+    const i = (rows - 1) * cols + c;
+    ctx.lineTo(xs[i], ys[i]);
+  }
+  ctx.closePath();
+  ctx.fillStyle = "rgba(7, 16, 32, 0.72)";
+  ctx.fill();
+
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
 
   ctx.beginPath();
   ctx.lineWidth = 0.8;
-  ctx.strokeStyle = `rgba(168, 206, 230, ${alpha * 0.42})`;
+  ctx.strokeStyle = "rgba(150, 196, 226, 0.42)";
   for (let c = 0; c < cols; c += 1) {
     for (let r = 0; r < rows; r += 1) {
       const i = r * cols + c;
@@ -159,9 +178,9 @@ function strokeRibbon(ctx: CanvasRenderingContext2D, ribbon: Ribbon, alpha: numb
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.lineWidth = 0.95;
-  ctx.strokeStyle = `rgba(176, 212, 234, ${alpha * 0.62})`;
-  for (let r = 3; r < rows; r += 1) {
+  ctx.lineWidth = 0.85;
+  ctx.strokeStyle = "rgba(168, 210, 234, 0.5)";
+  for (let r = 1; r < rows - 1; r += 1) {
     for (let c = 0; c < cols; c += 1) {
       const i = r * cols + c;
       if (c === 0) ctx.moveTo(xs[i], ys[i]);
@@ -170,17 +189,50 @@ function strokeRibbon(ctx: CanvasRenderingContext2D, ribbon: Ribbon, alpha: numb
   }
   ctx.stroke();
 
-  ctx.beginPath();
-  ctx.lineWidth = 1.45;
-  ctx.strokeStyle = `rgba(226, 242, 255, ${Math.min(0.95, alpha + 0.12)})`;
-  for (let r = 0; r < 3; r += 1) {
+  for (let r = 0; r < rows; r += 1) {
+    let drawing = false;
+    ctx.beginPath();
     for (let c = 0; c < cols; c += 1) {
       const i = r * cols + c;
-      if (c === 0) ctx.moveTo(xs[i], ys[i]);
+      const hot = fold[i] > 0.55 || r === 0 || r === rows - 1;
+      if (!hot) {
+        drawing = false;
+        continue;
+      }
+      if (!drawing) ctx.moveTo(xs[i], ys[i]);
       else ctx.lineTo(xs[i], ys[i]);
+      drawing = true;
     }
+    ctx.lineWidth = r === 0 || r === rows - 1 ? 1.8 : 1.35;
+    ctx.strokeStyle = "rgba(226, 244, 255, 0.9)";
+    ctx.stroke();
+  }
+
+  ctx.beginPath();
+  ctx.lineWidth = 4.2;
+  ctx.strokeStyle = "rgba(150, 206, 236, 0.16)";
+  let glow = false;
+  for (let c = 0; c < cols; c += 1) {
+    let best = 0;
+    let bestFold = -1;
+    for (let r = 0; r < rows; r += 1) {
+      const i = r * cols + c;
+      if (fold[i] > bestFold) {
+        bestFold = fold[i];
+        best = i;
+      }
+    }
+    if (bestFold < 0.45) {
+      glow = false;
+      continue;
+    }
+    if (!glow) ctx.moveTo(xs[best], ys[best]);
+    else ctx.lineTo(xs[best], ys[best]);
+    glow = true;
   }
   ctx.stroke();
+
+  void depth;
 }
 
 export function WaveMesh() {
@@ -196,15 +248,15 @@ export function WaveMesh() {
     const bg = background.getContext("2d", { alpha: false });
     if (!bg) return;
 
-    const low = makeRibbon(56, 12);
-    const main = makeRibbon(80, 22);
+    const ribbon = makeRibbon(COLS, ROWS);
+    const foldRibbon = makeRibbon(COLS, ROWS);
 
     let frame = 0;
     let lastDraw = 0;
     let width = 0;
     let height = 0;
     let mouseX = 0.62;
-    let mouseY = 0.46;
+    let mouseY = 0.5;
     let targetX = mouseX;
     let targetY = mouseY;
     let energy = 0;
@@ -228,7 +280,7 @@ export function WaveMesh() {
     const onMove = (event: PointerEvent) => {
       targetX = event.clientX / Math.max(window.innerWidth, 1);
       targetY = event.clientY / Math.max(window.innerHeight, 1);
-      energy = clamp(energy + Math.hypot(targetX - lastX, targetY - lastY) * 7, 0, 1.5);
+      energy = clamp(energy + Math.hypot(targetX - lastX, targetY - lastY) * 6, 0, 1.3);
       lastX = targetX;
       lastY = targetY;
     };
@@ -248,11 +300,11 @@ export function WaveMesh() {
       energy *= 0.9;
 
       ctx.drawImage(background, 0, 0);
-      const time = reduce ? 0.7 : now * 0.001;
-      buildRibbon(low, width, height, time, mouseX, mouseY, energy, LOW_Y, LOW_W, 1.4);
-      buildRibbon(main, width, height, time, mouseX, mouseY, energy, MAIN_Y, MAIN_W, 0);
-      strokeRibbon(ctx, low, 0.58);
-      strokeRibbon(ctx, main, 0.84);
+      const time = reduce ? 0.8 : now * 0.001;
+      buildRibbon(foldRibbon, width, height, time, mouseX, mouseY, energy, -0.11, 0.55, 0.78);
+      buildRibbon(ribbon, width, height, time, mouseX, mouseY, energy);
+      drawRibbon(ctx, foldRibbon);
+      drawRibbon(ctx, ribbon);
 
       if (reduce) {
         running = false;
