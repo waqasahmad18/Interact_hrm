@@ -29,6 +29,11 @@
   background: #f8fafc;
 }
 
+.table td:nth-child(5),
+.table th:nth-child(5) {
+  text-align: right;
+}
+
 .empty {
   text-align: center;
   color: #64748b;

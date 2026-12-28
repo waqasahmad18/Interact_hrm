@@ -17,6 +17,11 @@ type ReportRow = {
   processed: boolean;
 };
 
+function fmtAmount(n: number) {
+  if (!Number.isFinite(n)) return "—";
+  return `PKR ${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+}
+
 function currentMonth() {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Karachi",
@@ -53,12 +58,19 @@ function viewerHeaders(): HeadersInit {
   return headers;
 }
 
+function pendingRows(raw: unknown): ReportRow[] {
+  return (Array.isArray(raw) ? raw : []).filter(
+    (row: ReportRow) => !row.processed && Number(row.amount) > 0,
+  );
+}
+
 export default function LoanAdvanceReportPanel() {
   const month = currentMonth();
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
   const [canProcess, setCanProcess] = useState(false);
+  const [processedCount, setProcessedCount] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -73,12 +85,18 @@ export default function LoanAdvanceReportPanel() {
         toastError(data.error || "Could not load report");
         setRows([]);
         setCanProcess(false);
+        setProcessedCount(0);
         return;
       }
-      setRows(Array.isArray(data.rows) ? data.rows : []);
-      setCanProcess(Boolean(data.canProcess));
+      const nextRows = pendingRows(data.rows);
+      setRows(nextRows);
+      setCanProcess(Boolean(data.canProcess) && nextRows.length > 0);
+      setProcessedCount(Number(data.processedCount) || 0);
     } catch {
       toastError("Could not load report");
+      setRows([]);
+      setCanProcess(false);
+      setProcessedCount(0);
     } finally {
       setLoading(false);
     }
@@ -110,8 +128,10 @@ export default function LoanAdvanceReportPanel() {
         toastError(data.error || "Process failed");
         return;
       }
-      setRows(Array.isArray(data.rows) ? data.rows : []);
-      setCanProcess(Boolean(data.canProcess));
+      const nextRows = pendingRows(data.rows);
+      setRows(nextRows);
+      setCanProcess(Boolean(data.canProcess) && nextRows.length > 0);
+      setProcessedCount(Number(data.processedCount) || 0);
       toastSuccess("Loan and advance values sent to Monthly Payroll.");
     } catch {
       toastError("Process failed");
@@ -120,7 +140,7 @@ export default function LoanAdvanceReportPanel() {
     }
   };
 
-  const processed = !loading && !canProcess && rows.length > 0;
+  const processed = !loading && !canProcess && processedCount > 0;
 
   return (
     <div className={adminStyles.page}>
@@ -140,19 +160,20 @@ export default function LoanAdvanceReportPanel() {
                   <th>Name</th>
                   <th>Dept</th>
                   <th>Loan or Advance</th>
+                  <th>Amount</th>
                   <th>Status</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={5} className={styles.empty}>
+                    <td colSpan={6} className={styles.empty}>
                       Loading…
                     </td>
                   </tr>
                 ) : rows.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className={styles.empty}>
+                    <td colSpan={6} className={styles.empty}>
                       No pending loan installment or advance for this month.
                     </td>
                   </tr>
@@ -163,6 +184,7 @@ export default function LoanAdvanceReportPanel() {
                       <td>{row.employee_name}</td>
                       <td>{row.department_name || "—"}</td>
                       <td>{row.item_type === "loan" ? "Loan" : "Advance"}</td>
+                      <td>{fmtAmount(row.amount)}</td>
                       <td>
                         <span
                           className={

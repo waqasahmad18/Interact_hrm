@@ -269,7 +269,9 @@ export async function buildLoanAdvanceReport(opts: {
   }
 
   const rows: LoanAdvanceReportRow[] = [];
+  let processedCount = 0;
   const push = (employeeId: string, itemType: LoanAdvanceReportType, amount: number) => {
+    if (!(amount > 0)) return;
     const info = meta.get(employeeId);
     if (
       !opts.adminViewer &&
@@ -279,6 +281,10 @@ export async function buildLoanAdvanceReport(opts: {
       return;
     }
     const done = processed.has(processedKey(employeeId, itemType));
+    if (done) {
+      processedCount += 1;
+      return;
+    }
     rows.push({
       employee_id: employeeId,
       employee_code: info?.code || null,
@@ -286,8 +292,8 @@ export async function buildLoanAdvanceReport(opts: {
       department_name: info?.department || null,
       item_type: itemType,
       amount,
-      status: done ? "Processed" : "Pending",
-      processed: done,
+      status: "Pending",
+      processed: false,
     });
   };
 
@@ -302,8 +308,8 @@ export async function buildLoanAdvanceReport(opts: {
 
   return {
     rows,
-    pendingCount: rows.filter((r) => !r.processed).length,
-    processedCount: rows.filter((r) => r.processed).length,
+    pendingCount: rows.length,
+    processedCount,
   };
 }
 
