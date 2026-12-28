@@ -95,6 +95,13 @@ const sidebarLinks = [
 					{ name: "Loan & Advance", path: "/admin/financial-requests", icon: <FaClipboardList /> },
 				]
 			},
+			{
+				name: "Reports",
+				icon: <FaChartBar />,
+				dropdown: [
+					{ name: "Loan and Advance", path: "/admin/reports/loan-advance", icon: <FaClipboardList /> },
+				]
+			},
 			{ name: "Events", path: "/admin/events", icon: <FaCalendarAlt /> },
 			{ name: "Departments", path: "/admin/departments", icon: <FaBuilding /> },
 			{ name: "Inventory", path: "/admin/inventory", icon: <FaBoxes /> },
@@ -158,6 +165,7 @@ export default function LayoutDashboard({ children }: { children: React.ReactNod
 	const [ptoDropdownOpen, setPtoDropdownOpen] = React.useState(false);
 	const [shiftsDropdownOpen, setShiftsDropdownOpen] = React.useState(false);
 	const [payrollDropdownOpen, setPayrollDropdownOpen] = React.useState(false);
+	const [reportsDropdownOpen, setReportsDropdownOpen] = React.useState(false);
 	const [sidebarOpen, setSidebarOpen] = React.useState(false);
 	const [navPeek, setNavPeek] = React.useState(false);
 	const [isDesktopNav, setIsDesktopNav] = React.useState(true);
@@ -271,6 +279,12 @@ export default function LayoutDashboard({ children }: { children: React.ReactNod
 			setAttendanceDropdownOpen(true);
 		}
 	}, [pathname, navGroups]);
+
+	React.useEffect(() => {
+		if (pathname?.startsWith("/admin/reports")) {
+			setReportsDropdownOpen(true);
+		}
+	}, [pathname]);
 
 	if (embedInEmployeeShell) {
 		return <>{children}</>;
@@ -413,6 +427,59 @@ export default function LayoutDashboard({ children }: { children: React.ReactNod
 																		if (link.name === "Attendance") setAttendanceDropdownOpen(false);
 																		if (link.name === "Payroll") setPayrollDropdownOpen(false);
 																	}}
+																	className={
+																		isActive
+																			? `${styles.navItem} ${styles.navSubItem} ${styles.navItemActive}`
+																			: `${styles.navItem} ${styles.navSubItem}`
+																	}
+																>
+																	<span className={styles.navIcon} style={{ fontSize: "1.02rem", minWidth: 22 }}>{subLink.icon}</span>
+																	<span>{subLink.name}</span>
+																</div>
+															);
+														})}
+													</div>
+												</div>
+											</React.Fragment>
+										);
+									}
+									// Reports dropdown logic
+									if (link.name === "Reports" && link.dropdown) {
+										return (
+											<React.Fragment key={link.name}>
+												<div key={link.name} style={{ position: "relative", zIndex: 2 }}>
+													<div
+														className={`${styles.navItem} ${(reportsDropdownOpen || link.dropdown.some(subLink => pathname === subLink.path)) ? styles.navItemOpen : ""}`}
+														onClick={() => setReportsDropdownOpen(open => !open)}
+													>
+														<span className={styles.navIcon}>{link.icon}</span>
+														<span>{link.name}</span>
+														<span className={styles.navChevron}>
+															{reportsDropdownOpen ? <FiChevronDown /> : <FiChevronRight />}
+														</span>
+													</div>
+												</div>
+												<div
+													style={{
+														overflow: "hidden",
+														maxHeight: reportsDropdownOpen ? sidebarDropdownMaxHeightPx(link.dropdown.length) : 0,
+														opacity: reportsDropdownOpen ? 1 : 0,
+														marginBottom: reportsDropdownOpen ? 2 : 0,
+														transition: "max-height 0.38s cubic-bezier(0.4,0,0.2,1), opacity 0.25s, margin 0.3s",
+													}}
+												>
+													<div
+														className={`${styles.navDropdownPanel} ${reportsDropdownOpen ? styles.navDropdownPanelOpen : ""}`}
+														style={{
+															padding: reportsDropdownOpen ? "4px 0" : "0 0",
+														}}
+													>
+														{link.dropdown.map((subLink) => {
+															const isActive = pathname === subLink.path;
+															return (
+																<div
+																	key={subLink.name}
+																	onClick={() => { router.push(subLink.path); }}
 																	className={
 																		isActive
 																			? `${styles.navItem} ${styles.navSubItem} ${styles.navItemActive}`

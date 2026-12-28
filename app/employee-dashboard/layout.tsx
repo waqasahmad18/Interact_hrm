@@ -20,6 +20,7 @@ import {
   FaCalendarAlt,
   FaWallet,
   FaChartLine,
+  FaChartBar,
   FaCreditCard,
   FaHandshake,
   FaNotesMedical,
@@ -177,7 +178,7 @@ function navTabIsActive(
 }
 
 /** Bump when menu paths change so stale localStorage links (e.g. ?view=) refresh. */
-const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v15";
+const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v16";
 
 const LOAN_ADVANCE_TAB: NavTab = {
   name: "Loan & Advance",
@@ -267,6 +268,7 @@ function iconForPath(path: string, name: string): React.ReactNode {
   if (path.includes("leave-ledger") || name.includes("Leave Ledger")) return <FaFileAlt />;
   if (path.includes("ticket") || name.includes("Ticket")) return <FaTicketAlt />;
   if (path.includes("commission")) return <FaChartLine />;
+  if (path.includes("reports")) return <FaChartBar />;
   if (path.includes("loan")) return <FaHandshake />;
   if (path.includes("advance")) return <FaCreditCard />;
   if (path.includes("claims")) return <FaNotesMedical />;
@@ -355,6 +357,10 @@ function isOnboardTab(tab: NavTab) {
     p === "/employee-dashboard/employee-list" ||
     p === "/employee-dashboard/face-enrollment"
   );
+}
+
+function isReportsTab(tab: NavTab) {
+  return pathBase(tab.path).startsWith("/employee-dashboard/reports");
 }
 
 function isFinanceTab(tab: NavTab) {
@@ -561,6 +567,15 @@ function buildManualHrNav(tabs: NavTab[]): {
       name: "Finance",
       icon: <FaLandmark />,
       items: finance,
+    });
+  }
+  const reports = takeMatching(tabs, isReportsTab, used);
+  if (reports.length) {
+    dropdowns.push({
+      key: "reports",
+      name: "Reports",
+      icon: <FaChartBar />,
+      items: reports,
     });
   }
 

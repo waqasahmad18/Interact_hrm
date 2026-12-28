@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
+import { filterPayrollMapsUntilProcessed } from "@/lib/loan-advance-payroll-report";
 
 function asRows<T>(result: any): T[] {
   if (Array.isArray(result) && Array.isArray(result[0])) return result[0] as T[];
@@ -240,13 +241,34 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    // Current month: hide until Reports → Loan and Advance → Process.
+    const gated = await filterPayrollMapsUntilProcessed(
+      month,
+      advancesOut,
+      loansOut,
+    );
+    const gatedBreakdown: typeof breakdown = {};
+    const gatedCombined: Record<string, number> = {};
+    const gatedIds = new Set<string>([
+      ...Object.keys(gated.advances).map(canonicalId),
+      ...Object.keys(gated.loans).map(canonicalId),
+    ]);
+    for (const id of gatedIds) {
+      const advance = Math.max(...idKeys(id).map((k) => gated.advances[k] || 0), 0);
+      const loan = Math.max(...idKeys(id).map((k) => gated.loans[k] || 0), 0);
+      const total = advance + loan;
+      if (total <= 0) continue;
+      gatedBreakdown[id] = { advance, loan, total };
+      for (const k of idKeys(id)) gatedCombined[k] = total;
+    }
+
     return NextResponse.json({
       success: true,
       month,
-      advances: advancesOut,
-      loans: loansOut,
-      combined,
-      breakdown,
+      advances: gated.advances,
+      loans: gated.loans,
+      combined: gatedCombined,
+      breakdown: gatedBreakdown,
     });
   } catch (error: any) {
     return NextResponse.json(

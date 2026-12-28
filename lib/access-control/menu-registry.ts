@@ -171,6 +171,30 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
     group: "payroll",
   },
   {
+    permission: "payroll.monthly.view",
+    name: "Loan and Advance",
+    path: "/employee-dashboard/reports/loan-advance",
+    group: "payroll",
+  },
+  {
+    permission: "payroll.financial_requests.view",
+    name: "Loan and Advance",
+    path: "/employee-dashboard/reports/loan-advance",
+    group: "payroll",
+  },
+  {
+    permission: "payroll.advance",
+    name: "Loan and Advance",
+    path: "/employee-dashboard/reports/loan-advance",
+    group: "payroll",
+  },
+  {
+    permission: "payroll.loan",
+    name: "Loan and Advance",
+    path: "/employee-dashboard/reports/loan-advance",
+    group: "payroll",
+  },
+  {
     permission: "payroll.commissions",
     name: "Commissions",
     path: "/employee-dashboard/commissions",
@@ -376,6 +400,7 @@ export const ADMIN_PATH_TO_EMPLOYEE: Record<string, string> = {
   "/admin/commissions": "/employee-dashboard/commissions",
   // Loan & Advance hub (Requests + Register) maps to employee shell page.
   "/admin/financial-requests": "/employee-dashboard/loan-advance",
+  "/admin/reports/loan-advance": "/employee-dashboard/reports/loan-advance",
   "/admin/claims": "/employee-dashboard/claims",
   "/admin/salary-disbursement": "/employee-dashboard/salary-disbursement",
   "/admin/system-control": "/employee-dashboard/system-control",
