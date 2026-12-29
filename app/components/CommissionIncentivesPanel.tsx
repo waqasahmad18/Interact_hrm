@@ -270,10 +270,7 @@ export default function CommissionIncentivesPanel() {
         <tbody>
           {batch.employees.map((row) => (
             <tr key={row.employee_id}>
-              <td>
-                {row.employee_code ? `${row.employee_code} ` : ""}
-                {row.employee_name}
-              </td>
+              <td>{row.employee_name}</td>
               {COLS.map((col) => (
                 <td key={col.key}>
                   <input
