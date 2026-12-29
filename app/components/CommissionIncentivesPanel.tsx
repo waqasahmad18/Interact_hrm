@@ -112,6 +112,7 @@ export default function CommissionIncentivesPanel() {
   const [viewer, setViewer] = useState<ViewerInfo | null>(null);
   const [view, setView] = useState<"manager" | "hr">("manager");
   const [department, setDepartment] = useState("");
+  const [hrDepartment, setHrDepartment] = useState("");
   const [batches, setBatches] = useState<Batch[]>([]);
   const [departments, setDepartments] = useState<string[]>([]);
   const [csv, setCsv] = useState("");
@@ -149,6 +150,11 @@ export default function CommissionIncentivesPanel() {
         if (prev && list.includes(prev)) return prev;
         return list[0] || "";
       });
+      setHrDepartment((prev) => {
+        const list: string[] = Array.isArray(data.departments) ? data.departments : [];
+        if (prev && list.includes(prev)) return prev;
+        return "";
+      });
     } catch (err) {
       toastError(err instanceof Error ? err.message : "Could not load commissions");
     } finally {
@@ -163,6 +169,14 @@ export default function CommissionIncentivesPanel() {
   const managerBatch = useMemo(
     () => batches.find((b) => b.department === department) || null,
     [batches, department],
+  );
+
+  const hrBatches = useMemo(
+    () =>
+      hrDepartment
+        ? batches.filter((b) => b.department === hrDepartment)
+        : batches,
+    [batches, hrDepartment],
   );
 
   const approvedWaiting = batches.filter((b) => b.status === "Approved");
@@ -364,7 +378,26 @@ export default function CommissionIncentivesPanel() {
                 ))}
               </select>
             </label>
-          ) : null}
+          ) : (
+            <label className={styles.field}>
+              Department
+              <select
+                className={styles.select}
+                value={hrDepartment}
+                onChange={(e) => {
+                  setHrDepartment(e.target.value);
+                  setEditingDept("");
+                }}
+              >
+                <option value="">All departments</option>
+                {departments.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
 
         {loading ? (
@@ -408,7 +441,10 @@ export default function CommissionIncentivesPanel() {
           )
         ) : (
           <>
-            {batches.map((batch) => {
+            {hrBatches.length === 0 ? (
+              <div className={styles.empty}>No departments match this filter.</div>
+            ) : null}
+            {hrBatches.map((batch) => {
               const hrEdit =
                 editingDept === batch.department &&
                 (batch.status === "Submitted" || batch.status === "Approved");
