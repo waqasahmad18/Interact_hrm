@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   buildLoanAdvanceReport,
+  buildLoanAdvanceReportForMonths,
   currentPayrollMonth,
   processLoanAdvanceReport,
+  resolveLoanAdvanceReportMonths,
 } from "@/lib/loan-advance-payroll-report";
 import { resolveFinancialApproverContext } from "@/lib/financial-request-scope";
 
@@ -35,9 +37,12 @@ export async function GET(req: NextRequest) {
   try {
     const month =
       req.nextUrl.searchParams.get("month") || currentPayrollMonth();
-    if (!/^\d{4}-\d{2}$/.test(month)) {
+    const fromDate = String(req.nextUrl.searchParams.get("from") || "").trim();
+    const toDate = String(req.nextUrl.searchParams.get("to") || "").trim();
+    const months = resolveLoanAdvanceReportMonths({ month, fromDate, toDate });
+    if (!months.length) {
       return NextResponse.json(
-        { success: false, error: "month (YYYY-MM) required" },
+        { success: false, error: "month (YYYY-MM) or from/to date required" },
         { status: 400 },
       );
     }
@@ -55,18 +60,26 @@ export async function GET(req: NextRequest) {
         { status: 403 },
       );
     }
-    const report = await buildLoanAdvanceReport({
-      month,
+    const report = await buildLoanAdvanceReportForMonths({
+      months,
       viewerId: viewerId || "admin",
       adminViewer,
     });
+    const currentMonth = currentPayrollMonth();
+    const canProcess =
+      months.length === 1 &&
+      months[0] === currentMonth &&
+      report.pendingCount > 0;
     return NextResponse.json({
       success: true,
-      month,
+      month: months.length === 1 ? months[0] : month,
+      months,
+      from: fromDate || null,
+      to: toDate || null,
       rows: report.rows,
       pendingCount: report.pendingCount,
       processedCount: report.processedCount,
-      canProcess: report.pendingCount > 0,
+      canProcess,
     });
   } catch (error) {
     return NextResponse.json(

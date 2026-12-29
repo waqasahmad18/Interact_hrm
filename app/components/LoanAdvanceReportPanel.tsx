@@ -10,7 +10,9 @@ type ReportRow = {
   employee_id: string;
   employee_code: string | null;
   employee_name: string;
+  pseudonym: string | null;
   department_name: string | null;
+  payroll_month: string;
   item_type: "advance" | "loan";
   amount: number;
   status: "Pending" | "Processed";
@@ -65,7 +67,10 @@ function pendingRows(raw: unknown): ReportRow[] {
 }
 
 export default function LoanAdvanceReportPanel() {
-  const month = currentMonth();
+  const thisMonth = currentMonth();
+  const [month, setMonth] = useState(thisMonth);
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
@@ -81,8 +86,15 @@ export default function LoanAdvanceReportPanel() {
     setLoading(true);
     try {
       const id = viewerId() || "admin";
+      const params = new URLSearchParams({
+        month,
+        viewerId: id,
+        ts: String(Date.now()),
+      });
+      if (fromDate) params.set("from", fromDate);
+      if (toDate) params.set("to", toDate);
       const res = await fetch(
-        `/api/reports/loan-advance?month=${encodeURIComponent(month)}&viewerId=${encodeURIComponent(id)}&ts=${Date.now()}`,
+        `/api/reports/loan-advance?${params.toString()}`,
         { cache: "no-store", headers: viewerHeaders() },
       );
       const data = await res.json();
@@ -105,7 +117,7 @@ export default function LoanAdvanceReportPanel() {
     } finally {
       setLoading(false);
     }
-  }, [month]);
+  }, [month, fromDate, toDate]);
 
   useEffect(() => {
     void load();
@@ -146,7 +158,9 @@ export default function LoanAdvanceReportPanel() {
         row.employee_id,
         row.employee_code,
         row.employee_name,
+        row.pseudonym,
         row.department_name,
+        row.payroll_month,
         row.item_type,
         row.status,
       ]
@@ -166,7 +180,13 @@ export default function LoanAdvanceReportPanel() {
   }, [departments, rows]);
 
   const hasActiveFilters = Boolean(
-    search.trim() || departmentFilter || category !== "all" || statusFilter !== "all",
+    search.trim() ||
+      departmentFilter ||
+      category !== "all" ||
+      statusFilter !== "all" ||
+      month !== thisMonth ||
+      fromDate ||
+      toDate,
   );
 
   const onProcess = async () => {
@@ -181,7 +201,7 @@ export default function LoanAdvanceReportPanel() {
           ...viewerHeaders(),
         },
         body: JSON.stringify({
-          month,
+          month: thisMonth,
           viewerId: id,
           portal: isAdminBrowserSession() ? "admin" : undefined,
         }),
@@ -212,9 +232,9 @@ export default function LoanAdvanceReportPanel() {
       <div className={adminStyles.inner}>
         <h1 className={adminStyles.title}>Loan and Advance</h1>
         <p className={adminStyles.subtitle}>
-          Current month pending loan installments and advances. Process marks
-          that month Paid on Loan & Advance and sends the values to Monthly
-          Payroll.
+          Pending loan installments and advances for the selected month or date
+          range. Process marks the current month Paid on Loan & Advance and
+          sends the values to Monthly Payroll.
         </p>
 
         <div className={styles.card}>
@@ -225,9 +245,43 @@ export default function LoanAdvanceReportPanel() {
                 id="la-report-search"
                 className={styles.input}
                 type="search"
-                placeholder="name or code"
+                placeholder="name, pseudo name or code"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <div className={styles.filterField}>
+              <label htmlFor="la-report-month">Month</label>
+              <input
+                id="la-report-month"
+                className={styles.input}
+                type="month"
+                value={month}
+                onChange={(e) => {
+                  setMonth(e.target.value || thisMonth);
+                  setFromDate("");
+                  setToDate("");
+                }}
+              />
+            </div>
+            <div className={styles.filterField}>
+              <label htmlFor="la-report-from">From date</label>
+              <input
+                id="la-report-from"
+                className={styles.input}
+                type="date"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+              />
+            </div>
+            <div className={styles.filterField}>
+              <label htmlFor="la-report-to">To date</label>
+              <input
+                id="la-report-to"
+                className={styles.input}
+                type="date"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
               />
             </div>
             <div className={styles.filterField}>
@@ -282,6 +336,9 @@ export default function LoanAdvanceReportPanel() {
                   setDepartmentFilter("");
                   setCategory("all");
                   setStatusFilter("all");
+                  setMonth(thisMonth);
+                  setFromDate("");
+                  setToDate("");
                 }}
               >
                 Clear
@@ -295,6 +352,7 @@ export default function LoanAdvanceReportPanel() {
                   <th>ID</th>
                   <th>Name</th>
                   <th>Dept</th>
+                  <th>Month</th>
                   <th>Loan or Advance</th>
                   <th>Amount</th>
                   <th>Status</th>
@@ -303,24 +361,30 @@ export default function LoanAdvanceReportPanel() {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={6} className={styles.empty}>
+                    <td colSpan={7} className={styles.empty}>
                       Loading…
                     </td>
                   </tr>
                 ) : filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className={styles.empty}>
+                    <td colSpan={7} className={styles.empty}>
                       {rows.length === 0
-                        ? "No pending loan installment or advance for this month."
+                        ? "No pending loan installment or advance for this month or date range."
                         : "No rows match these filters."}
                     </td>
                   </tr>
                 ) : (
                   filtered.map((row) => (
-                    <tr key={`${row.employee_id}-${row.item_type}`}>
+                    <tr key={`${row.payroll_month}-${row.employee_id}-${row.item_type}`}>
                       <td>{row.employee_id}</td>
-                      <td>{row.employee_name}</td>
+                      <td>
+                        {row.employee_name}
+                        {row.pseudonym ? (
+                          <div className={styles.pseudo}>{row.pseudonym}</div>
+                        ) : null}
+                      </td>
                       <td>{row.department_name || "—"}</td>
+                      <td>{row.payroll_month || "—"}</td>
                       <td>{row.item_type === "loan" ? "Loan" : "Advance"}</td>
                       <td>{fmtAmount(row.amount)}</td>
                       <td>

@@ -25,7 +25,9 @@ export type LoanAdvanceReportRow = {
   employee_id: string;
   employee_code: string | null;
   employee_name: string;
+  pseudonym: string | null;
   department_name: string | null;
+  payroll_month: string;
   item_type: LoanAdvanceReportType;
   amount: number;
   status: "Pending" | "Processed";
@@ -53,6 +55,57 @@ function canonicalId(raw: unknown): string {
 
 export function currentPayrollMonth(): string {
   return getDateStringInTimeZone(new Date()).slice(0, 7);
+}
+
+function isYearMonth(value: string) {
+  return /^\d{4}-\d{2}$/.test(value);
+}
+
+function isYearMonthDay(value: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+function addMonth(ym: string) {
+  const [year, month] = ym.split("-").map(Number);
+  const next = new Date(year, month, 1);
+  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export function monthsOverlappingDateRange(fromDate: string, toDate: string): string[] {
+  let start = String(fromDate || "").trim();
+  let end = String(toDate || "").trim();
+  if (start && !isYearMonthDay(start)) start = "";
+  if (end && !isYearMonthDay(end)) end = "";
+  if (!start && !end) return [];
+  if (!start) start = end;
+  if (!end) end = start;
+  if (start > end) {
+    const swap = start;
+    start = end;
+    end = swap;
+  }
+  const months: string[] = [];
+  let cursor = start.slice(0, 7);
+  const last = end.slice(0, 7);
+  while (cursor <= last && months.length < 36) {
+    months.push(cursor);
+    cursor = addMonth(cursor);
+  }
+  return months;
+}
+
+export function resolveLoanAdvanceReportMonths(opts: {
+  month?: string;
+  fromDate?: string;
+  toDate?: string;
+}): string[] {
+  const fromDate = String(opts.fromDate || "").trim();
+  const toDate = String(opts.toDate || "").trim();
+  if (fromDate || toDate) {
+    return monthsOverlappingDateRange(fromDate, toDate);
+  }
+  const month = String(opts.month || "").trim() || currentPayrollMonth();
+  return isYearMonth(month) ? [month] : [];
 }
 
 export async function ensurePayrollLoanAdvanceProcessedTable() {
@@ -258,7 +311,12 @@ export async function loadPayrollLoanAdvanceMaps(month: string): Promise<{
 async function loadEmployeeMeta(ids: string[]) {
   const meta = new Map<
     string,
-    { name: string; code: string | null; department: string | null }
+    {
+      name: string;
+      pseudonym: string | null;
+      code: string | null;
+      department: string | null;
+    }
   >();
   const clean = [...new Set(ids.map(canonicalId).filter(Boolean))];
   if (!clean.length) return meta;
@@ -281,6 +339,7 @@ async function loadEmployeeMeta(ids: string[]) {
     const pseudo = String(row.pseudonym || "").trim();
     meta.set(id, {
       name: legal || pseudo || `Employee ${id}`,
+      pseudonym: pseudo || null,
       code: String(row.employee_code || "").trim() || null,
       department:
         String(row.department_name || "").trim() ||
@@ -430,7 +489,9 @@ export async function buildLoanAdvanceReport(opts: {
       employee_id: employeeId,
       employee_code: info?.code || null,
       employee_name: info?.name || `Employee ${employeeId}`,
+      pseudonym: info?.pseudonym || null,
       department_name: info?.department || null,
+      payroll_month: month,
       item_type: itemType,
       amount,
       status: "Pending",
@@ -463,6 +524,8 @@ export async function buildLoanAdvanceReport(opts: {
   }
 
   rows.sort((a, b) => {
+    const monthCmp = String(a.payroll_month || "").localeCompare(String(b.payroll_month || ""));
+    if (monthCmp) return monthCmp;
     const dept = String(a.department_name || "").localeCompare(String(b.department_name || ""));
     if (dept) return dept;
     return a.employee_name.localeCompare(b.employee_name);
@@ -473,6 +536,32 @@ export async function buildLoanAdvanceReport(opts: {
     pendingCount: rows.length,
     processedCount,
   };
+}
+
+export async function buildLoanAdvanceReportForMonths(opts: {
+  months: string[];
+  viewerId: string;
+  adminViewer: boolean;
+}): Promise<{
+  rows: LoanAdvanceReportRow[];
+  pendingCount: number;
+  processedCount: number;
+}> {
+  const months = [...new Set(opts.months.filter(isYearMonth))].sort();
+  const rows: LoanAdvanceReportRow[] = [];
+  let pendingCount = 0;
+  let processedCount = 0;
+  for (const month of months) {
+    const report = await buildLoanAdvanceReport({
+      month,
+      viewerId: opts.viewerId,
+      adminViewer: opts.adminViewer,
+    });
+    rows.push(...report.rows);
+    pendingCount += report.pendingCount;
+    processedCount += report.processedCount;
+  }
+  return { rows, pendingCount, processedCount };
 }
 
 async function markLoanInstallmentPaid(employeeId: string, month: string) {
