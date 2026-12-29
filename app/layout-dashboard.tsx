@@ -91,6 +91,7 @@ const sidebarLinks = [
 				dropdown: [
 					{ name: "Monthly Payroll", path: "/admin/monthly-payroll", icon: <FaFileAlt /> },
 					{ name: "Commissions & Incentives", path: "/admin/commission-incentives", icon: <FaChartLine /> },
+					{ name: "Deductions & Fine", path: "/admin/deduction-fines", icon: <FaFileAlt /> },
 					{ name: "Claims", path: "/admin/claims", icon: <FaNotesMedical /> },
 					{ name: "Loan & Advance", path: "/admin/financial-requests", icon: <FaClipboardList /> },
 				]

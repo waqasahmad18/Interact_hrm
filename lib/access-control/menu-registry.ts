@@ -207,6 +207,18 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
     group: "payroll",
   },
   {
+    permission: "payroll.deductions",
+    name: "Deductions & Fine",
+    path: "/employee-dashboard/deduction-fines",
+    group: "payroll",
+  },
+  {
+    permission: "payroll.monthly.view",
+    name: "Deductions & Fine",
+    path: "/employee-dashboard/deduction-fines",
+    group: "payroll",
+  },
+  {
     permission: "payroll.financial_requests.view",
     name: "Loan & Advance",
     path: "/employee-dashboard/loan-advance",
@@ -405,6 +417,7 @@ export const ADMIN_PATH_TO_EMPLOYEE: Record<string, string> = {
   "/admin/monthly-payroll": "/employee-dashboard/monthly-payroll",
   "/admin/commissions": "/employee-dashboard/commission-incentives",
   "/admin/commission-incentives": "/employee-dashboard/commission-incentives",
+  "/admin/deduction-fines": "/employee-dashboard/deduction-fines",
   // Loan & Advance hub (Requests + Register) maps to employee shell page.
   "/admin/financial-requests": "/employee-dashboard/loan-advance",
   "/admin/reports/loan-advance": "/employee-dashboard/reports/loan-advance",

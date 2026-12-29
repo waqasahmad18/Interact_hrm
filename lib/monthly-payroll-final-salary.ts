@@ -1,10 +1,11 @@
 /**
  * Server-side Monthly Payroll Final Salary (default formula).
  * Matches admin Monthly Payroll getPayrollBreakdown on a fresh load
- * (auto tax; no unsaved manual Break/KPI/Other/Tax overrides).
+ * (auto tax; processed Break/KPI/Fine/Other deductions load from adjustments).
  */
 import { query } from "@/lib/db";
 import { ensureCommissionIncentiveTables } from "@/lib/commission-incentives";
+import { ensureDeductionFineTables } from "@/lib/deduction-fines";
 import { loadPayrollLoanAdvanceMaps } from "@/lib/loan-advance-payroll-report";
 import { monthlySalaryTaxFromGross } from "@/lib/pakistan-salary-tax";
 import {
@@ -250,9 +251,15 @@ export async function computeMonthlyFinalSalaries(
   const ctdAdj: Record<string, number> = {};
   const unpaidAdj: Record<string, number> = {};
   const claimsAdj: Record<string, number> = {};
+  const breakAdj: Record<string, number> = {};
+  const kpisAdj: Record<string, number> = {};
+  const fineAdj: Record<string, number> = {};
+  const otherAdj: Record<string, number> = {};
   try {
+    await ensureDeductionFineTables();
     const [adjRows]: any = await query(
-      `SELECT employee_id, ctd, fuel_allowance, unpaid_days, medical_claims
+      `SELECT employee_id, ctd, fuel_allowance, unpaid_days, medical_claims,
+              break_exceed_ded, kpis_ded, fine, other_ded
        FROM monthly_payroll_adjustments WHERE month = ?`,
       [month],
     );
@@ -273,6 +280,18 @@ export async function computeMonthlyFinalSalaries(
       }
       if (row.medical_claims != null && row.medical_claims !== "") {
         putMap(claimsAdj, id, money(row.medical_claims));
+      }
+      if (row.break_exceed_ded != null && row.break_exceed_ded !== "") {
+        putMap(breakAdj, id, money(row.break_exceed_ded));
+      }
+      if (row.kpis_ded != null && row.kpis_ded !== "") {
+        putMap(kpisAdj, id, money(row.kpis_ded));
+      }
+      if (row.fine != null && row.fine !== "") {
+        putMap(fineAdj, id, money(row.fine));
+      }
+      if (row.other_ded != null && row.other_ded !== "") {
+        putMap(otherAdj, id, money(row.other_ded));
       }
     }
   } catch {
@@ -422,8 +441,21 @@ export async function computeMonthlyFinalSalaries(
     const advanceDeduction = lookupMap(advances, employeeId);
     const loanDeduction = lookupMap(loans, employeeId);
 
+    const breakExceedDed = lookupMap(breakAdj, employeeId);
+    const kpisDed = lookupMap(kpisAdj, employeeId);
+    const fine = lookupMap(fineAdj, employeeId);
+    const otherDed = lookupMap(otherAdj, employeeId);
+
     const totalDeductions =
-      unpaidDaysSalary + ctd + medicalDedc + advanceDeduction + loanDeduction;
+      unpaidDaysSalary +
+      breakExceedDed +
+      kpisDed +
+      fine +
+      otherDed +
+      ctd +
+      medicalDedc +
+      advanceDeduction +
+      loanDeduction;
 
     const netBeforeTax = Math.max(0, grossSalary - totalDeductions);
     const tax = monthlySalaryTaxFromGross(netBeforeTax);
