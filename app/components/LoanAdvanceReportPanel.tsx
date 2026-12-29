@@ -229,7 +229,7 @@ export default function LoanAdvanceReportPanel() {
 
   return (
     <div className={adminStyles.page}>
-      <div className={adminStyles.inner}>
+      <div className={`${adminStyles.inner} ${styles.reportInner}`}>
         <h1 className={adminStyles.title}>Loan and Advance</h1>
         <p className={adminStyles.subtitle}>
           Pending loan installments and advances for the selected month or date
