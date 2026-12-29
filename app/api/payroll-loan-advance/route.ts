@@ -146,6 +146,18 @@ export async function GET(req: NextRequest) {
     // 3) Register / loan_installments for this month (source of truth after Edit/Pause)
     const legacyLoanCovered = new Set<string>();
     try {
+      const [registerIds]: any = await query(
+        `SELECT employee_id FROM loan_installments`,
+      );
+      for (const row of asRows<{ employee_id: string | number }>(registerIds)) {
+        for (const k of idKeys(row.employee_id)) {
+          legacyLoanCovered.add(canonicalId(k));
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    try {
       const [rows]: any = await query(
         `SELECT employee_id, original_amount, payable_this_month, status
          FROM loan_installments

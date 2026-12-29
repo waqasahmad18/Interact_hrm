@@ -199,6 +199,19 @@ export async function loadPendingLoanAdvanceForMonth(month: string) {
 
   const legacyLoanCovered = new Set<string>();
   try {
+    // Register is source of truth. Any schedule row means history must not
+    // fill months the register left empty (Pause/Edit/reschedule).
+    const [registerIds]: any = await query(
+      `SELECT employee_id FROM loan_installments`,
+    );
+    for (const row of asRows<{ employee_id?: unknown }>(registerIds)) {
+      const id = canonicalId(row.employee_id);
+      if (id) legacyLoanCovered.add(id);
+    }
+  } catch {
+    /* ignore */
+  }
+  try {
     const [rows]: any = await query(
       `SELECT employee_id, original_amount, payable_this_month, status
        FROM loan_installments

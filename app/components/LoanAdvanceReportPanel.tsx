@@ -180,7 +180,7 @@ export default function LoanAdvanceReportPanel() {
                 ) : (
                   rows.map((row) => (
                     <tr key={`${row.employee_id}-${row.item_type}`}>
-                      <td>{row.employee_code || row.employee_id}</td>
+                      <td>{row.employee_id}</td>
                       <td>{row.employee_name}</td>
                       <td>{row.department_name || "—"}</td>
                       <td>{row.item_type === "loan" ? "Loan" : "Advance"}</td>
