@@ -1,8 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import {
-  filterPayrollMapsUntilProcessed,
-  loadPendingLoanAdvanceForMonth,
-} from "@/lib/loan-advance-payroll-report";
+import { loadPayrollLoanAdvanceMaps } from "@/lib/loan-advance-payroll-report";
 
 function idKeys(raw: string | number): string[] {
   const s = String(raw ?? "").trim();
@@ -34,22 +31,18 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const pending = await loadPendingLoanAdvanceForMonth(month);
+    const pending = await loadPayrollLoanAdvanceMaps(month);
     const advancesOut: Record<string, number> = {};
     const loansOut: Record<string, number> = {};
-    for (const [id, amount] of pending.advances) {
+    for (const [id, amount] of Object.entries(pending.advances)) {
       for (const k of idKeys(id)) advancesOut[k] = amount;
     }
-    for (const [id, amount] of pending.loans) {
+    for (const [id, amount] of Object.entries(pending.loans)) {
       for (const k of idKeys(id)) loansOut[k] = amount;
     }
 
-    // Current month: hide until Reports → Loan and Advance → Process.
-    const gated = await filterPayrollMapsUntilProcessed(
-      month,
-      advancesOut,
-      loansOut,
-    );
+    // Current month stays empty until Reports → Loan and Advance → Process.
+    const gated = { advances: advancesOut, loans: loansOut };
     const gatedBreakdown: Record<
       string,
       { advance: number; loan: number; total: number }

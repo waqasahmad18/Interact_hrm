@@ -4,6 +4,7 @@
  * (auto tax; no unsaved manual Break/KPI/Other/Tax overrides).
  */
 import { query } from "@/lib/db";
+import { loadPayrollLoanAdvanceMaps } from "@/lib/loan-advance-payroll-report";
 import { monthlySalaryTaxFromGross } from "@/lib/pakistan-salary-tax";
 import {
   medicalDeductionForPackage,
@@ -179,72 +180,7 @@ async function loadAdvanceLoanMaps(month: string): Promise<{
   advances: Record<string, number>;
   loans: Record<string, number>;
 }> {
-  const advances: Record<string, number> = {};
-  const loans: Record<string, number> = {};
-  try {
-    const [advRows]: any = await query(
-      `SELECT employee_id, advance_amount AS amount
-       FROM advance_salary
-       WHERE DATE_FORMAT(created_at, '%Y-%m') = ?`,
-      [month],
-    );
-    for (const row of asRows<{ employee_id?: number; amount?: number }>(advRows)) {
-      putMap(advances, Number(row.employee_id), money(row.amount));
-    }
-  } catch {
-    /* legacy advance optional */
-  }
-  try {
-    const [adv2]: any = await query(
-      `SELECT employee_id, amount
-       FROM employee_advances
-       WHERE payroll_month = ?
-         AND LOWER(TRIM(status)) NOT IN ('paid','cancelled','stop')`,
-      [month],
-    );
-    for (const row of asRows<{ employee_id?: number; amount?: number }>(adv2)) {
-      const id = Number(row.employee_id);
-      const amt = money(row.amount);
-      if (!(amt > 0)) continue;
-      const prev = lookupMap(advances, id);
-      putMap(advances, id, Math.max(prev, amt));
-    }
-  } catch {
-    /* ledger optional */
-  }
-  try {
-    const [loanRows]: any = await query(
-      `SELECT employee_id, COALESCE(payable_this_month, original_amount, 0) AS amount
-       FROM loan_installments
-       WHERE month = ?
-         AND LOWER(TRIM(COALESCE(status,'pending'))) NOT IN ('paid','stop','cancelled')`,
-      [month],
-    );
-    for (const row of asRows<{ employee_id?: number; amount?: number }>(loanRows)) {
-      putMap(loans, Number(row.employee_id), money(row.amount));
-    }
-  } catch {
-    /* legacy loans */
-  }
-  try {
-    const [loan2]: any = await query(
-      `SELECT l.employee_id, i.payable_amount AS amount
-       FROM employee_loan_installments i
-       INNER JOIN employee_loans l ON l.id = i.loan_id
-       WHERE i.due_month = ?
-         AND LOWER(TRIM(COALESCE(i.status,'pending'))) NOT IN ('paid','stop','cancelled')`,
-      [month],
-    );
-    for (const row of asRows<{ employee_id?: number; amount?: number }>(loan2)) {
-      const id = Number(row.employee_id);
-      const amt = money(row.amount);
-      if (!(amt > 0)) continue;
-      putMap(loans, id, lookupMap(loans, id) + amt);
-    }
-  } catch {
-    /* new loans optional */
-  }
-  return { advances, loans };
+  return loadPayrollLoanAdvanceMaps(month);
 }
 
 export type FinalSalaryRow = {

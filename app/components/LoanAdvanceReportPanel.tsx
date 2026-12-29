@@ -132,7 +132,9 @@ export default function LoanAdvanceReportPanel() {
       setRows(nextRows);
       setCanProcess(Boolean(data.canProcess) && nextRows.length > 0);
       setProcessedCount(Number(data.processedCount) || 0);
-      toastSuccess("Loan and advance values sent to Monthly Payroll.");
+      toastSuccess(
+        "This month's installments are Paid on Loan & Advance, and the values are in Monthly Payroll.",
+      );
     } catch {
       toastError("Process failed");
     } finally {
@@ -147,8 +149,9 @@ export default function LoanAdvanceReportPanel() {
       <div className={adminStyles.inner}>
         <h1 className={adminStyles.title}>Loan and Advance</h1>
         <p className={adminStyles.subtitle}>
-          Current month pending loan installments and advances. Process sends
-          these values to Monthly Payroll.
+          Current month pending loan installments and advances. Process marks
+          that month Paid on Loan & Advance and sends the values to Monthly
+          Payroll.
         </p>
 
         <div className={styles.card}>

@@ -14,6 +14,7 @@ import {
   remainingForRequest,
   scheduleForLoanRequest,
 } from "@/lib/loan-advance-balances";
+import { syncLoanInstallmentFromLegacy } from "@/lib/employee-financial-history";
 
 export const PAYROLL_LOAN_ADVANCE_PROCESSED_TABLE =
   "payroll_loan_advance_processed";
@@ -63,6 +64,7 @@ export async function ensurePayrollLoanAdvanceProcessedTable() {
         payroll_month VARCHAR(7) NOT NULL,
         employee_id VARCHAR(64) NOT NULL,
         item_type VARCHAR(16) NOT NULL,
+        amount DECIMAL(12,2) NOT NULL DEFAULT 0,
         processed_at VARCHAR(32) NOT NULL,
         processed_by VARCHAR(64) NULL,
         PRIMARY KEY (id),
@@ -70,9 +72,23 @@ export async function ensurePayrollLoanAdvanceProcessedTable() {
         KEY idx_pla_processed_month (payroll_month)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
+    try {
+      await conn.execute(
+        `ALTER TABLE ${PAYROLL_LOAN_ADVANCE_PROCESSED_TABLE}
+         ADD COLUMN amount DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER item_type`,
+      );
+    } catch {
+      /* column already exists */
+    }
   } finally {
     conn.release();
   }
+}
+
+function idVariants(employeeId: string): Array<string | number> {
+  const id = canonicalId(employeeId);
+  if (/^\d+$/.test(id)) return [id, Number(id)];
+  return id ? [id] : [];
 }
 
 function processedKey(employeeId: string, itemType: string) {
@@ -126,6 +142,117 @@ export async function filterPayrollMapsUntilProcessed(
     if (processed.has(processedKey(id, "loan"))) nextLoans[id] = amount;
   }
   return { advances: nextAdvances, loans: nextLoans };
+}
+
+async function fallbackProcessedAmount(
+  employeeId: string,
+  itemType: LoanAdvanceReportType,
+  month: string,
+): Promise<number> {
+  const ids = idVariants(employeeId);
+  if (!ids.length) return 0;
+  const placeholders = ids.map(() => "?").join(",");
+  try {
+    if (itemType === "loan") {
+      const [rows]: any = await query(
+        `SELECT COALESCE(payable_this_month, original_amount, paid_amount, 0) AS amount
+         FROM loan_installments
+         WHERE employee_id IN (${placeholders}) AND month = ?
+         LIMIT 1`,
+        [...ids, month],
+      );
+      return num(asRows<{ amount?: unknown }>(rows)[0]?.amount);
+    }
+    const [advRows]: any = await query(
+      `SELECT amount
+       FROM employee_advances
+       WHERE employee_id IN (${placeholders}) AND payroll_month = ?
+       ORDER BY id DESC LIMIT 1`,
+      [...ids, month],
+    );
+    const ledger = num(asRows<{ amount?: unknown }>(advRows)[0]?.amount);
+    if (ledger > 0) return ledger;
+    const [legacy]: any = await query(
+      `SELECT advance_amount AS amount
+       FROM advance_salary
+       WHERE employee_id IN (${placeholders})
+       ORDER BY id DESC LIMIT 1`,
+      ids,
+    );
+    return num(asRows<{ amount?: unknown }>(legacy)[0]?.amount);
+  } catch {
+    return 0;
+  }
+}
+
+export async function loadProcessedLoanAdvanceMaps(month: string): Promise<{
+  advances: Map<string, number>;
+  loans: Map<string, number>;
+}> {
+  const advances = new Map<string, number>();
+  const loans = new Map<string, number>();
+  await ensurePayrollLoanAdvanceProcessedTable();
+  try {
+    let rows: unknown;
+    try {
+      const [withAmount]: any = await query(
+        `SELECT employee_id, item_type, amount
+         FROM ${PAYROLL_LOAN_ADVANCE_PROCESSED_TABLE}
+         WHERE payroll_month = ?`,
+        [month],
+      );
+      rows = withAmount;
+    } catch {
+      const [withoutAmount]: any = await query(
+        `SELECT employee_id, item_type
+         FROM ${PAYROLL_LOAN_ADVANCE_PROCESSED_TABLE}
+         WHERE payroll_month = ?`,
+        [month],
+      );
+      rows = withoutAmount;
+    }
+    for (const row of asRows<{
+      employee_id?: unknown;
+      item_type?: unknown;
+      amount?: unknown;
+    }>(rows)) {
+      const id = canonicalId(row.employee_id);
+      const type = String(row.item_type || "").toLowerCase();
+      if (!id || (type !== "advance" && type !== "loan")) continue;
+      let amount = num(row.amount);
+      if (!(amount > 0)) {
+        amount = await fallbackProcessedAmount(id, type, month);
+      }
+      if (!(amount > 0)) continue;
+      if (type === "advance") advances.set(id, (advances.get(id) || 0) + amount);
+      else loans.set(id, (loans.get(id) || 0) + amount);
+    }
+  } catch {
+    /* table may not exist yet */
+  }
+  return { advances, loans };
+}
+
+function mapsFromPending(pending: {
+  advances: Map<string, number>;
+  loans: Map<string, number>;
+}) {
+  const advances: Record<string, number> = {};
+  const loans: Record<string, number> = {};
+  for (const [id, amount] of pending.advances) advances[id] = amount;
+  for (const [id, amount] of pending.loans) loans[id] = amount;
+  return { advances, loans };
+}
+
+/** Monthly Payroll source: current month waits for Report Process, then uses processed amounts even after the page marks Paid. */
+export async function loadPayrollLoanAdvanceMaps(month: string): Promise<{
+  advances: Record<string, number>;
+  loans: Record<string, number>;
+}> {
+  if (monthRequiresLoanAdvanceProcess(month)) {
+    return mapsFromPending(await loadProcessedLoanAdvanceMaps(month));
+  }
+  return mapsFromPending(await loadPendingLoanAdvanceForMonth(month));
 }
 
 async function loadEmployeeMeta(ids: string[]) {
@@ -262,7 +389,17 @@ export async function buildLoanAdvanceReport(opts: {
   const month = opts.month;
   const { advances, loans } = await loadPendingLoanAdvanceForMonth(month);
   const processed = await loadProcessedLoanAdvanceKeys(month);
-  const ids = [...new Set([...advances.keys(), ...loans.keys()])];
+  const processedMaps = await loadProcessedLoanAdvanceMaps(month);
+  const processedIds = [...processed].map((key) => key.split("|")[0]).filter(Boolean);
+  const ids = [
+    ...new Set([
+      ...advances.keys(),
+      ...loans.keys(),
+      ...processedMaps.advances.keys(),
+      ...processedMaps.loans.keys(),
+      ...processedIds,
+    ]),
+  ];
   const meta = await loadEmployeeMeta(ids);
 
   let ctx = null as Awaited<ReturnType<typeof resolveFinancialApproverContext>>;
@@ -287,7 +424,6 @@ export async function buildLoanAdvanceReport(opts: {
     }
     const done = processed.has(processedKey(employeeId, itemType));
     if (done) {
-      processedCount += 1;
       return;
     }
     rows.push({
@@ -305,6 +441,27 @@ export async function buildLoanAdvanceReport(opts: {
   for (const [id, amount] of advances) push(id, "advance", amount);
   for (const [id, amount] of loans) push(id, "loan", amount);
 
+  const countProcessed = (
+    employeeId: string,
+    itemType: LoanAdvanceReportType,
+  ) => {
+    const info = meta.get(employeeId);
+    if (
+      !opts.adminViewer &&
+      (!ctx ||
+        !rowInFinancialScope(employeeId, ctx, info?.department || null))
+    ) {
+      return;
+    }
+    processedCount += 1;
+  };
+  for (const key of processed) {
+    const [employeeId, itemType] = key.split("|");
+    if (itemType === "advance" || itemType === "loan") {
+      countProcessed(employeeId, itemType);
+    }
+  }
+
   rows.sort((a, b) => {
     const dept = String(a.department_name || "").localeCompare(String(b.department_name || ""));
     if (dept) return dept;
@@ -318,6 +475,84 @@ export async function buildLoanAdvanceReport(opts: {
   };
 }
 
+async function markLoanInstallmentPaid(employeeId: string, month: string) {
+  const ids = idVariants(employeeId);
+  if (!ids.length) return;
+  const placeholders = ids.map(() => "?").join(",");
+  let payable = 0;
+  try {
+    const [rows]: any = await query(
+      `SELECT COALESCE(payable_this_month, original_amount, 0) AS amount, status
+       FROM loan_installments
+       WHERE employee_id IN (${placeholders}) AND month = ?
+       LIMIT 1`,
+      [...ids, month],
+    );
+    const row = asRows<{ amount?: unknown; status?: unknown }>(rows)[0];
+    if (!row) return;
+    const st = String(row.status || "pending").toLowerCase();
+    if (st === "stop" || st === "stopped") return;
+    payable = num(row.amount);
+    await query(
+      `UPDATE loan_installments
+       SET status = 'paid',
+           paid_amount = COALESCE(payable_this_month, original_amount, paid_amount, 0),
+           updated_at = NOW()
+       WHERE employee_id IN (${placeholders}) AND month = ?
+         AND LOWER(COALESCE(status, 'pending')) NOT IN ('stop', 'stopped')`,
+      [...ids, month],
+    );
+  } catch {
+    return;
+  }
+  await syncLoanInstallmentFromLegacy({
+    employeeId,
+    month,
+    payable: payable > 0 ? payable : null,
+    status: "paid",
+    paidAmount: payable > 0 ? payable : null,
+  });
+}
+
+async function markAdvancePaid(employeeId: string, month: string) {
+  const ids = idVariants(employeeId);
+  if (!ids.length) return;
+  const placeholders = ids.map(() => "?").join(",");
+  try {
+    await query(
+      `UPDATE employee_advances
+       SET status = 'paid',
+           notes = 'Marked paid from Loan and Advance report Process',
+           updated_at = NOW()
+       WHERE employee_id IN (${placeholders}) AND payroll_month = ?
+         AND LOWER(COALESCE(status, 'active')) NOT IN ('paid', 'cancelled')`,
+      [...ids, month],
+    );
+  } catch {
+    /* ledger optional */
+  }
+  try {
+    await query(
+      `UPDATE advance_salary
+       SET status = 'paid', updated_at = NOW()
+       WHERE employee_id IN (${placeholders})
+         AND LOWER(COALESCE(status, 'active')) NOT IN ('paid', 'cancelled', 'canceled', 'cleared')`,
+      ids,
+    );
+  } catch {
+    /* legacy optional */
+  }
+}
+
+async function markProcessedPageStatusPaid(
+  month: string,
+  employeeId: string,
+  itemType: LoanAdvanceReportType,
+) {
+  if (itemType === "loan") await markLoanInstallmentPaid(employeeId, month);
+  else await markAdvancePaid(employeeId, month);
+}
+
 export async function processLoanAdvanceReport(opts: {
   month: string;
   viewerId: string;
@@ -325,26 +560,69 @@ export async function processLoanAdvanceReport(opts: {
 }): Promise<{ processed: number }> {
   const report = await buildLoanAdvanceReport(opts);
   const pending = report.rows.filter((r) => !r.processed);
-  if (!pending.length) return { processed: 0 };
 
   await ensurePayrollLoanAdvanceProcessedTable();
   const nowIso = new Date().toISOString().slice(0, 19).replace("T", " ");
   const existing = await loadProcessedLoanAdvanceKeys(opts.month);
   let count = 0;
   for (const row of pending) {
-    if (existing.has(processedKey(row.employee_id, row.item_type))) continue;
+    if (existing.has(processedKey(row.employee_id, row.item_type))) {
+      await markProcessedPageStatusPaid(opts.month, row.employee_id, row.item_type);
+      continue;
+    }
     try {
-      await query(
-        `INSERT INTO ${PAYROLL_LOAN_ADVANCE_PROCESSED_TABLE}
-          (payroll_month, employee_id, item_type, processed_at, processed_by)
-         VALUES (?, ?, ?, ?, ?)`,
-        [opts.month, row.employee_id, row.item_type, nowIso, opts.viewerId || null],
-      );
+      try {
+        await query(
+          `INSERT INTO ${PAYROLL_LOAN_ADVANCE_PROCESSED_TABLE}
+            (payroll_month, employee_id, item_type, amount, processed_at, processed_by)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [
+            opts.month,
+            row.employee_id,
+            row.item_type,
+            row.amount,
+            nowIso,
+            opts.viewerId || null,
+          ],
+        );
+      } catch {
+        await query(
+          `INSERT INTO ${PAYROLL_LOAN_ADVANCE_PROCESSED_TABLE}
+            (payroll_month, employee_id, item_type, processed_at, processed_by)
+           VALUES (?, ?, ?, ?, ?)`,
+          [opts.month, row.employee_id, row.item_type, nowIso, opts.viewerId || null],
+        );
+      }
       existing.add(processedKey(row.employee_id, row.item_type));
       count += 1;
     } catch {
       /* unique month+employee+type — already processed */
     }
+    await markProcessedPageStatusPaid(opts.month, row.employee_id, row.item_type);
+  }
+
+  const processedMaps = await loadProcessedLoanAdvanceMaps(opts.month);
+  let ctx = null as Awaited<ReturnType<typeof resolveFinancialApproverContext>>;
+  if (!opts.adminViewer) {
+    ctx = await resolveFinancialApproverContext(opts.viewerId);
+  }
+  const healIds = [
+    ...processedMaps.loans.keys(),
+    ...processedMaps.advances.keys(),
+  ];
+  const healMeta = await loadEmployeeMeta(healIds);
+  const mayHeal = (employeeId: string) => {
+    if (opts.adminViewer) return true;
+    const info = healMeta.get(employeeId);
+    return Boolean(
+      ctx && rowInFinancialScope(employeeId, ctx, info?.department || null),
+    );
+  };
+  for (const id of processedMaps.loans.keys()) {
+    if (mayHeal(id)) await markProcessedPageStatusPaid(opts.month, id, "loan");
+  }
+  for (const id of processedMaps.advances.keys()) {
+    if (mayHeal(id)) await markProcessedPageStatusPaid(opts.month, id, "advance");
   }
   return { processed: count };
 }
