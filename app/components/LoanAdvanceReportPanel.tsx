@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import adminStyles from "@/app/admin/admin-page.module.css";
 import { toastError, toastSuccess } from "@/lib/app-toast";
 import { isAdminBrowserSession } from "@/lib/access-control/employee-shell";
@@ -71,6 +71,11 @@ export default function LoanAdvanceReportPanel() {
   const [processing, setProcessing] = useState(false);
   const [canProcess, setCanProcess] = useState(false);
   const [processedCount, setProcessedCount] = useState(0);
+  const [search, setSearch] = useState("");
+  const [departmentFilter, setDepartmentFilter] = useState("");
+  const [category, setCategory] = useState<"all" | "loan" | "advance">("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [departments, setDepartments] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -105,6 +110,64 @@ export default function LoanAdvanceReportPanel() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    fetch("/api/departments", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!data?.success || !Array.isArray(data.departments)) return;
+        const names = data.departments
+          .map((d: { name?: string }) => String(d.name || "").trim())
+          .filter(Boolean)
+          .sort((a: string, b: string) => a.localeCompare(b));
+        setDepartments([...new Set(names)] as string[]);
+      })
+      .catch(() => setDepartments([]));
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows.filter((row) => {
+      if (category !== "all" && row.item_type !== category) return false;
+      if (
+        statusFilter !== "all" &&
+        String(row.status || "").toLowerCase() !== statusFilter
+      ) {
+        return false;
+      }
+      if (
+        departmentFilter &&
+        String(row.department_name || "").trim() !== departmentFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      const blob = [
+        row.employee_id,
+        row.employee_code,
+        row.employee_name,
+        row.department_name,
+        row.item_type,
+        row.status,
+      ]
+        .map((value) => String(value || "").toLowerCase())
+        .join(" ");
+      return blob.includes(q);
+    });
+  }, [rows, search, departmentFilter, category, statusFilter]);
+
+  const departmentOptions = useMemo(() => {
+    const names = new Set(departments);
+    for (const row of rows) {
+      const name = String(row.department_name || "").trim();
+      if (name) names.add(name);
+    }
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [departments, rows]);
+
+  const hasActiveFilters = Boolean(
+    search.trim() || departmentFilter || category !== "all" || statusFilter !== "all",
+  );
 
   const onProcess = async () => {
     if (!canProcess || processing) return;
@@ -155,6 +218,76 @@ export default function LoanAdvanceReportPanel() {
         </p>
 
         <div className={styles.card}>
+          <div className={styles.filterBar}>
+            <div className={styles.searchWide}>
+              <label htmlFor="la-report-search">Search</label>
+              <input
+                id="la-report-search"
+                className={styles.input}
+                type="search"
+                placeholder="name or code"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <div className={styles.filterField}>
+              <label htmlFor="la-report-dept">Department</label>
+              <select
+                id="la-report-dept"
+                className={styles.select}
+                value={departmentFilter}
+                onChange={(e) => setDepartmentFilter(e.target.value)}
+              >
+                <option value="">All departments</option>
+                {departmentOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className={styles.filterField}>
+              <label htmlFor="la-report-cat">Category</label>
+              <select
+                id="la-report-cat"
+                className={styles.select}
+                value={category}
+                onChange={(e) =>
+                  setCategory(e.target.value as "all" | "loan" | "advance")
+                }
+              >
+                <option value="all">Loans &amp; Advances</option>
+                <option value="loan">Loans</option>
+                <option value="advance">Advances</option>
+              </select>
+            </div>
+            <div className={styles.filterField}>
+              <label htmlFor="la-report-status">Status</label>
+              <select
+                id="la-report-status"
+                className={styles.select}
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                <option value="all">All</option>
+                <option value="pending">Pending</option>
+              </select>
+            </div>
+            {hasActiveFilters ? (
+              <button
+                type="button"
+                className={styles.clearBtn}
+                onClick={() => {
+                  setSearch("");
+                  setDepartmentFilter("");
+                  setCategory("all");
+                  setStatusFilter("all");
+                }}
+              >
+                Clear
+              </button>
+            ) : null}
+          </div>
           <div className={styles.tableScroll}>
             <table className={styles.table}>
               <thead>
@@ -174,14 +307,16 @@ export default function LoanAdvanceReportPanel() {
                       Loading…
                     </td>
                   </tr>
-                ) : rows.length === 0 ? (
+                ) : filtered.length === 0 ? (
                   <tr>
                     <td colSpan={6} className={styles.empty}>
-                      No pending loan installment or advance for this month.
+                      {rows.length === 0
+                        ? "No pending loan installment or advance for this month."
+                        : "No rows match these filters."}
                     </td>
                   </tr>
                 ) : (
-                  rows.map((row) => (
+                  filtered.map((row) => (
                     <tr key={`${row.employee_id}-${row.item_type}`}>
                       <td>{row.employee_id}</td>
                       <td>{row.employee_name}</td>

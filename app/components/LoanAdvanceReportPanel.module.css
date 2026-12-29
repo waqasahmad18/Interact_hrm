@@ -5,6 +5,74 @@
   padding: 14px 16px 16px;
 }
 
+.filterBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+}
+
+.filterField {
+  flex: 0 1 180px;
+  min-width: 140px;
+}
+
+.searchWide {
+  flex: 1 1 240px;
+  min-width: min(100%, 200px);
+}
+
+.filterField label,
+.searchWide label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.input,
+.select {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  background: #fff;
+  color: #111827;
+}
+
+.input:focus,
+.select:focus {
+  outline: none;
+  border-color: #14b8a6;
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
+}
+
+.clearBtn {
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  color: #0f766e;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.clearBtn:hover {
+  border-color: #14b8a6;
+  background: #f0fdfa;
+}
+
 .tableScroll {
   overflow: auto;
   border: 1px solid #e2e8f0;
