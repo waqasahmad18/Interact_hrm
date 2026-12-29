@@ -4,6 +4,16 @@ import {
   resolveFinancialApproverContext,
   rowInFinancialScope,
 } from "@/lib/financial-request-scope";
+import {
+  ensureFinancialRequestsTable,
+  FINANCIAL_REQUESTS_TABLE,
+} from "@/lib/financial-requests-table";
+import {
+  loadEmployeeBalances,
+  loadLoanInstallmentSchedules,
+  remainingForRequest,
+  scheduleForLoanRequest,
+} from "@/lib/loan-advance-balances";
 
 export const PAYROLL_LOAN_ADVANCE_PROCESSED_TABLE =
   "payroll_loan_advance_processed";
@@ -154,105 +164,87 @@ async function loadEmployeeMeta(ids: string[]) {
   return meta;
 }
 
-/** Same unpaid current-month sources Monthly Payroll uses. */
+function requestDueMonth(row: Record<string, unknown>): string {
+  const start = String(row.start_month || "").trim();
+  if (/^\d{4}-\d{2}$/.test(start)) return start;
+  const decided = String(row.decision_at || row.requested_at || "").trim();
+  return decided.slice(0, 7);
+}
+
+function scheduleStatusOpen(status: unknown): boolean {
+  const st = String(status || "pending").toLowerCase();
+  return st !== "paid" && st !== "stop" && st !== "stopped";
+}
+
+/**
+ * Current-month rows come from the Loan & Advance page:
+ * approved requests only, with that page's schedule / remaining status.
+ * Orphan payroll ledger rows (no page request) stay off the report.
+ */
 export async function loadPendingLoanAdvanceForMonth(month: string) {
   const advances = new Map<string, number>();
   const loans = new Map<string, number>();
-  const advancePaid = new Set<string>();
 
+  await ensureFinancialRequestsTable();
+  let requests: Record<string, unknown>[] = [];
   try {
     const [rows]: any = await query(
-      `SELECT employee_id, advance_amount, status
-       FROM advance_salary
-       WHERE DATE_FORMAT(created_at, '%Y-%m') = ?`,
-      [month],
+      `SELECT employee_id, request_type, amount, installments, start_month, status,
+              decision_at, requested_at
+       FROM ${FINANCIAL_REQUESTS_TABLE}
+       WHERE status = 'approved'`,
     );
-    for (const row of asRows<Record<string, unknown>>(rows)) {
-      const st = String(row.status || "active").toLowerCase();
-      if (["paid", "stop", "stopped", "cancelled", "canceled"].includes(st)) continue;
-      const id = canonicalId(row.employee_id);
-      const amt = num(row.advance_amount);
-      if (id && amt > 0) advances.set(id, Math.max(advances.get(id) || 0, amt));
-    }
+    requests = asRows<Record<string, unknown>>(rows);
   } catch {
-    /* ignore */
+    return { advances, loans };
   }
 
-  try {
-    const [rows]: any = await query(
-      `SELECT employee_id, amount, status
-       FROM employee_advances
-       WHERE payroll_month = ?`,
-      [month],
-    );
-    for (const row of asRows<Record<string, unknown>>(rows)) {
-      const st = String(row.status || "active").toLowerCase();
-      if (["cancelled", "canceled", "stop", "stopped"].includes(st)) continue;
-      const id = canonicalId(row.employee_id);
-      const amt = num(row.amount);
-      if (st === "paid" && id) advancePaid.add(id);
-      if (id && amt > 0) advances.set(id, Math.max(advances.get(id) || 0, amt));
-    }
-  } catch {
-    /* ignore */
-  }
+  const ids = [
+    ...new Set(
+      requests.flatMap((row) => {
+        const raw = String(row.employee_id ?? "").trim();
+        const id = canonicalId(row.employee_id);
+        return [raw, id].filter(Boolean);
+      }),
+    ),
+  ];
+  const schedules = await loadLoanInstallmentSchedules(ids);
+  const balances = await loadEmployeeBalances(ids);
 
-  const legacyLoanCovered = new Set<string>();
-  try {
-    // Register is source of truth. Any schedule row means history must not
-    // fill months the register left empty (Pause/Edit/reschedule).
-    const [registerIds]: any = await query(
-      `SELECT employee_id FROM loan_installments`,
-    );
-    for (const row of asRows<{ employee_id?: unknown }>(registerIds)) {
-      const id = canonicalId(row.employee_id);
-      if (id) legacyLoanCovered.add(id);
-    }
-  } catch {
-    /* ignore */
-  }
-  try {
-    const [rows]: any = await query(
-      `SELECT employee_id, original_amount, payable_this_month, status
-       FROM loan_installments
-       WHERE month = ?`,
-      [month],
-    );
-    for (const row of asRows<Record<string, unknown>>(rows)) {
-      const id = canonicalId(row.employee_id);
-      if (id) legacyLoanCovered.add(id);
-      const st = String(row.status || "pending").toLowerCase();
-      if (st === "paid" || st === "stop" || st === "stopped") continue;
-      const val = num(row.payable_this_month ?? row.original_amount);
-      if (id && val > 0) loans.set(id, (loans.get(id) || 0) + val);
-    }
-  } catch {
-    /* ignore */
-  }
+  for (const row of requests) {
+    const rawId = String(row.employee_id ?? "").trim();
+    const id = canonicalId(row.employee_id);
+    if (!id) continue;
+    const type = String(row.request_type || "").toLowerCase();
 
-  try {
-    const [rows]: any = await query(
-      `SELECT li.payable_amount, li.paid_amount, li.status, l.employee_id
-       FROM employee_loan_installments li
-       INNER JOIN employee_loans l ON l.id = li.loan_id
-       WHERE li.due_month = ?`,
-      [month],
-    );
-    for (const row of asRows<Record<string, unknown>>(rows)) {
-      const id = canonicalId(row.employee_id);
-      if (!id || legacyLoanCovered.has(id)) continue;
-      const st = String(row.status || "pending").toLowerCase();
-      if (st === "paid" || st === "stopped" || st === "stop") continue;
-      const due = Math.max(0, num(row.payable_amount) - num(row.paid_amount));
-      if (due > 0) loans.set(id, (loans.get(id) || 0) + due);
+    if (type === "loan") {
+      const schedule = scheduleForLoanRequest(
+        schedules.get(id) || schedules.get(rawId) || [],
+        String(row.start_month || "").trim() || null,
+        row.installments != null ? Number(row.installments) : null,
+      );
+      const item = schedule.find((entry) => entry.month === month);
+      if (!item || !scheduleStatusOpen(item.status)) continue;
+      const amt = num(item.amount);
+      if (amt > 0) loans.set(id, (loans.get(id) || 0) + amt);
+      continue;
     }
-  } catch {
-    /* ignore */
-  }
 
-  for (const id of [...advances.keys()]) {
-    const loan = loans.get(id) || 0;
-    if (advancePaid.has(id) && !(loan > 0)) advances.delete(id);
+    if (type === "advance") {
+      if (requestDueMonth(row) !== month) continue;
+      const remaining = remainingForRequest(
+        {
+          status: "approved",
+          request_type: "advance",
+          amount: num(row.amount),
+          employee_id: id,
+        },
+        balances,
+      );
+      if (remaining != null && remaining > 0) {
+        advances.set(id, Math.max(advances.get(id) || 0, remaining));
+      }
+    }
   }
 
   return { advances, loans };
