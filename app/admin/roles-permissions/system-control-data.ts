@@ -318,7 +318,7 @@ export const FEATURE_MODULES = withPermissionHints([
       { key: "payroll.monthly.edit", label: "Edit monthly payroll" },
       { key: "payroll.daily.view", label: "View daily salary calculator" },
       { key: "payroll.daily.edit", label: "Edit daily salary records" },
-      { key: "payroll.commissions", label: "Commissions" },
+      { key: "payroll.commissions", label: "Commissions & Incentives" },
       { key: "payroll.advance", label: "Advance" },
       { key: "payroll.loan", label: "Loan" },
       { key: "payroll.claims", label: "Claims" },

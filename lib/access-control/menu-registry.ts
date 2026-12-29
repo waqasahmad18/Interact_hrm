@@ -196,12 +196,6 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
   },
   {
     permission: "payroll.commissions",
-    name: "Commissions",
-    path: "/employee-dashboard/commissions",
-    group: "payroll",
-  },
-  {
-    permission: "payroll.commissions",
     name: "Commissions & Incentives",
     path: "/employee-dashboard/commission-incentives",
     group: "payroll",
@@ -409,7 +403,7 @@ export const ADMIN_PATH_TO_EMPLOYEE: Record<string, string> = {
   "/admin/manage-attendance": "/employee-dashboard/manage-attendance",
   "/admin/manage-breaks": "/employee-dashboard/manage-breaks",
   "/admin/monthly-payroll": "/employee-dashboard/monthly-payroll",
-  "/admin/commissions": "/employee-dashboard/commissions",
+  "/admin/commissions": "/employee-dashboard/commission-incentives",
   "/admin/commission-incentives": "/employee-dashboard/commission-incentives",
   // Loan & Advance hub (Requests + Register) maps to employee shell page.
   "/admin/financial-requests": "/employee-dashboard/loan-advance",

@@ -178,7 +178,7 @@ function navTabIsActive(
 }
 
 /** Bump when menu paths change so stale localStorage links (e.g. ?view=) refresh. */
-const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v17";
+const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v18";
 
 const LOAN_ADVANCE_TAB: NavTab = {
   name: "Loan & Advance",
@@ -376,7 +376,6 @@ function isPayrollTab(tab: NavTab) {
   const p = pathBase(tab.path);
   return (
     p === "/employee-dashboard/monthly-payroll" ||
-    p === "/employee-dashboard/commissions" ||
     p === "/employee-dashboard/commission-incentives" ||
     p === "/employee-dashboard/claims" ||
     p === "/employee-dashboard/salary-disbursement"
@@ -550,7 +549,6 @@ function buildManualHrNav(tabs: NavTab[]): {
   const payroll = takeMatching(tabs, isPayrollTab, used);
   const payrollOrder = [
     "/employee-dashboard/monthly-payroll",
-    "/employee-dashboard/commissions",
     "/employee-dashboard/commission-incentives",
     "/employee-dashboard/claims",
     "/employee-dashboard/salary-disbursement",
