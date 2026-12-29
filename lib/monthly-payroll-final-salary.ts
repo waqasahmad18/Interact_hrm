@@ -4,6 +4,7 @@
  * (auto tax; no unsaved manual Break/KPI/Other/Tax overrides).
  */
 import { query } from "@/lib/db";
+import { ensureCommissionIncentiveTables } from "@/lib/commission-incentives";
 import { loadPayrollLoanAdvanceMaps } from "@/lib/loan-advance-payroll-report";
 import { monthlySalaryTaxFromGross } from "@/lib/pakistan-salary-tax";
 import {
@@ -298,14 +299,16 @@ export async function computeMonthlyFinalSalaries(
       arrears: number;
       kpi: number;
       commission: number;
+      closer: number;
       existing: number;
       trainer: number;
       floor: number;
     }
   > = {};
   try {
+    await ensureCommissionIncentiveTables();
     const [cRows]: any = await query(
-      `SELECT employee_id, train_6h_amt, arrears, kpi_add, commission,
+      `SELECT employee_id, train_6h_amt, arrears, kpi_add, commission, closer_commission,
               existing_client_incentive, trainer_incentive, floor_incentive
        FROM employee_commissions WHERE month = ?`,
       [month],
@@ -318,6 +321,7 @@ export async function computeMonthlyFinalSalaries(
         arrears: money(row.arrears),
         kpi: money(row.kpi_add),
         commission: money(row.commission),
+        closer: money(row.closer_commission),
         existing: money(row.existing_client_incentive),
         trainer: money(row.trainer_incentive),
         floor: money(row.floor_incentive),
@@ -393,6 +397,7 @@ export async function computeMonthlyFinalSalaries(
     const arrears = comm?.arrears || 0;
     const kpiAdd = comm?.kpi || 0;
     const commission = comm?.commission || 0;
+    const closer = comm?.closer || 0;
     const existing = comm?.existing || 0;
     const trainer = comm?.trainer || 0;
     const floor = comm?.floor || 0;
@@ -408,6 +413,7 @@ export async function computeMonthlyFinalSalaries(
       arrears +
       kpiAdd +
       commission +
+      closer +
       existing +
       trainer +
       floor +

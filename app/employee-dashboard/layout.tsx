@@ -178,7 +178,7 @@ function navTabIsActive(
 }
 
 /** Bump when menu paths change so stale localStorage links (e.g. ?view=) refresh. */
-const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v16";
+const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v17";
 
 const LOAN_ADVANCE_TAB: NavTab = {
   name: "Loan & Advance",
@@ -372,6 +372,17 @@ function isFinanceTab(tab: NavTab) {
   );
 }
 
+function isPayrollTab(tab: NavTab) {
+  const p = pathBase(tab.path);
+  return (
+    p === "/employee-dashboard/monthly-payroll" ||
+    p === "/employee-dashboard/commissions" ||
+    p === "/employee-dashboard/commission-incentives" ||
+    p === "/employee-dashboard/claims" ||
+    p === "/employee-dashboard/salary-disbursement"
+  );
+}
+
 function displayTabName(tab: NavTab) {
   const p = pathBase(tab.path);
   if (p === "/employee-dashboard/summaries" || p.startsWith("/employee-dashboard/summaries/")) {
@@ -536,6 +547,19 @@ function buildManualHrNav(tabs: NavTab[]): {
       financeOrder.indexOf(pathBase(a.path)) - financeOrder.indexOf(pathBase(b.path)),
   );
 
+  const payroll = takeMatching(tabs, isPayrollTab, used);
+  const payrollOrder = [
+    "/employee-dashboard/monthly-payroll",
+    "/employee-dashboard/commissions",
+    "/employee-dashboard/commission-incentives",
+    "/employee-dashboard/claims",
+    "/employee-dashboard/salary-disbursement",
+  ];
+  payroll.sort(
+    (a, b) =>
+      payrollOrder.indexOf(pathBase(a.path)) - payrollOrder.indexOf(pathBase(b.path)),
+  );
+
   const dropdowns: NavDropdownDef[] = [];
   if (attendanceRaw.length) {
     dropdowns.push({
@@ -569,6 +593,14 @@ function buildManualHrNav(tabs: NavTab[]): {
       items: finance,
     });
   }
+  if (payroll.length) {
+    dropdowns.push({
+      key: "payroll",
+      name: "Payroll",
+      icon: <FaWallet />,
+      items: payroll,
+    });
+  }
   const reports = takeMatching(tabs, isReportsTab, used);
   if (reports.length) {
     dropdowns.push({
@@ -580,7 +612,6 @@ function buildManualHrNav(tabs: NavTab[]): {
   }
 
   const preferredFlat = [
-    "/employee-dashboard/claims",
     "/employee-dashboard/system-control",
   ];
   const restPreferred: NavTab[] = [];

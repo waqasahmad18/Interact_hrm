@@ -741,6 +741,8 @@ const UPSERT_KEYS: Record<string, string[]> = {
   company_calendar_days: ["date"],
   loan_records: ["employee_id", "month"],
   employee_commissions: ["employee_id", "year", "month_number"],
+  commission_incentive_batches: ["payroll_month", "department_name"],
+  commission_incentive_rows: ["batch_id", "employee_id"],
   // Must be machine_id only — inferred keys included first_seen_at and spawned a new row every heartbeat
   presence_agents: ["machine_id"],
 };

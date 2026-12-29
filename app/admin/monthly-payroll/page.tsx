@@ -77,6 +77,7 @@ interface EmployeeCommissionRow {
   arrears: number;
   kpi_add: number;
   commission: number;
+  closer_commission: number;
   existing_client_incentive: number;
   trainer_incentive: number;
   floor_incentive: number;
@@ -87,6 +88,7 @@ type CommissionAmountField =
   | "arrears"
   | "kpi_add"
   | "commission"
+  | "closer_commission"
   | "existing_client_incentive"
   | "trainer_incentive"
   | "floor_incentive";
@@ -653,6 +655,7 @@ export default function MonthlyAttendancePage() {
             arrears: Number(row.arrears ?? 0),
             kpi_add: Number(row.kpi_add ?? 0),
             commission: Number(row.commission ?? 0),
+            closer_commission: Number(row.closer_commission ?? 0),
             existing_client_incentive: Number(row.existing_client_incentive ?? 0),
             trainer_incentive: Number(row.trainer_incentive ?? 0),
             floor_incentive: Number(row.floor_incentive ?? 0),
@@ -1016,6 +1019,7 @@ export default function MonthlyAttendancePage() {
       "Arrears": getCommissionDisplay(emp.employeeId, "arrears"),
       "KPI Add": getCommissionDisplay(emp.employeeId, "kpi_add"),
       "Commission": getCommissionDisplay(emp.employeeId, "commission"),
+      "Closer Commission": getCommissionDisplay(emp.employeeId, "closer_commission"),
       "Existing Client Incentive": getCommissionDisplay(emp.employeeId, "existing_client_incentive"),
       "Trainer Incentive": getCommissionDisplay(emp.employeeId, "trainer_incentive"),
       "Floor Incentive": getCommissionDisplay(emp.employeeId, "floor_incentive"),
@@ -1697,6 +1701,7 @@ export default function MonthlyAttendancePage() {
     const arrears = getCommissionAmount(employee.employeeId, "arrears") ?? 0;
     const kpiAdd = getCommissionAmount(employee.employeeId, "kpi_add") ?? 0;
     const commission = getCommissionAmount(employee.employeeId, "commission") ?? 0;
+    const closerCommission = getCommissionAmount(employee.employeeId, "closer_commission") ?? 0;
     const existingClientIncentive = getCommissionAmount(employee.employeeId, "existing_client_incentive") ?? 0;
     const trainerIncentive = getCommissionAmount(employee.employeeId, "trainer_incentive") ?? 0;
     const floorIncentive = getCommissionAmount(employee.employeeId, "floor_incentive") ?? 0;
@@ -1709,6 +1714,7 @@ export default function MonthlyAttendancePage() {
       arrears +
       kpiAdd +
       commission +
+      closerCommission +
       existingClientIncentive +
       trainerIncentive +
       floorIncentive +
@@ -2465,6 +2471,7 @@ export default function MonthlyAttendancePage() {
                 <th>Arrears</th>
                 <th>KPI Add</th>
                 <th>Commission</th>
+                <th>Closer Commission</th>
                 <th>Existing Client Incentive</th>
                 <th>Trainer Incentive</th>
                 <th>Floor Incentive</th>
@@ -2564,6 +2571,7 @@ export default function MonthlyAttendancePage() {
                       <td style={{ color: '#007a5a', fontWeight: 600 }}>{formatWithCommas(getCommissionDisplay(employee.employeeId, "arrears"))}</td>
                       <td style={{ color: '#007a5a', fontWeight: 600 }}>{formatWithCommas(getCommissionDisplay(employee.employeeId, "kpi_add"))}</td>
                       <td style={{ color: '#007a5a', fontWeight: 600 }}>{formatWithCommas(getCommissionDisplay(employee.employeeId, "commission"))}</td>
+                      <td style={{ color: '#007a5a', fontWeight: 600 }}>{formatWithCommas(getCommissionDisplay(employee.employeeId, "closer_commission"))}</td>
                       <td style={{ color: '#007a5a', fontWeight: 600 }}>{formatWithCommas(getCommissionDisplay(employee.employeeId, "existing_client_incentive"))}</td>
                       <td style={{ color: '#007a5a', fontWeight: 600 }}>{formatWithCommas(getCommissionDisplay(employee.employeeId, "trainer_incentive"))}</td>
                       <td style={{ color: '#007a5a', fontWeight: 600 }}>{formatWithCommas(getCommissionDisplay(employee.employeeId, "floor_incentive"))}</td>
@@ -2659,7 +2667,7 @@ export default function MonthlyAttendancePage() {
                   );
                 })
               ) : (
-                <tr><td colSpan={31} className={styles.breakSummaryNoRecords}>No records found</td></tr>
+                <tr><td colSpan={32} className={styles.breakSummaryNoRecords}>No records found</td></tr>
               )}
             </tbody>
           </table>
