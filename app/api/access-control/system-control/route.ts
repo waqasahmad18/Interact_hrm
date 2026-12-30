@@ -192,7 +192,7 @@ export async function PUT(req: NextRequest) {
       }
       const features = Array.isArray(body.features) ? body.features : [];
       const alerts = await import("@/lib/tungsten-break-alerts");
-      const alertsWereOn = await alerts.tungstenAlertFeatureOn();
+      const alertsBefore = await alerts.loadTungstenAlertSettings();
       await saveGlobalFeatures(
         features.map((f: any) => ({
           key: String(f.key || ""),
@@ -202,7 +202,7 @@ export async function PUT(req: NextRequest) {
         })),
       );
       try {
-        await alerts.recordTungstenAlertSwitch(alertsWereOn, await alerts.tungstenAlertFeatureOn());
+        await alerts.recordTungstenAlertSwitch(alertsBefore, await alerts.loadTungstenAlertSettings());
       } catch (err) {
         // The switch itself is saved; the next alert run records the change.
         console.error("[tungsten-alerts] could not record switch change:", err);

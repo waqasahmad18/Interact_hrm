@@ -12,12 +12,49 @@ export type TungstenAlertPunch = {
   direction: TungstenPunchDirection;
 };
 
-/** Breaks that do not allow leaving through Tungsten. */
-export type TungstenRestrictedBreak = "meeting" | "restroom";
+export type TungstenRestrictedBreak = "lunch" | "prayer" | "meeting" | "restroom";
+/** What an alert is about: a break marked in HRM, or no break at all. */
+export type TungstenAlertCase = "none" | TungstenRestrictedBreak;
+
+const BREAK_LABELS: Record<TungstenRestrictedBreak, string> = {
+  lunch: "Lunch",
+  prayer: "Prayer",
+  meeting: "Meeting",
+  restroom: "Rest Room",
+};
 
 export function restrictedBreakLabel(kind: TungstenRestrictedBreak): string {
-  return kind === "meeting" ? "Meeting" : "Rest Room";
+  return BREAK_LABELS[kind] || "Break";
 }
+
+/** One System Control switch per case, shown under the master switch. */
+export const TUNGSTEN_ALERT_CASES: {
+  id: TungstenAlertCase;
+  key: string;
+  name: string;
+  desc: string;
+  on: boolean;
+}[] = (
+  [
+    ["none", true],
+    ["lunch", false],
+    ["prayer", false],
+    ["meeting", true],
+    ["restroom", true],
+  ] as [TungstenAlertCase, boolean][]
+).map(([id, on]) => ({
+  id,
+  key: `${TUNGSTEN_BREAK_ALERT_FEATURE}_${id}`,
+  name: id === "none" ? "Without a break" : `${BREAK_LABELS[id]} break`,
+  desc:
+    id === "none"
+      ? "Alert when a clocked-in employee punches on Tungsten with no break marked in HRM."
+      : `Alert when a clocked-in employee punches on Tungsten while on a ${BREAK_LABELS[id]} break in HRM.`,
+  on,
+}));
+
+export const alertCaseOf = (d: { breakType?: TungstenRestrictedBreak | null }): TungstenAlertCase =>
+  d.breakType || "none";
 
 export type TungstenBreakAlertDetails = {
   id: number;

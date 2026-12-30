@@ -22,7 +22,7 @@ export const ARRIVAL_WINDOW_MS = 15 * MIN;
 export const EARLY_LEAVE_MS = 15 * MIN;
 /** Longer gaps between an exit and the next entry are not one trip. */
 export const MAX_TRIP_MS = 6 * HOUR;
-/** How far from a lone punch a meeting or rest room break is still named in the alert. */
+/** How far from a lone punch an alerting break is still named in the alert. */
 const LONE_PUNCH_BREAK_MS = 15 * MIN;
 const PRIOR_PUNCH_LOOKBACK_MS = 4 * HOUR;
 const EARLY_ARRIVAL_MS = 3 * HOUR;
@@ -35,7 +35,7 @@ export type RulePunch = {
   direction: TungstenPunchDirection;
 };
 
-/** Without `restricted`, the break is lunch or prayer and excuses the trip. */
+/** `restricted` marks a break with alerts on; without it the break excuses the trip. */
 export type RuleBreak = { startMs: number; endMs: number | null; restricted?: TungstenRestrictedBreak };
 
 export type RuleSession = {
@@ -163,6 +163,7 @@ export function evaluateSessionTrips(
   punches: RulePunch[],
   breaks: RuleBreak[],
   nowMs: number,
+  alertWithoutBreak = true,
 ): RuleTrip[] {
   const { endMs, leaveFromMs } = sessionBounds(session);
   const all = collapseRepeatedPunches(punches);
@@ -238,7 +239,7 @@ export function evaluateSessionTrips(
   const spare = sessionBreaks.filter(unused);
   const spareRestricted = restrictedBreaks.filter(unused);
 
-  /** The meeting or rest room break sharing the most time with the trip. */
+  /** The alerting break sharing the most time with the trip. */
   const restrictedFor = (fromMs: number, toMs: number, pool: typeof spans) => {
     let best: (typeof spans)[number] | null = null;
     let bestScore = -Infinity;
@@ -258,10 +259,6 @@ export function evaluateSessionTrips(
     const covered =
       sessionBreaks.some((b) => overlaps(b, first.atMs, lastMs)) ||
       (!back && spare.some((b) => overlaps(b, fromMs, toMs)));
-    let status: RuleTrip["status"] = "alert";
-    if (covered) status = "covered";
-    else if (!back && first.direction !== "entry" && first.atMs >= leaveFromMs) status = "pending";
-    else if (nowMs < lastMs + BREAK_GRACE_MS) status = "pending";
     const breakType = covered
       ? null
       : restrictedFor(first.atMs, lastMs, restrictedBreaks) ??
@@ -272,6 +269,10 @@ export function evaluateSessionTrips(
               Math.min(toMs, first.atMs + LONE_PUNCH_BREAK_MS),
               spareRestricted,
             ));
+    let status: RuleTrip["status"] = "alert";
+    if (covered || (!breakType && !alertWithoutBreak)) status = "covered";
+    else if (!back && first.direction !== "entry" && first.atMs >= leaveFromMs) status = "pending";
+    else if (nowMs < lastMs + BREAK_GRACE_MS) status = "pending";
     return { first, back, status, breakType };
   });
 }

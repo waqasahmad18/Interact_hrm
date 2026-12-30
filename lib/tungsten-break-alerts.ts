@@ -34,7 +34,10 @@ import {
   type RulePunch,
 } from "@/lib/tungsten-break-alert-rules";
 import {
+  alertCaseOf,
   buildAlertMessage,
+  TUNGSTEN_ALERT_CASES,
+  type TungstenAlertCase,
   TUNGSTEN_BREAK_ALERT_FEATURE,
   TUNGSTEN_BREAK_ALERT_KIND,
   type TungstenAlertPunch,
@@ -46,10 +49,9 @@ const LOOKBACK_MS = 48 * 60 * 60 * 1000;
 const TABLE = "tungsten_break_alerts";
 const STATE_TABLE = "tungsten_break_alert_state";
 
-/** Only lunch and prayer excuse a trip; the others are named in the alert. */
-const BREAK_TABLES: [string, string, TungstenRestrictedBreak?][] = [
-  ["breaks", "break"],
-  ["prayer_breaks", "prayer_break"],
+const BREAK_TABLES: [string, string, TungstenRestrictedBreak][] = [
+  ["breaks", "break", "lunch"],
+  ["prayer_breaks", "prayer_break", "prayer"],
   ["refreshment_breaks", "refreshment_break", "restroom"],
   ["meeting_breaks", "meeting_break", "meeting"],
 ];
@@ -133,25 +135,36 @@ function ensureTables(): Promise<void> {
   return ready;
 }
 
-/** System Control switch. Read directly so inbox polling stays cheap; a missing row means ON. */
-export async function tungstenAlertFeatureOn(): Promise<boolean> {
-  let row: Row | null | undefined;
+export type TungstenAlertSettings = { on: boolean; cases: Record<TungstenAlertCase, boolean> };
+
+/** System Control switches. Read directly so inbox polling stays cheap; missing rows use defaults. */
+export async function loadTungstenAlertSettings(): Promise<TungstenAlertSettings> {
+  const keys = [TUNGSTEN_BREAK_ALERT_FEATURE, ...TUNGSTEN_ALERT_CASES.map((c) => c.key)];
+  let list: Row[] = [];
   if (isMongo()) {
-    row = await (await getMongoDb())
+    list = await (await getMongoDb())
       .collection("hrm_global_features")
-      .findOne({ feature_key: TUNGSTEN_BREAK_ALERT_FEATURE });
+      .find({ feature_key: { $in: keys } })
+      .toArray();
   } else {
     try {
-      row = (await rows(`SELECT is_enabled FROM hrm_global_features WHERE feature_key = ? LIMIT 1`, [
-        TUNGSTEN_BREAK_ALERT_FEATURE,
-      ]))[0];
+      list = await rows(
+        `SELECT feature_key, is_enabled FROM hrm_global_features WHERE feature_key IN (${keys.map(() => "?").join(",")})`,
+        keys,
+      );
     } catch (err) {
       if ((err as { code?: string })?.code !== "ER_NO_SUCH_TABLE") throw err;
     }
   }
-  if (!row) return true;
-  const v = row.is_enabled;
-  return v === true || v === 1 || v === "1";
+  const saved = new Map(
+    list.map((r) => [str(r.feature_key), r.is_enabled === true || r.is_enabled === 1 || r.is_enabled === "1"]),
+  );
+  return {
+    on: saved.get(TUNGSTEN_BREAK_ALERT_FEATURE) ?? true,
+    cases: Object.fromEntries(
+      TUNGSTEN_ALERT_CASES.map((c) => [c.id, saved.get(c.key) ?? c.on]),
+    ) as Record<TungstenAlertCase, boolean>,
+  };
 }
 
 async function readState(key: string): Promise<number | null> {
@@ -166,15 +179,48 @@ async function writeState(key: string, ms: number) {
 }
 
 /** Punches made while the switch was OFF are never turned into alerts later. */
-export async function recordTungstenAlertSwitch(wasOn: boolean, isOn: boolean, nowMs = Date.now()) {
-  if (wasOn === isOn) return;
-  await ensureTables();
+async function recordSwitch(suffix: string, isOn: boolean, nowMs: number) {
   if (isOn) {
-    await writeState("resumed_at", nowMs);
-    await pool.query(`DELETE FROM ${STATE_TABLE} WHERE state_key = ?`, ["paused_at"]);
+    await writeState(`resumed_at${suffix}`, nowMs);
+    await pool.query(`DELETE FROM ${STATE_TABLE} WHERE state_key = ?`, [`paused_at${suffix}`]);
   } else {
-    await writeState("paused_at", nowMs);
+    await writeState(`paused_at${suffix}`, nowMs);
   }
+}
+
+export async function recordTungstenAlertSwitch(
+  before: TungstenAlertSettings,
+  after: TungstenAlertSettings,
+  nowMs = Date.now(),
+) {
+  const changed = TUNGSTEN_ALERT_CASES.filter((c) => before.cases[c.id] !== after.cases[c.id]);
+  if (before.on === after.on && !changed.length) return;
+  await ensureTables();
+  if (before.on !== after.on) await recordSwitch("", after.on, nowMs);
+  for (const c of changed) await recordSwitch(`_${c.id}`, after.cases[c.id], nowMs);
+}
+
+/** Earliest punch time each enabled case may alert on. */
+async function caseStartTimes(settings: TungstenAlertSettings, nowMs: number) {
+  const state = new Map(
+    (await rows(`SELECT state_key, state_value FROM ${STATE_TABLE}`)).map((r) => [
+      str(r.state_key),
+      Date.parse(str(r.state_value)),
+    ]),
+  );
+  const starts = new Map<TungstenAlertCase, number>();
+  for (const { id } of TUNGSTEN_ALERT_CASES) {
+    const on = settings.cases[id];
+    const paused = state.has(`paused_at_${id}`);
+    // Covers switches changed outside the System Control save.
+    if (on === paused) {
+      await recordSwitch(`_${id}`, on, nowMs);
+      if (on) starts.set(id, nowMs);
+    } else if (on) {
+      starts.set(id, state.get(`resumed_at_${id}`) || 0);
+    }
+  }
+  return starts;
 }
 
 /** Only punches after the feature first ran are checked. */
@@ -404,9 +450,11 @@ async function loadBreaks(
   nowMs: number,
   ids: string[],
   resolveId: IdResolver,
+  cases: TungstenAlertSettings["cases"],
 ): Promise<Map<string, RuleBreak[]>> {
   const map = new Map<string, RuleBreak[]>();
-  for (const [table, prefix, restricted] of BREAK_TABLES) {
+  for (const [table, prefix, kind] of BREAK_TABLES) {
+    const restricted = cases[kind] ? kind : undefined;
     const startCol = `${prefix}_start`;
     const endCol = `${prefix}_end`;
     let list: Row[] = [];
@@ -653,12 +701,15 @@ async function runOnce(nowMs: number): Promise<TungstenAlertRunResult> {
   await ensureEmployeeInboxTable();
   const activeFrom = await activationMs(nowMs);
   const paused = (await readState("paused_at")) != null;
-  if (!(await tungstenAlertFeatureOn())) {
-    if (!paused) await recordTungstenAlertSwitch(true, false, nowMs);
+  const settings = await loadTungstenAlertSettings();
+  const caseStarts = await caseStartTimes(settings, nowMs);
+  if (!settings.on) {
+    if (!paused) await recordSwitch("", false, nowMs);
     return result;
   }
   // Switched back on outside the System Control save.
-  if (paused) await recordTungstenAlertSwitch(false, true, nowMs);
+  if (paused) await recordSwitch("", true, nowMs);
+  if (!caseStarts.size) return result;
   const resumedAt = (await readState("resumed_at")) ?? 0;
   const checkFrom = Math.max(activeFrom, resumedAt, nowMs - LOOKBACK_MS);
   if (nowMs <= checkFrom) return result;
@@ -726,16 +777,21 @@ async function runOnce(nowMs: number): Promise<TungstenAlertRunResult> {
   const sessions = attendance.filter((s) => byEmployee.has(s.employeeId));
   const ids = [...new Set(sessions.map((s) => s.employeeId))];
   const [breaks, shifts, leaves, recipients] = await Promise.all([
-    ids.length ? loadBreaks(loadFrom, nowMs, ids, resolveId) : new Map<string, RuleBreak[]>(),
+    ids.length ? loadBreaks(loadFrom, nowMs, ids, resolveId, settings.cases) : new Map<string, RuleBreak[]>(),
     loadShifts(ids),
     ids.length ? loadLeaves(ids, loadFrom, resolveId) : new Map<string, [string, string][]>(),
     loadRecipients(employees),
   ]);
 
-  // The switch may have been turned off while data was loading.
-  if (!(await tungstenAlertFeatureOn())) return result;
+  // A switch may have changed while data was loading; the next run picks it up.
+  if (JSON.stringify(await loadTungstenAlertSettings()) !== JSON.stringify(settings)) return result;
 
   const keep = new Set<string>();
+  // Alerts of a switched-off case stay stored but hidden, like with the master switch.
+  for (const r of liveStored) {
+    const d = parseDetails(r);
+    if (d && !caseStarts.has(alertCaseOf(d))) keep.add(str(r.alert_key));
+  }
   const seenSessions = new Set<string>();
   for (let i = 0; i < sessions.length; i++) {
     const s = sessions[i];
@@ -757,6 +813,7 @@ async function runOnce(nowMs: number): Promise<TungstenAlertRunResult> {
       src.punches,
       breaks.get(s.employeeId) || [],
       nowMs,
+      settings.cases.none,
     );
     const zkDept = /^department name$/i.test(src.zkDept) ? "" : src.zkDept;
     const department = emp.department || zkDept || "Unassigned";
@@ -764,8 +821,11 @@ async function runOnce(nowMs: number): Promise<TungstenAlertRunResult> {
     for (const trip of trips) {
       if (trip.first.atMs < checkFrom || trip.status !== "alert") continue;
       const key = `${emp.id}:${trip.first.atMs}`;
-      keep.add(key);
+      if (keep.has(key)) continue;
       const existing = storedByKey.get(key);
+      // Turning a case on applies to later punches only.
+      if (!existing && trip.first.atMs < (caseStarts.get(alertCaseOf(trip)) ?? Infinity)) continue;
+      keep.add(key);
 
       const details: Details = {
         employeeId: emp.id,
@@ -867,7 +927,8 @@ export async function loadVisibleTungstenAlerts(
   const out = new Map<number, TungstenBreakAlertDetails>();
   const wanted = [...new Set(ids.filter((id) => Number.isFinite(id) && id > 0))];
   if (!wanted.length) return out;
-  if (!(await tungstenAlertFeatureOn())) return out;
+  const settings = await loadTungstenAlertSettings();
+  if (!settings.on) return out;
   const { employees, recipients } = await loadScope();
   const viewer = recipients.find((r) => r.id === str(viewerId));
   if (!viewer) return out;
@@ -875,7 +936,7 @@ export async function loadVisibleTungstenAlerts(
   const list = await rows(`SELECT * FROM ${TABLE} WHERE id IN (${wanted.map(() => "?").join(",")})`, wanted);
   for (const r of list) {
     const d = parseDetails(r);
-    if (!d) continue;
+    if (!d || !settings.cases[alertCaseOf(d)]) continue;
     const department = employees.get(d.employeeId)?.department || d.department;
     if (canSee(viewer, d.employeeId, department)) out.set(d.id, d);
   }
