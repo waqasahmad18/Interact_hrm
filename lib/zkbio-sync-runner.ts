@@ -87,10 +87,14 @@ function spawnPython(launch: PythonLaunch, root: string): Promise<ZkbioSyncResul
  */
 export async function runZkbioSync(options?: { start?: string; end?: string }): Promise<ZkbioSyncResult> {
   const result = await runZkbioSyncScript(options);
-  // Run even after a failed sync: punches may have been partly imported.
-  void import("@/lib/tungsten-break-alerts")
-    .then((m) => m.runTungstenBreakAlertsSafely())
-    .catch((err) => console.error("[tungsten-alerts] could not start:", err));
+  // A failed or partial import can hide half of a trip, so only judge complete data.
+  const complete =
+    result.code === 0 && !options?.end && !/but 0 rows parsed/i.test(result.stderr || "");
+  if (complete) {
+    void import("@/lib/tungsten-break-alerts")
+      .then((m) => m.runTungstenBreakAlertsSafely())
+      .catch((err) => console.error("[tungsten-alerts] could not start:", err));
+  }
   return result;
 }
 

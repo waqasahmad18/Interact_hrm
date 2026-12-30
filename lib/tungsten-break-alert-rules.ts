@@ -9,13 +9,23 @@ import { getDateStringInTimeZone, SERVER_TIMEZONE } from "./timezone";
 import { addDaysToDateKey } from "./tungsten-punch-pairing";
 import type { TungstenPunchDirection } from "./tungsten-break-alert-shared";
 
+const MIN = 60 * 1000;
+const HOUR = 60 * MIN;
+
 /** Device and server clocks can drift, and people mark breaks a moment early or late. */
-export const BREAK_GRACE_MS = 2 * 60 * 1000;
+export const BREAK_GRACE_MS = 2 * MIN;
 /** Repeated reads in the same direction within this window count once. */
-export const REPEAT_PUNCH_MS = 60 * 1000;
-const EARLY_ARRIVAL_MS = 3 * 60 * 60 * 1000;
-const NO_SHIFT_SESSION_MS = 8 * 60 * 60 * 1000;
-const MAX_SESSION_MS = 24 * 60 * 60 * 1000;
+export const REPEAT_PUNCH_MS = MIN;
+/** First entry this soon after clock-in (with none before it) is the arrival punch. */
+export const ARRIVAL_WINDOW_MS = 15 * MIN;
+/** An unpaired exit this close to shift end is treated as going home. */
+export const EARLY_LEAVE_MS = 15 * MIN;
+/** Longer gaps between an exit and the next entry are not one trip. */
+export const MAX_TRIP_MS = 6 * HOUR;
+const PRIOR_PUNCH_LOOKBACK_MS = 4 * HOUR;
+const EARLY_ARRIVAL_MS = 3 * HOUR;
+const NO_SHIFT_SESSION_MS = 8 * HOUR;
+const NO_SHIFT_MAX_MS = 14 * HOUR;
 
 export type RulePunch = {
   atMs: number;
@@ -32,6 +42,8 @@ export type RuleSession = {
   lastAckMs: number | null;
   nextClockInMs: number | null;
   shift: ShiftAssignmentTiming | null;
+  /** Approved leave on this day: an unpaired exit is expected. */
+  onLeave?: boolean;
 };
 
 export type RuleTrip = {
@@ -71,7 +83,7 @@ export function punchDirection(reader: string): TungstenPunchDirection {
 export function isRealPunchEvent(eventName: unknown): boolean {
   const e = String(eventName ?? "").trim().toLowerCase();
   if (!e) return true;
-  if (/unregistered|denied|invalid|fail|expired|illegal|forbidden|interval too short|duress/.test(e)) {
+  if (/unregistered|denied|disabled|invalid|fail|expired|illegal|forbidden|interval too short|duress|superuser|remote/.test(e)) {
     return false;
   }
   return /verify|open|punch|check/.test(e);
@@ -112,24 +124,34 @@ export function resolveSessionShift(
   return null;
 }
 
-export function sessionBounds(s: RuleSession): { endMs: number; shiftEndMs: number } {
+/** Day the session belongs to, for leave lookups. */
+export function sessionDayKey(shift: ShiftAssignmentTiming | null, clockInMs: number): string {
+  const occ = resolveSessionShift(shift, clockInMs);
+  return getDateStringInTimeZone(occ ? occ.startMs : clockInMs, SERVER_TIMEZONE);
+}
+
+export function sessionBounds(s: RuleSession): { endMs: number; leaveFromMs: number } {
   const occ = resolveSessionShift(s.shift, s.clockInMs);
-  // A session started outside any shift has no scheduled end: every exit waits for a return.
-  const shiftEndMs = occ ? occ.endMs : s.shift ? s.clockInMs : s.clockInMs + NO_SHIFT_SESSION_MS;
+  // Without a known shift end, any unpaired exit may be the trip home.
+  const leaveFromMs = occ && !s.onLeave ? occ.endMs - EARLY_LEAVE_MS : s.clockInMs;
+
   let deadline = s.shift
-    ? Math.max((occ ? occ.endMs : s.clockInMs) + AUTO_PRESENCE_GRACE_MS,
-        s.lastAckMs != null ? s.lastAckMs + AUTO_PRESENCE_GRACE_MS : 0)
+    ? Math.max(
+        (occ ? occ.endMs : s.clockInMs) + AUTO_PRESENCE_GRACE_MS,
+        s.lastAckMs != null ? s.lastAckMs + AUTO_PRESENCE_GRACE_MS : 0,
+      )
     : s.clockInMs + NO_SHIFT_SESSION_MS;
   deadline += AUTO_PRESENCE_POPUP_MS;
 
+  // Sessions left open into the next day must not absorb the next arrival.
+  // The presence ack is cleared on clock-out, so allow extra room for overtime.
+  const cap = s.shift ? deadline + AUTO_PRESENCE_GRACE_MS : s.clockInMs + NO_SHIFT_MAX_MS;
   let endMs: number;
-  if (s.clockOutMs == null) endMs = deadline;
-  else if (s.autoClockOut) endMs = Math.max(s.clockOutMs, deadline);
-  else endMs = s.clockOutMs - 1;
-
-  endMs = Math.min(endMs, s.clockInMs + MAX_SESSION_MS);
+  if (s.clockOutMs == null) endMs = s.shift ? deadline : cap;
+  else if (s.autoClockOut) endMs = Math.min(Math.max(s.clockOutMs, deadline), cap);
+  else endMs = Math.min(s.clockOutMs - 1, cap);
   if (s.nextClockInMs != null) endMs = Math.min(endMs, s.nextClockInMs - 1);
-  return { endMs, shiftEndMs };
+  return { endMs, leaveFromMs };
 }
 
 export function evaluateSessionTrips(
@@ -138,38 +160,79 @@ export function evaluateSessionTrips(
   breaks: RuleBreak[],
   nowMs: number,
 ): RuleTrip[] {
-  const { endMs, shiftEndMs } = sessionBounds(session);
-  const inSession = collapseRepeatedPunches(punches).filter(
-    (p) => p.atMs > session.clockInMs && p.atMs <= endMs,
+  const { endMs, leaveFromMs } = sessionBounds(session);
+  const all = collapseRepeatedPunches(punches);
+  const before = all.filter(
+    (p) => p.atMs <= session.clockInMs && p.atMs >= session.clockInMs - PRIOR_PUNCH_LOOKBACK_MS,
   );
-  const sessionBreaks = breaks.filter(
-    (b) => b.startMs >= session.clockInMs - BREAK_GRACE_MS && b.startMs <= endMs,
-  );
-  const covered = (fromMs: number, toMs: number) =>
-    sessionBreaks.some((b) => {
-      const bEnd = b.endMs == null ? endMs : Math.max(b.endMs, b.startMs);
-      return b.startMs - BREAK_GRACE_MS <= toMs && bEnd + BREAK_GRACE_MS >= fromMs;
-    });
+  let inSession = all.filter((p) => p.atMs > session.clockInMs && p.atMs <= endMs);
 
-  const pairs: { first: RulePunch; back: RulePunch | null }[] = [];
-  let open: { first: RulePunch; back: RulePunch | null } | null = null;
-  for (const p of inSession) {
-    if (p.direction === "entry" && open) {
-      open.back = p;
-      open = null;
-      continue;
+  const lead = inSession[0];
+  if (lead?.direction === "entry") {
+    const gap = lead.atMs - session.clockInMs;
+    const wasInside = before.length > 0 && before[before.length - 1].direction !== "exit";
+    const occ = resolveSessionShift(session.shift, session.clockInMs);
+    const arrivalEnd = Math.max(session.clockInMs, occ?.startMs ?? 0) + ARRIVAL_WINDOW_MS;
+    if (gap <= BREAK_GRACE_MS || (!wasInside && lead.atMs <= arrivalEnd)) {
+      inSession = inSession.slice(1);
     }
-    const trip = { first: p, back: null };
-    pairs.push(trip);
-    open = p.direction === "exit" ? trip : null;
   }
 
-  return pairs.map(({ first, back }) => {
+  // A break left open from before clock-in still blocks new breaks in HRM.
+  const sessionBreaks = breaks
+    .filter(
+      (b) =>
+        b.startMs <= endMs + BREAK_GRACE_MS &&
+        (b.startMs >= session.clockInMs - BREAK_GRACE_MS ||
+          b.endMs == null ||
+          b.endMs > session.clockInMs),
+    )
+    .map((b) => ({
+      from: b.startMs - BREAK_GRACE_MS,
+      // Auto clock-out can close a break before it started; treat that as still open.
+      to: (b.endMs == null || b.endMs < b.startMs ? Math.max(endMs, b.startMs) : b.endMs) + BREAK_GRACE_MS,
+    }));
+  type Span = { from: number; to: number };
+  const overlaps = (b: Span, fromMs: number, toMs: number) => b.from <= toMs && b.to >= fromMs;
+
+  type Pair = { first: RulePunch; back: RulePunch | null; fromMs: number; toMs: number };
+  const pairs: Pair[] = [];
+  let open: Pair | null = null;
+  let prevMs = session.clockInMs;
+  for (const p of inSession) {
+    if (open && p.direction === "entry" && p.atMs - open.first.atMs <= MAX_TRIP_MS) {
+      open.back = p;
+      open.toMs = p.atMs;
+      open = null;
+      prevMs = p.atMs;
+      continue;
+    }
+    // The missing half of an unpaired trip lies somewhere between neighbouring punches.
+    if (open) open.toMs = Math.min(p.atMs, open.first.atMs + MAX_TRIP_MS);
+    const fromMs =
+      p.direction === "entry" ? Math.max(prevMs, p.atMs - MAX_TRIP_MS) : p.atMs;
+    const toMs = p.direction === "unknown" ? Math.min(endMs, p.atMs + HOUR) : p.atMs;
+    const trip: Pair = { first: p, back: null, fromMs, toMs };
+    pairs.push(trip);
+    open = p.direction === "exit" ? trip : null;
+    prevMs = p.atMs;
+  }
+  if (open) open.toMs = Math.min(Math.max(nowMs, open.first.atMs), endMs, open.first.atMs + MAX_TRIP_MS);
+
+  // A break that already explains a complete trip does not explain a separate lone punch.
+  const spare = sessionBreaks.filter(
+    (b) => !pairs.some((t) => t.back && overlaps(b, t.first.atMs, t.back.atMs)),
+  );
+
+  return pairs.map(({ first, back, fromMs, toMs }) => {
     const lastMs = back ? back.atMs : first.atMs;
+    const covered =
+      sessionBreaks.some((b) => overlaps(b, first.atMs, lastMs)) ||
+      (!back && spare.some((b) => overlaps(b, fromMs, toMs)));
     let status: RuleTrip["status"] = "alert";
-    if (covered(first.atMs, lastMs)) status = "covered";
-    else if (!back && first.direction !== "entry" && first.atMs >= shiftEndMs) status = "pending";
-    else if (nowMs < lastMs + BREAK_GRACE_MS && !back) status = "pending";
+    if (covered) status = "covered";
+    else if (!back && first.direction !== "entry" && first.atMs >= leaveFromMs) status = "pending";
+    else if (nowMs < lastMs + BREAK_GRACE_MS) status = "pending";
     return { first, back, status };
   });
 }
@@ -267,6 +330,7 @@ export function matchPinsToEmployees(pins: MatchPin[], employees: MatchEmployee[
       if (coded.length === 1) result.set(pin, coded[0].id);
       continue;
     }
+    if (isAdminStaffDepartment(p.department)) continue;
     const executive = /executive/i.test(p.department);
     const pool = uncoded.filter((e) => !executive || e.isCeo);
     const hasName = tokens(p.name).length > 0;
@@ -288,6 +352,10 @@ export function matchPinsToEmployees(pins: MatchPin[], employees: MatchEmployee[
       top = top.filter((c) => deptKey(c.e.department) && deptKey(c.e.department) === deptKey(p.department));
     }
     if (top.length !== 1) continue;
+    // A partial name match loses to an equally good match among coded employees.
+    if (best < 3 && employees.some((e) => normalizePin(e.code) && nameMatchScore(e.name, p.name) >= best)) {
+      continue;
+    }
     const id = top[0].e.id;
     claimed.set(id, [...(claimed.get(id) || []), { pin, score: best }]);
   }

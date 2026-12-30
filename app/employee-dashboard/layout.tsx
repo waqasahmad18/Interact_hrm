@@ -43,6 +43,7 @@ import { fetchShellBranding } from "../shell-branding-api";
 import { EmployeeAvatar } from "../components/EmployeeAvatar";
 import { EmployeeProfileMenu } from "./components/EmployeeProfileMenu";
 import { NotificationBell } from "./components/NotificationBell";
+import { InboxToastHost } from "./components/InboxToastHost";
 import { MedicalPackageBadge } from "./components/MedicalPackageBadge";
 import { InteractGlobeLogo } from "./components/InteractGlobeLogo";
 import { syncInteractGuardBind } from "./sync-interact-guard";
@@ -1209,6 +1210,7 @@ export default function EmployeeDashboardLayout({ children }: { children: React.
         )}
 
         <main className={`${styles.main} ${empStyles.employeeMain}`}>{children}</main>
+        <InboxToastHost employeeId={employeeId} />
         {employeeId && /^\d+$/.test(employeeId) ? (
           <DeferredGuardPresence
             employeeId={employeeId}

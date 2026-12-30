@@ -3,7 +3,7 @@ import "server-only";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import { getDbDriver, pool } from "@/lib/db";
 import { getMongoDb } from "@/lib/mongo";
-import { calendarDay, flexibleDayRangeFilter, mixedIdValues, toMs } from "@/lib/mongo-helpers";
+import { calendarDay, flexibleDayRangeFilter, mixedIdValues, mongoNextId, toMs } from "@/lib/mongo-helpers";
 import { ATTENDANCE_TABLE } from "@/lib/attendance-table";
 import { isAutoClockOutRecord } from "@/lib/attendance-auto-clock-out";
 import {
@@ -28,6 +28,7 @@ import {
   matchPinsToEmployees,
   normalizePin,
   punchDirection,
+  sessionDayKey,
   type MatchPin,
   type RuleBreak,
   type RulePunch,
@@ -134,6 +135,24 @@ async function activationMs(nowMs: number): Promise<number> {
   return Number.isFinite(ms) ? ms : nowMs;
 }
 
+/** Mongo ids are max+1, so keep a high-water mark to never reuse a withdrawn alert's id. */
+async function nextMongoAlertId(): Promise<number> {
+  const db = await getMongoDb();
+  const state = db.collection(STATE_TABLE);
+  const floor = (await mongoNextId(TABLE)) - 1;
+  await state.updateOne(
+    { state_key: "last_alert_id" },
+    { $max: { seq: floor } },
+    { upsert: true },
+  );
+  const doc = await state.findOneAndUpdate(
+    { state_key: "last_alert_id" },
+    { $inc: { seq: 1 } },
+    { returnDocument: "after" },
+  );
+  return Number(doc?.seq) || floor + 1;
+}
+
 /* ---------- people ---------- */
 
 async function loadEmployees(): Promise<Map<string, Employee>> {
@@ -211,6 +230,27 @@ function timeMs(v: unknown): number | null {
   return isMongo() ? toMs(v) : parseAttendanceDateTimeMs(v);
 }
 
+const dayKey = (v: unknown) => (isMongo() ? calendarDay(v) : normalizeDateKey(v)) || "";
+const missingTable = (err: unknown) => (err as { code?: string })?.code === "ER_NO_SUCH_TABLE";
+
+type IdResolver = (raw: unknown) => string;
+
+/** Attendance keeps the raw id sent by the client; breaks keep the numeric id. */
+async function loadIdResolver(): Promise<IdResolver> {
+  const list = await rows(`SELECT id, employee_code, username FROM hrm_employees`);
+  const ids = new Set(list.map((r) => str(r.id)));
+  const alias = new Map<string, string>();
+  for (const r of list) {
+    for (const a of [normalizePin(r.employee_code), str(r.username).toLowerCase()]) {
+      if (a && !alias.has(a)) alias.set(a, str(r.id));
+    }
+  }
+  return (raw) => {
+    const id = normalizePin(raw);
+    return ids.has(id) ? id : alias.get(id) || id;
+  };
+}
+
 async function loadRange(
   table: string,
   startCol: string,
@@ -232,24 +272,80 @@ async function loadRange(
   return rows(`SELECT ${cols} FROM ${table} WHERE ${startCol} >= ?`, [sqlStamp(fromMs)]);
 }
 
-async function loadBreaks(fromMs: number, nowMs: number): Promise<Map<string, RuleBreak[]>> {
+async function loadBreaks(
+  fromMs: number,
+  nowMs: number,
+  ids: string[],
+  resolveId: IdResolver,
+): Promise<Map<string, RuleBreak[]>> {
   const map = new Map<string, RuleBreak[]>();
   for (const [table, prefix] of BREAK_TABLES) {
+    const startCol = `${prefix}_start`;
+    const endCol = `${prefix}_end`;
     let list: Row[] = [];
     try {
-      list = await loadRange(table, `${prefix}_start`, `${prefix}_end`, [], fromMs, nowMs);
+      list = await loadRange(table, startCol, endCol, [], fromMs, nowMs);
+      // Older breaks that are still open keep blocking the employee from starting a new one.
+      const older = isMongo()
+        ? await (await getMongoDb())
+            .collection(table)
+            .find({
+              employee_id: { $in: mixedIdValues(ids) },
+              $or: [{ [endCol]: null }, { [endCol]: "" }],
+            })
+            .toArray()
+        : await rows(
+            `SELECT id, employee_id, ${startCol}, ${endCol} FROM ${table}
+             WHERE ${endCol} IS NULL AND ${startCol} < ?`,
+            [sqlStamp(fromMs)],
+          );
+      list = [...list, ...older.filter((r) => (timeMs(r[startCol]) ?? fromMs) < fromMs)];
     } catch (err) {
       // A missing table is fine; any other failure must stop the run to avoid false alerts.
-      if ((err as { code?: string })?.code !== "ER_NO_SUCH_TABLE") throw err;
+      if (!missingTable(err)) throw err;
     }
     for (const r of list) {
-      const startMs = timeMs(r[`${prefix}_start`]);
+      const startMs = timeMs(r[startCol]);
       if (startMs == null) continue;
-      const id = str(r.employee_id);
+      const id = resolveId(r.employee_id);
       const arr = map.get(id) || [];
-      arr.push({ startMs, endMs: timeMs(r[`${prefix}_end`]) });
+      arr.push({ startMs, endMs: timeMs(r[endCol]) });
       map.set(id, arr);
     }
+  }
+  return map;
+}
+
+/** Approved leave ranges per employee, as [startDay, endDay]. */
+async function loadLeaves(
+  ids: string[],
+  fromMs: number,
+  resolveId: IdResolver,
+): Promise<Map<string, [string, string][]>> {
+  const map = new Map<string, [string, string][]>();
+  const fromDay = getDateStringInTimeZone(fromMs, SERVER_TIMEZONE);
+  let list: Row[] = [];
+  try {
+    list = isMongo()
+      ? await (await getMongoDb())
+          .collection("employee_leaves")
+          .find({ employee_id: { $in: mixedIdValues(ids) } })
+          .toArray()
+      : await rows(
+          `SELECT employee_id, start_date, end_date, status FROM employee_leaves
+           WHERE status = 'approved' AND end_date >= ?`,
+          [fromDay],
+        );
+  } catch (err) {
+    if (!missingTable(err)) throw err;
+  }
+  for (const r of list) {
+    if (str(r.status).toLowerCase() !== "approved") continue;
+    const start = dayKey(r.start_date);
+    const end = dayKey(r.end_date) || start;
+    if (!start || end < fromDay) continue;
+    const id = resolveId(r.employee_id);
+    map.set(id, [...(map.get(id) || []), [start, end]]);
   }
   return map;
 }
@@ -276,8 +372,9 @@ async function loadPunches(fromMs: number, nowMs: number): Promise<Row[]> {
 }
 
 function punchMs(r: Row): number | null {
-  if (r.raw_json) return parseZkbioDateTimeMs(r);
-  // MySQL keeps the Karachi wall clock; Mongo keeps UTC.
+  // Without a device time in raw_json, MySQL keeps the Karachi wall clock and Mongo keeps UTC.
+  const fromDevice = r.raw_json ? parseZkbioDateTimeMs({ raw_json: r.raw_json }) : null;
+  if (fromDevice != null) return fromDevice;
   return isMongo() ? toMs(r.event_time) : parseZkbioDateTimeMs(r.event_time);
 }
 
@@ -368,6 +465,56 @@ async function deliver(alertId: number, d: Details, recipients: Recipient[]) {
   return sent;
 }
 
+async function insertAlert(key: string, d: Details, nowMs: number): Promise<number> {
+  const json = JSON.stringify(d);
+  if (isMongo()) {
+    const id = await nextMongoAlertId();
+    await (await getMongoDb()).collection(TABLE).insertOne({
+      id,
+      alert_key: key,
+      employee_id: d.employeeId,
+      department_name: d.department,
+      punch_at: d.firstPunch.at,
+      details: json,
+      created_at: iso(nowMs),
+      updated_at: iso(nowMs),
+    });
+    return id;
+  }
+  const [ins] = await pool.query<ResultSetHeader>(
+    `INSERT INTO ${TABLE} (alert_key, employee_id, department_name, punch_at, details, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [key, d.employeeId, d.department, d.firstPunch.at, json, iso(nowMs), iso(nowMs)],
+  );
+  return Number(ins.insertId);
+}
+
+async function withdrawAlert(id: number) {
+  await pool.query(`DELETE FROM hrm_employee_inbox WHERE kind = ? AND source_id = ?`, [TUNGSTEN_BREAK_ALERT_KIND, id]);
+  await pool.query(`DELETE FROM ${TABLE} WHERE id = ?`, [id]);
+}
+
+async function updateAlert(id: number, d: Details, nowMs: number): Promise<string> {
+  const json = JSON.stringify({ ...d, id: undefined });
+  await pool.query(
+    `UPDATE ${TABLE} SET details = ?, department_name = ?, updated_at = ? WHERE id = ?`,
+    [json, d.department, iso(nowMs), id],
+  );
+  const { title, body } = buildAlertMessage(d);
+  await pool.query(
+    `UPDATE hrm_employee_inbox SET title = ?, body = ? WHERE kind = ? AND source_id = ?`,
+    [title.slice(0, 180), body.slice(0, 1000), TUNGSTEN_BREAK_ALERT_KIND, id],
+  );
+  return json;
+}
+
+const alertShape = (d: Details) =>
+  JSON.stringify([
+    d.employeeName, d.pseudonym, d.department, d.shiftLabel, d.clockIn,
+    d.firstPunch.at, d.firstPunch.reader, d.firstPunch.direction,
+    d.returnPunch?.at ?? null, d.returnPunch?.reader ?? null,
+  ]);
+
 export type TungstenAlertRunResult = { created: number; updated: number; withdrawn: number; delivered: number };
 
 async function runOnce(nowMs: number): Promise<TungstenAlertRunResult> {
@@ -379,7 +526,14 @@ async function runOnce(nowMs: number): Promise<TungstenAlertRunResult> {
   if (nowMs <= checkFrom) return result;
   const loadFrom = checkFrom - 24 * 3600000;
 
-  const attendance = (await loadRange(ATTENDANCE_TABLE, "clock_in", "clock_out", ["auto_clock_out", "last_presence_ack_at"], loadFrom, nowMs))
+  const stored = await rows(`SELECT * FROM ${TABLE} WHERE punch_at >= ?`, [iso(loadFrom)]);
+  const storedByKey = new Map(stored.map((r) => [str(r.alert_key), r]));
+  const liveStored = stored.filter((r) => Date.parse(str(r.punch_at)) >= checkFrom);
+
+  const rawAttendance = await loadRange(
+    ATTENDANCE_TABLE, "clock_in", "clock_out", ["auto_clock_out", "last_presence_ack_at"], loadFrom, nowMs,
+  );
+  const parsed = rawAttendance
     .map((r) => ({
       employeeId: str(r.employee_id),
       clockInMs: timeMs(r.clock_in),
@@ -389,18 +543,19 @@ async function runOnce(nowMs: number): Promise<TungstenAlertRunResult> {
     }))
     .filter((s): s is typeof s & { clockInMs: number } => s.clockInMs != null && s.clockInMs >= loadFrom && s.clockInMs <= nowMs)
     .sort((a, b) => a.clockInMs - b.clockInMs);
-  if (!attendance.some((s) => s.autoClockOut || s.clockOutMs == null || s.clockOutMs >= checkFrom)) return result;
-
-  const employees = await loadEmployees();
-  const adminPins = new Set(PUNCH_ONLY_EMPLOYEES.map((e) => normalizePin(e.pin)));
+  if (
+    !liveStored.length &&
+    !parsed.some((s) => s.autoClockOut || s.clockOutMs == null || s.clockOutMs >= checkFrom)
+  ) return result;
 
   const pinInfo = new Map<string, MatchPin>();
   const pinPunches = new Map<string, RulePunch[]>();
+  const adminPins = new Set(PUNCH_ONLY_EMPLOYEES.map((e) => normalizePin(e.pin)));
   for (const r of await loadPunches(loadFrom, nowMs)) {
     const pin = normalizePin(r.pin);
     if (!pin || adminPins.has(pin) || !isRealPunchEvent(r.event_name)) continue;
     const atMs = punchMs(r);
-    if (atMs == null || atMs < loadFrom) continue;
+    if (atMs == null || atMs < loadFrom || atMs > nowMs + 5 * 60000) continue;
     const info = pinInfo.get(pin) || { pin, name: "", department: "" };
     const name = `${str(r.first_name)} ${str(r.last_name)}`.trim();
     if (name) info.name = name;
@@ -412,6 +567,9 @@ async function runOnce(nowMs: number): Promise<TungstenAlertRunResult> {
     pinPunches.set(pin, arr);
   }
   if (!pinInfo.size) return result;
+
+  const [employees, resolveId] = await Promise.all([loadEmployees(), loadIdResolver()]);
+  const attendance = parsed.map((s) => ({ ...s, employeeId: resolveId(s.employeeId) }));
 
   const mapping = matchPinsToEmployees(
     [...pinInfo.values()],
@@ -428,24 +586,33 @@ async function runOnce(nowMs: number): Promise<TungstenAlertRunResult> {
   }
 
   const sessions = attendance.filter((s) => byEmployee.has(s.employeeId));
-  if (!sessions.length) return result;
-
-  const [breaks, shifts, recipients, stored] = await Promise.all([
-    loadBreaks(loadFrom, nowMs),
-    loadShifts([...new Set(sessions.map((s) => s.employeeId))]),
+  const ids = [...new Set(sessions.map((s) => s.employeeId))];
+  const [breaks, shifts, leaves, recipients] = await Promise.all([
+    ids.length ? loadBreaks(loadFrom, nowMs, ids, resolveId) : new Map<string, RuleBreak[]>(),
+    loadShifts(ids),
+    ids.length ? loadLeaves(ids, loadFrom, resolveId) : new Map<string, [string, string][]>(),
     loadRecipients(employees),
-    rows(`SELECT * FROM ${TABLE} WHERE punch_at >= ?`, [iso(loadFrom)]),
   ]);
-  const storedByKey = new Map(stored.map((r) => [str(r.alert_key), r]));
 
+  const keep = new Set<string>();
+  const seenSessions = new Set<string>();
   for (let i = 0; i < sessions.length; i++) {
     const s = sessions[i];
+    const sessionKey = `${s.employeeId}:${s.clockInMs}`;
+    if (seenSessions.has(sessionKey)) continue;
+    seenSessions.add(sessionKey);
     const emp = employees.get(s.employeeId)!;
     const src = byEmployee.get(s.employeeId)!;
     const next = sessions.slice(i + 1).find((n) => n.employeeId === s.employeeId && n.clockInMs > s.clockInMs);
     const shift = pickShift(shifts.get(s.employeeId), s.clockInMs);
+    const day = sessionDayKey(shift?.shift ?? null, s.clockInMs);
     const trips = evaluateSessionTrips(
-      { ...s, nextClockInMs: next?.clockInMs ?? null, shift: shift?.shift ?? null },
+      {
+        ...s,
+        nextClockInMs: next?.clockInMs ?? null,
+        shift: shift?.shift ?? null,
+        onLeave: (leaves.get(s.employeeId) || []).some(([a, b]) => a <= day && day <= b),
+      },
       src.punches,
       breaks.get(s.employeeId) || [],
       nowMs,
@@ -454,22 +621,10 @@ async function runOnce(nowMs: number): Promise<TungstenAlertRunResult> {
     const department = emp.department || zkDept || "Unassigned";
 
     for (const trip of trips) {
-      if (trip.first.atMs < checkFrom) continue;
+      if (trip.first.atMs < checkFrom || trip.status !== "alert") continue;
       const key = `${emp.id}:${trip.first.atMs}`;
+      keep.add(key);
       const existing = storedByKey.get(key);
-
-      if (trip.status === "covered") {
-        // A break recorded after the alert was raised clears it.
-        if (existing) {
-          const id = Number(existing.id);
-          await pool.query(`DELETE FROM hrm_employee_inbox WHERE kind = ? AND source_id = ?`, [TUNGSTEN_BREAK_ALERT_KIND, id]);
-          await pool.query(`DELETE FROM ${TABLE} WHERE id = ?`, [id]);
-          storedByKey.delete(key);
-          result.withdrawn++;
-        }
-        continue;
-      }
-      if (trip.status !== "alert") continue;
 
       const details: Details = {
         employeeId: emp.id,
@@ -485,32 +640,17 @@ async function runOnce(nowMs: number): Promise<TungstenAlertRunResult> {
       if (existing) {
         const id = Number(existing.id);
         const prev = parseDetails(existing);
-        if (prev && details.returnPunch && prev.returnPunch?.at !== details.returnPunch.at) {
-          const merged: Details = { ...prev, returnPunch: details.returnPunch };
-          const json = JSON.stringify({ ...merged, id: undefined });
-          await pool.query(`UPDATE ${TABLE} SET details = ?, updated_at = ? WHERE id = ?`, [json, iso(nowMs), id]);
-          const { title, body } = buildAlertMessage(merged);
-          await pool.query(
-            `UPDATE hrm_employee_inbox SET title = ?, body = ? WHERE kind = ? AND source_id = ?`,
-            [title.slice(0, 180), body.slice(0, 1000), TUNGSTEN_BREAK_ALERT_KIND, id],
-          );
-          existing.details = json;
+        if (!prev || alertShape(prev) !== alertShape(details)) {
+          existing.details = await updateAlert(id, details, nowMs);
           result.updated++;
         }
-        const latest = parseDetails(existing);
-        if (latest) result.delivered += await deliver(id, latest, recipients);
+        result.delivered += await deliver(id, details, recipients);
         continue;
       }
 
-      const json = JSON.stringify(details);
       try {
-        const [ins] = await pool.query<ResultSetHeader>(
-          `INSERT INTO ${TABLE} (alert_key, employee_id, department_name, punch_at, details, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [key, emp.id, department, details.firstPunch.at, json, iso(nowMs), iso(nowMs)],
-        );
-        const id = Number(ins.insertId);
-        storedByKey.set(key, { id, alert_key: key, details: json });
+        const id = await insertAlert(key, details, nowMs);
+        storedByKey.set(key, { id, alert_key: key, details: JSON.stringify(details) });
         result.created++;
         result.delivered += await deliver(id, details, recipients);
       } catch (err) {
@@ -518,6 +658,20 @@ async function runOnce(nowMs: number): Promise<TungstenAlertRunResult> {
         if (code !== "ER_DUP_ENTRY" && code !== 11000) throw err;
       }
     }
+  }
+
+  // Withdraw alerts that no longer hold: a break was added later, attendance or
+  // leave was edited, or a late-arriving punch changed how the trip pairs up.
+  for (const r of liveStored) {
+    if (keep.has(str(r.alert_key))) continue;
+    const d = parseDetails(r);
+    const src = d ? byEmployee.get(d.employeeId) : undefined;
+    if (!d || !src) continue;
+    const atMs = Date.parse(d.firstPunch.at);
+    // Only trust the re-evaluation while the source punch is still there.
+    if (!src.punches.some((p) => p.atMs === atMs)) continue;
+    await withdrawAlert(d.id);
+    result.withdrawn++;
   }
   return result;
 }
