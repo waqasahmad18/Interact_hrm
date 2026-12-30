@@ -558,7 +558,7 @@ export const GLOBAL_FEATURES: GlobalFeature[] = [
   {
     key: TUNGSTEN_BREAK_ALERT_FEATURE,
     name: "Tungsten no-break alerts",
-    desc: "ON = HR and department CEOs get Inbox, bell and pop-up alerts when a clocked-in employee punches on Tungsten without a Lunch or Prayer break, including during Meeting or Rest Room breaks. OFF = no alerts are created or shown.",
+    desc: "ON = HR and department CEOs get Inbox, bell and pop-up alerts when a clocked-in employee punches on Tungsten without a Lunch or Prayer break, including during Meeting or Rest Room breaks. Alerts about HR staff go only to their reporting manager. OFF = no alerts are created or shown.",
     on: true,
   },
   { key: "biometric", name: "Biometric face clock-in", desc: "Require face verify on clock in/out", on: true },

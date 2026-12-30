@@ -16,10 +16,10 @@ import { getDateStringInTimeZone, SERVER_TIMEZONE } from "@/lib/timezone";
 import { parseZkbioDateTimeMs } from "@/lib/zkbio-time";
 import { PUNCH_ONLY_EMPLOYEES, PUNCH_ONLY_EMPLOYEE_IDS } from "@/lib/punch-only-employees";
 import { chipOwnedByHead, detectDeptHeadHint } from "@/lib/dept-heads";
-import { isCeoOrgRole } from "@/lib/org-role";
+import { isCeoOrgRole, isManagerOrgRole, isTeamLeadOrgRole } from "@/lib/org-role";
 import { isHrDepartment } from "@/lib/access-control/hr-access";
 import { sameOrgDeptFamily } from "@/lib/access-control/data-scope";
-import { listDirectReportIds } from "@/lib/employee-hierarchy-table";
+import { HIERARCHY_TABLE } from "@/lib/employee-hierarchy-table";
 import { ensureEmployeeInboxTable, insertInboxMessage } from "@/lib/employee-inbox";
 import {
   evaluateSessionTrips,
@@ -70,10 +70,21 @@ type Employee = {
 
 type Recipient = {
   id: string;
-  kind: "hr" | "ceo";
+  kind: "hr" | "ceo" | "manager";
   headHint: string | null;
   department: string;
   directReports: Set<string>;
+  hrRouting: HrRouting;
+};
+
+/** Who receives alerts about HR staff. Shared by all recipients. */
+type HrRouting = {
+  /** HR employee id → reporting manager id. */
+  managerOf: Map<string, string>;
+  /** Used when no specific manager is known, e.g. for deactivated staff. */
+  fallbackId: string;
+  /** CEOs filed under HR keep the normal routing. */
+  ceoIds: Set<string>;
 };
 
 const str = (v: unknown) => String(v ?? "").trim();
@@ -239,32 +250,101 @@ async function loadEmployees(): Promise<Map<string, Employee>> {
   return map;
 }
 
-async function loadRecipients(employees: Map<string, Employee>): Promise<Recipient[]> {
-  const out: Recipient[] = [];
-  for (const e of employees.values()) {
-    if (isCeoOrgRole(e.role)) {
-      let direct: string[] = [];
-      try {
-        direct = await listDirectReportIds(e.id);
-      } catch {
-        /* hierarchy optional */
-      }
-      out.push({
-        id: e.id,
-        kind: "ceo",
-        headHint: detectDeptHeadHint(e.first, e.last),
-        department: e.department,
-        directReports: new Set(direct),
-      });
-    } else if (isHrDepartment(e.department)) {
-      out.push({ id: e.id, kind: "hr", headHint: null, department: e.department, directReports: new Set() });
+/** employee id → assigned reporting manager id. */
+async function loadReportsTo(): Promise<Map<string, string>> {
+  let list: Row[] = [];
+  if (isMongo()) {
+    list = await (await getMongoDb()).collection(HIERARCHY_TABLE).find({}).toArray();
+  } else {
+    try {
+      list = await rows(`SELECT employee_id, reports_to_employee_id FROM ${HIERARCHY_TABLE}`);
+    } catch (err) {
+      if ((err as { code?: string })?.code !== "ER_NO_SUCH_TABLE") throw err;
     }
   }
-  return out;
+  const map = new Map<string, string>();
+  for (const r of list) {
+    const id = str(r.employee_id);
+    const boss = str(r.reports_to_employee_id);
+    if (id && boss && id !== boss) map.set(id, boss);
+  }
+  return map;
+}
+
+const isHrStaff = (e: Employee) => !isCeoOrgRole(e.role) && isHrDepartment(e.department);
+const hrRank = (e: Employee) => (isManagerOrgRole(e.role) ? 2 : isTeamLeadOrgRole(e.role) ? 3 : 4);
+
+async function loadRecipients(employees: Map<string, Employee>): Promise<Recipient[]> {
+  const reportsTo = await loadReportsTo();
+  const out = new Map<string, Recipient>();
+  const hrRouting: HrRouting = {
+    managerOf: new Map(),
+    fallbackId: "",
+    ceoIds: new Set([...employees.values()].filter((e) => isCeoOrgRole(e.role)).map((e) => e.id)),
+  };
+  const add = (e: Employee, kind: Recipient["kind"]) => {
+    const r: Recipient = {
+      id: e.id,
+      kind,
+      headHint: kind === "ceo" ? detectDeptHeadHint(e.first, e.last) : null,
+      department: e.department,
+      directReports: new Set(),
+      hrRouting,
+    };
+    out.set(e.id, r);
+    return r;
+  };
+  const hrStaff: Employee[] = [];
+  for (const e of employees.values()) {
+    if (isCeoOrgRole(e.role)) add(e, "ceo");
+    else if (isHrStaff(e)) {
+      add(e, "hr");
+      hrStaff.push(e);
+    }
+  }
+  for (const [id, boss] of reportsTo) {
+    const r = out.get(boss);
+    if (r?.kind === "ceo") r.directReports.add(id);
+  }
+
+  // Alerts about HR staff skip HR entirely and go to their reporting manager.
+  hrStaff.sort((a, b) => hrRank(a) - hrRank(b) || Number(a.id) - Number(b.id));
+  const ceos = [...out.values()].filter((r) => r.kind === "ceo");
+  const hrCeo =
+    ceos.find((r) => chipOwnedByHead("HR", r.headHint)) ||
+    ceos.find((r) => !r.headHint && isHrDepartment(r.department));
+  const managerFor = (id: string, rank: number): Employee | null => {
+    const seen = new Set<string>();
+    while (!seen.has(id)) {
+      seen.add(id);
+      const boss = employees.get(reportsTo.get(id) || "");
+      if (boss && !isHrStaff(boss)) return boss;
+      // Staff without their own assignment follow the HR manager's reporting line.
+      const next = boss || (rank > 2 ? hrStaff.find((h) => hrRank(h) === 2 && !seen.has(h.id)) : undefined);
+      if (!next) break;
+      id = next.id;
+      rank = hrRank(next);
+    }
+    return hrCeo ? employees.get(hrCeo.id) || null : null;
+  };
+  const route = (boss: Employee | null) => (boss ? (out.get(boss.id) || add(boss, "manager")).id : "");
+  hrRouting.fallbackId = route(managerFor("", 4));
+  // Also cover people whose assignment is known but who have left or lack an HRM department.
+  for (const id of new Set([...hrStaff.map((e) => e.id), ...reportsTo.keys()])) {
+    const e = employees.get(id);
+    if (e && !isHrStaff(e) && (e.department || isCeoOrgRole(e.role))) continue;
+    hrRouting.managerOf.set(id, route(managerFor(id, e ? hrRank(e) : 4)));
+  }
+  return [...out.values()];
 }
 
 function canSee(r: Recipient, employeeId: string, department: string): boolean {
   if (r.id === employeeId) return false;
+  const { managerOf, fallbackId, ceoIds } = r.hrRouting;
+  if (isHrDepartment(department) && !ceoIds.has(employeeId)) {
+    return (managerOf.get(employeeId) ?? fallbackId) === r.id;
+  }
+  if (r.kind === "manager") return false;
   if (r.kind === "hr") return true;
   if (r.directReports.has(employeeId)) return true;
   if (r.headHint) return chipOwnedByHead(department, r.headHint);
