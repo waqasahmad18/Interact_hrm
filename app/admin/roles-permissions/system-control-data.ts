@@ -1,3 +1,5 @@
+import { TUNGSTEN_BREAK_ALERT_FEATURE } from "@/lib/tungsten-break-alert-shared";
+
 export type TabId = "roles" | "permissions" | "features" | "backlog";
 
 export type RoleDef = {
@@ -551,6 +553,12 @@ export const GLOBAL_FEATURES: GlobalFeature[] = [
     key: "all_employee_dashboard",
     name: "All profiles → employee dashboard",
     desc: "ON = every role (CEO, Team Lead, HR Manager, etc.) only sees the default employee dashboard. OFF = each role keeps its own menus from permissions.",
+    on: true,
+  },
+  {
+    key: TUNGSTEN_BREAK_ALERT_FEATURE,
+    name: "Tungsten no-break alerts",
+    desc: "ON = HR and department CEOs get Inbox, bell and pop-up alerts when a clocked-in employee punches on Tungsten without a break. OFF = no alerts are created or shown.",
     on: true,
   },
   { key: "biometric", name: "Biometric face clock-in", desc: "Require face verify on clock in/out", on: true },

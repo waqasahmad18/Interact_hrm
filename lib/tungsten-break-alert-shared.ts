@@ -1,6 +1,8 @@
 import { SERVER_TIMEZONE } from "./timezone";
 
 export const TUNGSTEN_BREAK_ALERT_KIND = "tungsten_break_alert";
+/** System Control → Features master switch. */
+export const TUNGSTEN_BREAK_ALERT_FEATURE = "tungsten_break_alerts";
 
 export type TungstenPunchDirection = "entry" | "exit" | "unknown";
 

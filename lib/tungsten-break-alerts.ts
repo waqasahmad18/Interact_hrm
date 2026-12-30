@@ -35,6 +35,7 @@ import {
 } from "@/lib/tungsten-break-alert-rules";
 import {
   buildAlertMessage,
+  TUNGSTEN_BREAK_ALERT_FEATURE,
   TUNGSTEN_BREAK_ALERT_KIND,
   type TungstenAlertPunch,
   type TungstenBreakAlertDetails,
@@ -117,6 +118,50 @@ function ensureTables(): Promise<void> {
     });
   }
   return ready;
+}
+
+/** System Control switch. Read directly so inbox polling stays cheap; a missing row means ON. */
+export async function tungstenAlertFeatureOn(): Promise<boolean> {
+  let row: Row | null | undefined;
+  if (isMongo()) {
+    row = await (await getMongoDb())
+      .collection("hrm_global_features")
+      .findOne({ feature_key: TUNGSTEN_BREAK_ALERT_FEATURE });
+  } else {
+    try {
+      row = (await rows(`SELECT is_enabled FROM hrm_global_features WHERE feature_key = ? LIMIT 1`, [
+        TUNGSTEN_BREAK_ALERT_FEATURE,
+      ]))[0];
+    } catch (err) {
+      if ((err as { code?: string })?.code !== "ER_NO_SUCH_TABLE") throw err;
+    }
+  }
+  if (!row) return true;
+  const v = row.is_enabled;
+  return v === true || v === 1 || v === "1";
+}
+
+async function readState(key: string): Promise<number | null> {
+  const row = (await rows(`SELECT state_value FROM ${STATE_TABLE} WHERE state_key = ? LIMIT 1`, [key]))[0];
+  const ms = Date.parse(str(row?.state_value));
+  return Number.isFinite(ms) ? ms : null;
+}
+
+async function writeState(key: string, ms: number) {
+  await pool.query(`DELETE FROM ${STATE_TABLE} WHERE state_key = ?`, [key]);
+  await pool.query(`INSERT INTO ${STATE_TABLE} (state_key, state_value) VALUES (?, ?)`, [key, iso(ms)]);
+}
+
+/** Punches made while the switch was OFF are never turned into alerts later. */
+export async function recordTungstenAlertSwitch(wasOn: boolean, isOn: boolean, nowMs = Date.now()) {
+  if (wasOn === isOn) return;
+  await ensureTables();
+  if (isOn) {
+    await writeState("resumed_at", nowMs);
+    await pool.query(`DELETE FROM ${STATE_TABLE} WHERE state_key = ?`, ["paused_at"]);
+  } else {
+    await writeState("paused_at", nowMs);
+  }
 }
 
 /** Only punches after the feature first ran are checked. */
@@ -522,7 +567,15 @@ async function runOnce(nowMs: number): Promise<TungstenAlertRunResult> {
   await ensureTables();
   await ensureEmployeeInboxTable();
   const activeFrom = await activationMs(nowMs);
-  const checkFrom = Math.max(activeFrom, nowMs - LOOKBACK_MS);
+  const paused = (await readState("paused_at")) != null;
+  if (!(await tungstenAlertFeatureOn())) {
+    if (!paused) await recordTungstenAlertSwitch(true, false, nowMs);
+    return result;
+  }
+  // Switched back on outside the System Control save.
+  if (paused) await recordTungstenAlertSwitch(false, true, nowMs);
+  const resumedAt = (await readState("resumed_at")) ?? 0;
+  const checkFrom = Math.max(activeFrom, resumedAt, nowMs - LOOKBACK_MS);
   if (nowMs <= checkFrom) return result;
   const loadFrom = checkFrom - 24 * 3600000;
 
@@ -593,6 +646,9 @@ async function runOnce(nowMs: number): Promise<TungstenAlertRunResult> {
     ids.length ? loadLeaves(ids, loadFrom, resolveId) : new Map<string, [string, string][]>(),
     loadRecipients(employees),
   ]);
+
+  // The switch may have been turned off while data was loading.
+  if (!(await tungstenAlertFeatureOn())) return result;
 
   const keep = new Set<string>();
   const seenSessions = new Set<string>();
@@ -725,6 +781,7 @@ export async function loadVisibleTungstenAlerts(
   const out = new Map<number, TungstenBreakAlertDetails>();
   const wanted = [...new Set(ids.filter((id) => Number.isFinite(id) && id > 0))];
   if (!wanted.length) return out;
+  if (!(await tungstenAlertFeatureOn())) return out;
   const { employees, recipients } = await loadScope();
   const viewer = recipients.find((r) => r.id === str(viewerId));
   if (!viewer) return out;
