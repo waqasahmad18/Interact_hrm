@@ -5,10 +5,13 @@ import { useRouter } from "next/navigation";
 import { FaBell } from "react-icons/fa";
 import { parseTicketInstant } from "@/lib/ticket-time";
 import { SERVER_TIMEZONE } from "@/lib/timezone";
+import { playTicketSound, warmTicketSound } from "@/lib/ticket-toast-sound";
+import { TUNGSTEN_BREAK_ALERT_KIND } from "@/lib/tungsten-break-alert-shared";
 import styles from "./notification-bell.module.css";
 
 type InboxMessage = {
   id: number;
+  kind?: string;
   title: string;
   body: string;
   linkPath: string | null;
@@ -27,6 +30,33 @@ function formatWhen(value: string | null) {
     hour: "numeric",
     minute: "2-digit",
   });
+}
+
+const heardInMemory = new Map<string, number>();
+
+/** Play once per newly arrived attendance alert, across remounts and tabs. */
+function announceNewAlerts(employeeId: string, messages: InboxMessage[]): boolean {
+  const alerts = messages.filter((m) => m.kind === TUNGSTEN_BREAK_ALERT_KIND);
+  if (!alerts.length) return false;
+  warmTicketSound();
+  const key = `hrm-alert-sound:${employeeId}`;
+  let heard = heardInMemory.get(key) || 0;
+  try {
+    heard = Math.max(heard, Number(localStorage.getItem(key)) || 0);
+  } catch {
+    /* storage unavailable */
+  }
+  const newest = Math.max(...alerts.map((m) => m.id));
+  if (newest <= heard) return false;
+  heardInMemory.set(key, newest);
+  try {
+    localStorage.setItem(key, String(newest));
+  } catch {
+    /* storage unavailable */
+  }
+  if (!alerts.some((m) => m.id > heard && !m.readAt)) return false;
+  void playTicketSound();
+  return true;
 }
 
 export function notifyInboxChanged() {
@@ -58,13 +88,16 @@ export function NotificationBell({ employeeId }: { employeeId: string }) {
       });
       const data = await res.json();
       if (!res.ok || !data?.success) return;
-      setMessages(Array.isArray(data.messages) ? data.messages : []);
+      const next: InboxMessage[] = Array.isArray(data.messages) ? data.messages : [];
+      setMessages(next);
+      if (announceNewAlerts(employeeId, next)) notifyInboxChanged();
     } catch {
       /* keep last known list */
     }
   }, [employeeId]);
 
   useEffect(() => {
+    warmTicketSound();
     void load();
     const timer = window.setInterval(() => void load(), 20000);
     const onChange = () => void load();
@@ -179,6 +212,9 @@ export function NotificationBell({ employeeId }: { employeeId: string }) {
                   className={`${styles.item} ${message.readAt ? "" : styles.itemUnread}`}
                   onClick={() => void openMessage(message)}
                 >
+                  {message.kind === TUNGSTEN_BREAK_ALERT_KIND ? (
+                    <span className={styles.alertTag}>Attendance Alert</span>
+                  ) : null}
                   <span className={styles.itemTitle}>{message.title}</span>
                   <span className={styles.itemBody}>{message.body}</span>
                   <span className={styles.itemTime}>{formatWhen(message.createdAt)}</span>

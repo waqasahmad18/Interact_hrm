@@ -86,6 +86,15 @@ function spawnPython(launch: PythonLaunch, root: string): Promise<ZkbioSyncResul
  * Runs scripts/zkbio_sync_punches.py (reads scripts/zkbio-sync.local.env inside Python).
  */
 export async function runZkbioSync(options?: { start?: string; end?: string }): Promise<ZkbioSyncResult> {
+  const result = await runZkbioSyncScript(options);
+  // Run even after a failed sync: punches may have been partly imported.
+  void import("@/lib/tungsten-break-alerts")
+    .then((m) => m.runTungstenBreakAlertsSafely())
+    .catch((err) => console.error("[tungsten-alerts] could not start:", err));
+  return result;
+}
+
+async function runZkbioSyncScript(options?: { start?: string; end?: string }): Promise<ZkbioSyncResult> {
   const root = process.cwd();
   const scriptPath = path.join(root, "scripts", "zkbio_sync_punches.py");
   const scriptArgs: string[] = [];

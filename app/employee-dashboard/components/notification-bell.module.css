@@ -122,6 +122,16 @@
   background: #f0fdfa;
 }
 
+.alertTag {
+  align-self: flex-start;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #ffedd5;
+  color: #c2410c;
+  font-size: 10px;
+  font-weight: 700;
+}
+
 .itemTitle {
   font-size: 13px;
   font-weight: 700;

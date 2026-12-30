@@ -1,0 +1,301 @@
+import {
+  AUTO_PRESENCE_GRACE_MS,
+  AUTO_PRESENCE_POPUP_MS,
+  computeShiftEndEpochMs,
+  computeShiftStartEpochMs,
+  type ShiftAssignmentTiming,
+} from "./shift-timing";
+import { getDateStringInTimeZone, SERVER_TIMEZONE } from "./timezone";
+import { addDaysToDateKey } from "./tungsten-punch-pairing";
+import type { TungstenPunchDirection } from "./tungsten-break-alert-shared";
+
+/** Device and server clocks can drift, and people mark breaks a moment early or late. */
+export const BREAK_GRACE_MS = 2 * 60 * 1000;
+/** Repeated reads in the same direction within this window count once. */
+export const REPEAT_PUNCH_MS = 60 * 1000;
+const EARLY_ARRIVAL_MS = 3 * 60 * 60 * 1000;
+const NO_SHIFT_SESSION_MS = 8 * 60 * 60 * 1000;
+const MAX_SESSION_MS = 24 * 60 * 60 * 1000;
+
+export type RulePunch = {
+  atMs: number;
+  reader: string;
+  direction: TungstenPunchDirection;
+};
+
+export type RuleBreak = { startMs: number; endMs: number | null };
+
+export type RuleSession = {
+  clockInMs: number;
+  clockOutMs: number | null;
+  autoClockOut: boolean;
+  lastAckMs: number | null;
+  nextClockInMs: number | null;
+  shift: ShiftAssignmentTiming | null;
+};
+
+export type RuleTrip = {
+  first: RulePunch;
+  back: RulePunch | null;
+  status: "alert" | "covered" | "pending";
+};
+
+/**
+ * All four office readers are named "*-In". Observed traffic: 1 and 3 are entry,
+ * 2 and 4 are exit. Override with TUNGSTEN_ENTRY_READERS / TUNGSTEN_EXIT_READERS.
+ */
+function readerSet(raw: string | undefined, fallback: string): Set<string> {
+  return new Set(
+    (raw || fallback)
+      .split(",")
+      .map((v) => v.trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
+
+export function punchDirection(reader: string): TungstenPunchDirection {
+  const r = String(reader || "").trim().toLowerCase();
+  if (!r) return "unknown";
+  const num = /^(\d+)\s*[-_ ]/.exec(r)?.[1] || "";
+  const entry = readerSet(process.env.TUNGSTEN_ENTRY_READERS, "1,3");
+  const exit = readerSet(process.env.TUNGSTEN_EXIT_READERS, "2,4");
+  if (entry.has(r)) return "entry";
+  if (exit.has(r)) return "exit";
+  if (/(^|[^a-z])(out|exit)([^a-z]|$)/.test(r)) return "exit";
+  if (/(^|[^a-z])(entry|entrance)([^a-z]|$)/.test(r)) return "entry";
+  if (num && entry.has(num)) return "entry";
+  if (num && exit.has(num)) return "exit";
+  return "unknown";
+}
+
+export function isRealPunchEvent(eventName: unknown): boolean {
+  const e = String(eventName ?? "").trim().toLowerCase();
+  if (!e) return true;
+  if (/unregistered|denied|invalid|fail|expired|illegal|forbidden|interval too short|duress/.test(e)) {
+    return false;
+  }
+  return /verify|open|punch|check/.test(e);
+}
+
+export function collapseRepeatedPunches(punches: RulePunch[]): RulePunch[] {
+  const sorted = [...punches].sort((a, b) => a.atMs - b.atMs);
+  const out: RulePunch[] = [];
+  let lastMs = 0;
+  for (const p of sorted) {
+    const prev = out[out.length - 1];
+    if (prev && prev.direction === p.direction && p.atMs - lastMs <= REPEAT_PUNCH_MS) {
+      lastMs = p.atMs;
+      continue;
+    }
+    out.push(p);
+    lastMs = p.atMs;
+  }
+  return out;
+}
+
+/** Shift occurrence this clock-in belongs to (handles overnight and early arrival). */
+export function resolveSessionShift(
+  shift: ShiftAssignmentTiming | null,
+  clockInMs: number,
+): { startMs: number; endMs: number } | null {
+  if (!shift) return null;
+  const day = getDateStringInTimeZone(clockInMs, SERVER_TIMEZONE);
+  for (const offset of [-1, 0, 1]) {
+    const key = addDaysToDateKey(day, offset);
+    const startMs = computeShiftStartEpochMs(shift, key);
+    const endMs = computeShiftEndEpochMs(shift, key);
+    if (startMs == null || endMs == null) continue;
+    if (clockInMs >= startMs - EARLY_ARRIVAL_MS && clockInMs < endMs) {
+      return { startMs, endMs };
+    }
+  }
+  return null;
+}
+
+export function sessionBounds(s: RuleSession): { endMs: number; shiftEndMs: number } {
+  const occ = resolveSessionShift(s.shift, s.clockInMs);
+  // A session started outside any shift has no scheduled end: every exit waits for a return.
+  const shiftEndMs = occ ? occ.endMs : s.shift ? s.clockInMs : s.clockInMs + NO_SHIFT_SESSION_MS;
+  let deadline = s.shift
+    ? Math.max((occ ? occ.endMs : s.clockInMs) + AUTO_PRESENCE_GRACE_MS,
+        s.lastAckMs != null ? s.lastAckMs + AUTO_PRESENCE_GRACE_MS : 0)
+    : s.clockInMs + NO_SHIFT_SESSION_MS;
+  deadline += AUTO_PRESENCE_POPUP_MS;
+
+  let endMs: number;
+  if (s.clockOutMs == null) endMs = deadline;
+  else if (s.autoClockOut) endMs = Math.max(s.clockOutMs, deadline);
+  else endMs = s.clockOutMs - 1;
+
+  endMs = Math.min(endMs, s.clockInMs + MAX_SESSION_MS);
+  if (s.nextClockInMs != null) endMs = Math.min(endMs, s.nextClockInMs - 1);
+  return { endMs, shiftEndMs };
+}
+
+export function evaluateSessionTrips(
+  session: RuleSession,
+  punches: RulePunch[],
+  breaks: RuleBreak[],
+  nowMs: number,
+): RuleTrip[] {
+  const { endMs, shiftEndMs } = sessionBounds(session);
+  const inSession = collapseRepeatedPunches(punches).filter(
+    (p) => p.atMs > session.clockInMs && p.atMs <= endMs,
+  );
+  const sessionBreaks = breaks.filter(
+    (b) => b.startMs >= session.clockInMs - BREAK_GRACE_MS && b.startMs <= endMs,
+  );
+  const covered = (fromMs: number, toMs: number) =>
+    sessionBreaks.some((b) => {
+      const bEnd = b.endMs == null ? endMs : Math.max(b.endMs, b.startMs);
+      return b.startMs - BREAK_GRACE_MS <= toMs && bEnd + BREAK_GRACE_MS >= fromMs;
+    });
+
+  const pairs: { first: RulePunch; back: RulePunch | null }[] = [];
+  let open: { first: RulePunch; back: RulePunch | null } | null = null;
+  for (const p of inSession) {
+    if (p.direction === "entry" && open) {
+      open.back = p;
+      open = null;
+      continue;
+    }
+    const trip = { first: p, back: null };
+    pairs.push(trip);
+    open = p.direction === "exit" ? trip : null;
+  }
+
+  return pairs.map(({ first, back }) => {
+    const lastMs = back ? back.atMs : first.atMs;
+    let status: RuleTrip["status"] = "alert";
+    if (covered(first.atMs, lastMs)) status = "covered";
+    else if (!back && first.direction !== "entry" && first.atMs >= shiftEndMs) status = "pending";
+    else if (nowMs < lastMs + BREAK_GRACE_MS && !back) status = "pending";
+    return { first, back, status };
+  });
+}
+
+/* ---------- PIN → employee matching ---------- */
+
+export type MatchEmployee = {
+  id: string;
+  code: string;
+  name: string;
+  department: string;
+  isCeo: boolean;
+};
+
+export type MatchPin = { pin: string; name: string; department: string };
+
+export function normalizePin(pin: unknown): string {
+  const s = String(pin ?? "").trim();
+  return /^\d+$/.test(s) ? String(Number(s)) : s.toLowerCase();
+}
+
+function tokens(name: string): string[] {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function editDistance(a: string, b: string): number {
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return row[b.length];
+}
+
+/** 3 exact, 2 one name contained in the other, 1 small spelling difference, 0 none. */
+export function nameMatchScore(a: string, b: string): number {
+  const ta = tokens(a);
+  const tb = tokens(b);
+  if (!ta.length || !tb.length) return 0;
+  const ja = ta.join(" ");
+  const jb = tb.join(" ");
+  if (ja === jb) return 3;
+  const [short, long] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
+  if (short.length >= 2 && short.every((t) => long.includes(t))) return 2;
+  if (
+    ta.length === tb.length &&
+    ta.length >= 2 &&
+    ta[0] === tb[0] &&
+    ta.every((t, i) => t === tb[i] || (t.length >= 5 && editDistance(t, tb[i]) <= 1))
+  ) {
+    return 1;
+  }
+  return 0;
+}
+
+function deptKey(d: string): string {
+  return d.toLowerCase().replace(/[^a-z]/g, "");
+}
+
+export function isAdminStaffDepartment(d: string | null | undefined): boolean {
+  return /^admin(istration|istrative)?(\s*(staff|dept|department|team))?$/i.test(
+    String(d || "").trim(),
+  );
+}
+
+/**
+ * One PIN belongs to at most one employee. employee_code wins; employees without
+ * a code are matched by name. Ambiguous matches are dropped.
+ */
+export function matchPinsToEmployees(pins: MatchPin[], employees: MatchEmployee[]): Map<string, string> {
+  const result = new Map<string, string>();
+  const byCode = new Map<string, MatchEmployee[]>();
+  for (const e of employees) {
+    const code = normalizePin(e.code);
+    if (!code) continue;
+    byCode.set(code, [...(byCode.get(code) || []), e]);
+  }
+  const uncoded = employees.filter((e) => !normalizePin(e.code));
+  const claimed = new Map<string, { pin: string; score: number }[]>();
+
+  for (const p of pins) {
+    const pin = normalizePin(p.pin);
+    if (!pin) continue;
+    const coded = byCode.get(pin);
+    if (coded) {
+      if (coded.length === 1) result.set(pin, coded[0].id);
+      continue;
+    }
+    const executive = /executive/i.test(p.department);
+    const pool = uncoded.filter((e) => !executive || e.isCeo);
+    const hasName = tokens(p.name).length > 0;
+
+    const byId = pool.find((e) => e.id === pin);
+    if (byId && (!hasName || nameMatchScore(byId.name, p.name) > 0)) {
+      claimed.set(byId.id, [...(claimed.get(byId.id) || []), { pin, score: 4 }]);
+      continue;
+    }
+    if (!hasName) continue;
+
+    const scored = pool
+      .map((e) => ({ e, score: nameMatchScore(e.name, p.name) }))
+      .filter((c) => c.score > 0);
+    if (!scored.length) continue;
+    const best = Math.max(...scored.map((c) => c.score));
+    let top = scored.filter((c) => c.score === best);
+    if (top.length > 1) {
+      top = top.filter((c) => deptKey(c.e.department) && deptKey(c.e.department) === deptKey(p.department));
+    }
+    if (top.length !== 1) continue;
+    const id = top[0].e.id;
+    claimed.set(id, [...(claimed.get(id) || []), { pin, score: best }]);
+  }
+
+  for (const [id, list] of claimed) {
+    const best = Math.max(...list.map((c) => c.score));
+    const top = list.filter((c) => c.score === best);
+    if (top.length === 1) result.set(top[0].pin, id);
+  }
+  return result;
+}
