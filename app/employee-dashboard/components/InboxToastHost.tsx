@@ -20,6 +20,7 @@ import {
 import {
   formatAlertDuration,
   formatAlertTime,
+  restrictedBreakLabel,
   type TungstenBreakAlertDetails,
 } from "@/lib/tungsten-break-alert-shared";
 import styles from "./inbox-toast.module.css";
@@ -70,6 +71,18 @@ function useAutoDismiss(onDone: () => void) {
 }
 
 function describe(a: TungstenBreakAlertDetails) {
+  const { text, meta } = describeTrip(a);
+  if (!a.breakType) return { text, meta };
+  const away = a.returnPunch
+    ? ` (outside ${formatAlertDuration(a.firstPunch.at, a.returnPunch.at)})`
+    : "";
+  return {
+    text: `punched on Tungsten while on a ${restrictedBreakLabel(a.breakType)} break${away}.`,
+    meta,
+  };
+}
+
+function describeTrip(a: TungstenBreakAlertDetails) {
   const first = formatAlertTime(a.firstPunch.at, false);
   if (a.returnPunch) {
     return {

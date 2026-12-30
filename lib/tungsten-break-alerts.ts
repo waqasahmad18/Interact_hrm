@@ -39,17 +39,19 @@ import {
   TUNGSTEN_BREAK_ALERT_KIND,
   type TungstenAlertPunch,
   type TungstenBreakAlertDetails,
+  type TungstenRestrictedBreak,
 } from "@/lib/tungsten-break-alert-shared";
 
 const LOOKBACK_MS = 48 * 60 * 60 * 1000;
 const TABLE = "tungsten_break_alerts";
 const STATE_TABLE = "tungsten_break_alert_state";
 
-const BREAK_TABLES: [string, string][] = [
+/** Only lunch and prayer excuse a trip; the others are named in the alert. */
+const BREAK_TABLES: [string, string, TungstenRestrictedBreak?][] = [
   ["breaks", "break"],
   ["prayer_breaks", "prayer_break"],
-  ["refreshment_breaks", "refreshment_break"],
-  ["meeting_breaks", "meeting_break"],
+  ["refreshment_breaks", "refreshment_break", "restroom"],
+  ["meeting_breaks", "meeting_break", "meeting"],
 ];
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -324,14 +326,16 @@ async function loadBreaks(
   resolveId: IdResolver,
 ): Promise<Map<string, RuleBreak[]>> {
   const map = new Map<string, RuleBreak[]>();
-  for (const [table, prefix] of BREAK_TABLES) {
+  for (const [table, prefix, restricted] of BREAK_TABLES) {
     const startCol = `${prefix}_start`;
     const endCol = `${prefix}_end`;
     let list: Row[] = [];
     try {
       list = await loadRange(table, startCol, endCol, [], fromMs, nowMs);
       // Older breaks that are still open keep blocking the employee from starting a new one.
-      const older = isMongo()
+      const older = restricted
+        ? []
+        : isMongo()
         ? await (await getMongoDb())
             .collection(table)
             .find({
@@ -354,7 +358,7 @@ async function loadBreaks(
       if (startMs == null) continue;
       const id = resolveId(r.employee_id);
       const arr = map.get(id) || [];
-      arr.push({ startMs, endMs: timeMs(r[endCol]) });
+      arr.push({ startMs, endMs: timeMs(r[endCol]), restricted });
       map.set(id, arr);
     }
   }
@@ -558,6 +562,7 @@ const alertShape = (d: Details) =>
     d.employeeName, d.pseudonym, d.department, d.shiftLabel, d.clockIn,
     d.firstPunch.at, d.firstPunch.reader, d.firstPunch.direction,
     d.returnPunch?.at ?? null, d.returnPunch?.reader ?? null,
+    d.breakType ?? null,
   ]);
 
 export type TungstenAlertRunResult = { created: number; updated: number; withdrawn: number; delivered: number };
@@ -691,6 +696,7 @@ async function runOnce(nowMs: number): Promise<TungstenAlertRunResult> {
         clockIn: iso(s.clockInMs),
         firstPunch: toAlertPunch(trip.first),
         returnPunch: trip.back ? toAlertPunch(trip.back) : null,
+        breakType: trip.breakType,
       };
 
       if (existing) {

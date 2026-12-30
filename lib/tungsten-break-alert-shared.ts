@@ -12,6 +12,13 @@ export type TungstenAlertPunch = {
   direction: TungstenPunchDirection;
 };
 
+/** Breaks that do not allow leaving through Tungsten. */
+export type TungstenRestrictedBreak = "meeting" | "restroom";
+
+export function restrictedBreakLabel(kind: TungstenRestrictedBreak): string {
+  return kind === "meeting" ? "Meeting" : "Rest Room";
+}
+
 export type TungstenBreakAlertDetails = {
   id: number;
   employeeId: string;
@@ -22,6 +29,8 @@ export type TungstenBreakAlertDetails = {
   clockIn: string;
   firstPunch: TungstenAlertPunch;
   returnPunch: TungstenAlertPunch | null;
+  /** Break marked in HRM during the trip; empty when none was marked. */
+  breakType?: TungstenRestrictedBreak | null;
 };
 
 export function formatAlertTime(iso: string | null | undefined, withSeconds = true): string {
@@ -72,6 +81,24 @@ export function buildAlertMessage(d: Omit<TungstenBreakAlertDetails, "id">): {
 } {
   const who = `${d.employeeName} (${d.department})`;
   const first = formatAlertTime(d.firstPunch.at);
+  if (d.breakType) {
+    const label = restrictedBreakLabel(d.breakType);
+    const title = `${d.employeeName}: punched on Tungsten while on a ${label} break`;
+    const during = `while on a ${label} break in HRM.`;
+    if (d.returnPunch) {
+      const back = formatAlertTime(d.returnPunch.at);
+      const away = formatAlertDuration(d.firstPunch.at, d.returnPunch.at);
+      return {
+        title,
+        body: `${who} exited on Tungsten at ${first} and returned at ${back} (${away} outside) ${during}`,
+      };
+    }
+    if (d.firstPunch.direction === "exit") {
+      return { title, body: `${who} exited on Tungsten at ${first} ${during} No return punch yet.` };
+    }
+    const verb = d.firstPunch.direction === "entry" ? "entered" : "punched";
+    return { title, body: `${who} ${verb} on Tungsten at ${first} ${during}` };
+  }
   if (d.returnPunch) {
     const back = formatAlertTime(d.returnPunch.at);
     const away = formatAlertDuration(d.firstPunch.at, d.returnPunch.at);

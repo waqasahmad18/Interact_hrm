@@ -6,6 +6,7 @@ import {
   formatAlertDate,
   formatAlertDuration,
   formatAlertTime,
+  restrictedBreakLabel,
   type TungstenAlertPunch,
   type TungstenBreakAlertDetails,
 } from "@/lib/tungsten-break-alert-shared";
@@ -40,6 +41,7 @@ export function TungstenAlertCard({
   onRead: () => void;
 }) {
   const { firstPunch, returnPunch } = alert;
+  const breakName = alert.breakType ? restrictedBreakLabel(alert.breakType) : null;
   return (
     <article
       id={`alert-${alert.id}`}
@@ -58,7 +60,9 @@ export function TungstenAlertCard({
           <span className={styles.time}>{when}</span>
         </div>
         <p className={styles.body}>
-          {alert.employeeName} was clocked in and used Tungsten with no break marked in HRM.
+          {breakName
+            ? `${alert.employeeName} was clocked in and used Tungsten while on a ${breakName} break in HRM.`
+            : `${alert.employeeName} was clocked in and used Tungsten with no break marked in HRM.`}
         </p>
         <dl className={styles.fields}>
           <Field label="Employee" value={alert.employeeName} />
@@ -78,7 +82,7 @@ export function TungstenAlertCard({
           ) : firstPunch.direction === "entry" ? (
             <Field label="Tungsten exit" value="No exit punch found" />
           ) : null}
-          <Field label="Break in HRM" value="None marked" strong />
+          <Field label="Break in HRM" value={breakName || "None marked"} strong />
         </dl>
         {unread ? (
           <div className={styles.meta}>
